@@ -747,4 +747,184 @@ describe('rainbow-text emoji highlight preservation', () => {
     instance.dispose?.();
     harness.cleanupListeners();
   });
+
+  it('prunes far-off paragraphs in a single tall 3000px reply without delete-then-recreate thrashing and reuses cached rects', () => {
+    const PARAGRAPH_COUNT = 30;
+    const PARAGRAPH_HEIGHT = 100;
+    const TOTAL_HEIGHT = PARAGRAPH_COUNT * PARAGRAPH_HEIGHT; // 3000px > pruneMarginY (1600px)
+
+    const paragraphsHtml = Array.from({ length: PARAGRAPH_COUNT }, (_, i) => {
+      // Include two sibling text nodes in each paragraph to verify getCachedRect deduplication.
+      return `<p id="tall-p-${i}">第 ${i} 段 😂<i> </i>尾部 🎉</p>`;
+    }).join('');
+    document.body.innerHTML = `
+      <main id="timeline" data-app-action-timeline-scroll>
+        <div id="tall-reply" data-markdown-text-style="assistant-message">
+          ${paragraphsHtml}
+        </div>
+      </main>
+    `;
+
+    const timeline = document.getElementById('timeline')!;
+    const tallReply = document.getElementById('tall-reply')!;
+    const paragraphs = Array.from({ length: PARAGRAPH_COUNT }, (_, i) =>
+      document.getElementById(`tall-p-${i}`)!
+    );
+    const rectCallCounts = new Map<Element, number>();
+
+    let currentScrollTop = 0;
+    function applyTallLayout(scrollTop: number) {
+      currentScrollTop = scrollTop;
+      Object.defineProperty(tallReply, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => makeRect(-currentScrollTop, TOTAL_HEIGHT),
+      });
+      for (let i = 0; i < paragraphs.length; i += 1) {
+        const p = paragraphs[i];
+        Object.defineProperty(p, 'getBoundingClientRect', {
+          configurable: true,
+          value: () => {
+            rectCallCounts.set(p, (rectCallCounts.get(p) ?? 0) + 1);
+            return makeRect(i * PARAGRAPH_HEIGHT - currentScrollTop, PARAGRAPH_HEIGHT);
+          },
+        });
+      }
+    }
+
+    let staticCtorCalls = 0;
+    (globalThis as Record<string, unknown>).StaticRange = class SpyStaticRange extends (
+      MockStaticRange
+    ) {
+      constructor(init: StaticRangeInit) {
+        staticCtorCalls += 1;
+        super(init);
+      }
+    };
+
+    applyTallLayout(0);
+    const harness = makeContext();
+    const instance = rainbowText(harness.ctx);
+    jest.advanceTimersByTime(50);
+
+    const hl = highlightsMap.get('woodfish-rainbow-emoji')!;
+    // Only paragraphs intersecting [-160, 960] are scanned (0..9 -> 10 paragraphs * 2 emojis = 20).
+    expect(hl.size).toBe(20);
+
+    // Scroll down in steps so paragraphs 0..25 are highlighted (0..6 stay inside the 2*vh hysteresis band at scrollTop=1600).
+    for (const nextScrollTop of [800, 1600]) {
+      document.dispatchEvent(new Event('wheel', { bubbles: true }));
+      timeline.dispatchEvent(new Event('scroll', { bubbles: false }));
+      applyTallLayout(nextScrollTop);
+      jest.advanceTimersByTime(260);
+    }
+    const peakSize = hl.size;
+    expect(peakSize).toBe(52);
+
+    // Scroll to the bottom (scrollTop=2400): top paragraphs 0..6 drop below -1600px and must be evicted
+    // without being immediately re-scanned in the same runVisibleScan pass.
+    document.dispatchEvent(new Event('wheel', { bubbles: true }));
+    timeline.dispatchEvent(new Event('scroll', { bubbles: false }));
+    applyTallLayout(2400);
+    rectCallCounts.clear();
+    jest.advanceTimersByTime(260);
+
+    const bottomSize = hl.size;
+    expect(bottomSize).toBeLessThan(peakSize);
+    expect(bottomSize).toBe(46);
+    // Verify far-off top paragraphs (0..6, bottom <= -1700 < -1600) are evicted and bottom visible paragraph is highlighted.
+    const highlightedParents = new Set(
+      [...hl].map((r) => (r.startContainer as Text).parentElement?.id)
+    );
+    expect(highlightedParents.has('tall-p-0')).toBe(false);
+    expect(highlightedParents.has('tall-p-6')).toBe(false);
+    expect(highlightedParents.has('tall-p-29')).toBe(true);
+    // Verify getCachedRect prevented duplicate getBoundingClientRect calls per paragraph despite 2 text nodes + prune + scan.
+    for (const p of paragraphs) {
+      expect(rectCallCounts.get(p) ?? 0).toBeLessThanOrEqual(1);
+    }
+
+    // Subsequent 3 idle scans with no content/scroll change must allocate strictly 0 new StaticRanges.
+    const callsAfterSettle = staticCtorCalls;
+    for (let i = 0; i < 3; i += 1) {
+      harness.emitStreamEnd();
+      jest.advanceTimersByTime(50);
+    }
+    expect(staticCtorCalls - callsAfterSettle).toBe(0);
+    expect(hl.size).toBe(bottomSize);
+
+    instance.dispose?.();
+    harness.cleanupListeners();
+  });
+
+  it('resets pointerDragging on window blur and visibilitychange hidden so streaming AI emoji keeps coloring and listeners stay balanced', () => {
+    document.body.innerHTML = `
+      <main id="timeline" data-app-action-timeline-scroll>
+        <div id="reply" data-markdown-text-style="assistant-message">
+          <p id="p1">开始回答</p>
+        </div>
+      </main>
+    `;
+    const timeline = document.getElementById('timeline')!;
+    const reply = document.getElementById('reply')!;
+    const p1 = document.getElementById('p1')!;
+    setElementRect(reply, makeRect(100, 80));
+
+    const harness = makeContext();
+    const instance = rainbowText(harness.ctx);
+    jest.advanceTimersByTime(50);
+
+    const hl = highlightsMap.get('woodfish-rainbow-emoji')!;
+    expect(hl.size).toBe(0);
+
+    // Case 1: pointerdown inside window followed by window blur (no pointerup / pointercancel).
+    document.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    window.dispatchEvent(new Event('blur'));
+
+    // Subsequent keyboard-triggered AI stream + programmatic auto-scroll must immediately restore emoji color.
+    (p1.firstChild as Text).data = '开始回答 😂';
+    harness.emitInsert({ source: 'ai', block: p1, node: p1.firstChild, text: ' 😂' });
+    timeline.dispatchEvent(new Event('scroll', { bubbles: false }));
+    jest.advanceTimersByTime(90);
+    expect(rangeTexts(hl)).toEqual(['😂']);
+
+    // Case 2: pointerdown followed by document visibilitychange -> hidden (no pointerup / blur).
+    document.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'hidden',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    (p1.firstChild as Text).data = '开始回答 😂 再来 🎉';
+    harness.emitInsert({ source: 'ai', block: p1, node: p1.firstChild, text: ' 再来 🎉' });
+    timeline.dispatchEvent(new Event('scroll', { bubbles: false }));
+    jest.advanceTimersByTime(90);
+    expect(rangeTexts(hl)).toEqual(['😂', '🎉']);
+
+    instance.dispose?.();
+    harness.cleanupListeners();
+
+    // Verify window (including blur) and document listeners are 100% balanced across 10 toggles.
+    const docAdd = jest.spyOn(document, 'addEventListener');
+    const docRemove = jest.spyOn(document, 'removeEventListener');
+    const winAdd = jest.spyOn(window, 'addEventListener');
+    const winRemove = jest.spyOn(window, 'removeEventListener');
+
+    for (let i = 0; i < 10; i += 1) {
+      const toggleHarness = makeContext({ on: undefined });
+      const toggleInstance = rainbowText(toggleHarness.ctx);
+      jest.advanceTimersByTime(50);
+      toggleInstance.dispose?.();
+    }
+
+    expect(winAdd.mock.calls.filter(([type]) => type === 'blur')).toHaveLength(10);
+    expect(winRemove.mock.calls.filter(([type]) => type === 'blur')).toHaveLength(10);
+    expect(docRemove.mock.calls.length).toBe(docAdd.mock.calls.length);
+    expect(winRemove.mock.calls.length).toBe(winAdd.mock.calls.length);
+  });
 });

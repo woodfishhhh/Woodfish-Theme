@@ -341,17 +341,6 @@ ${assistantSelector} li {
     return true;
   }
 
-  function isElementVisible(element, rectCache) {
-    const { vh, vw } = getViewportSize();
-    return isRectWithinMargin(
-      getCachedRect(element, rectCache),
-      vh,
-      vw,
-      VIEWPORT_MARGIN,
-      VIEWPORT_MARGIN
-    );
-  }
-
   function createEmojiRange(node, startOffset, endOffset) {
     if (hasStaticRange) {
       return new globalThis.StaticRange({
@@ -444,24 +433,51 @@ ${assistantSelector} li {
     },
   };
 
-  function scanElement(element, root) {
+  function isOutOfScanWindow(element, rectCache, vh, vw) {
+    const rect = getCachedRect(element, rectCache);
+    if (rect.width === 0 && rect.height === 0) return false;
+    return !isRectWithinMargin(rect, vh, vw, VIEWPORT_MARGIN, VIEWPORT_MARGIN);
+  }
+
+  function scanElement(element, root, clipRectCache, vh, vw) {
     if (element.nodeType === 1 && matchesSafe(element, EXCLUDED_SELECTOR)) return;
+    const filter = clipRectCache
+      ? {
+          acceptNode(node) {
+            if (node.nodeType === 1) {
+              if (matchesSafe(node, EXCLUDED_SELECTOR)) return NodeFilter.FILTER_REJECT;
+              if (
+                matchesSafe(node, BODY_BLOCK_SELECTOR) &&
+                isOutOfScanWindow(node, clipRectCache, vh, vw)
+              ) {
+                return NodeFilter.FILTER_REJECT;
+              }
+              return NodeFilter.FILTER_SKIP;
+            }
+            return NodeFilter.FILTER_ACCEPT;
+          },
+        }
+      : walkerFilter;
     const walker = document.createTreeWalker(
       element,
       NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
-      walkerFilter
+      filter
     );
     let current = walker.nextNode();
     while (current) {
+      if (clipRectCache) {
+        const parent = current.parentElement;
+        if (parent && isOutOfScanWindow(parent, clipRectCache, vh, vw)) {
+          current = walker.nextNode();
+          continue;
+        }
+      }
       syncTextNode(current, root);
       current = walker.nextNode();
     }
   }
 
-  function pruneStaleNodes(rectCache) {
-    const { vh, vw } = getViewportSize();
-    const pruneMarginY = vh > 0 ? Math.max(vh * 2, VIEWPORT_MARGIN * 2) : 0;
-    const pruneMarginX = vw > 0 ? Math.max(vw * 2, VIEWPORT_MARGIN * 2) : 0;
+  function pruneStaleNodes(rectCache, vh, vw, pruneMarginY, pruneMarginX) {
     for (const node of trackedEmojiNodes) {
       const cached = textCache.get(node);
       if (!node.isConnected) {
@@ -492,7 +508,7 @@ ${assistantSelector} li {
       }
       // For a single very tall reply spanning multiple viewports, also prune far-off paragraphs.
       if (vh > 0 && rootRect.height > pruneMarginY) {
-        const parentRect = parent.getBoundingClientRect();
+        const parentRect = getCachedRect(parent, rectCache);
         if (
           (parentRect.width > 0 || parentRect.height > 0) &&
           !isRectWithinMargin(parentRect, vh, vw, pruneMarginY, pruneMarginX)
@@ -647,12 +663,17 @@ ${assistantSelector} li {
     pendingBlocks.clear();
     pendingNodes.clear();
     const rectCache = new Map();
-    pruneStaleNodes(rectCache);
+    const { vh, vw } = getViewportSize();
+    const pruneMarginY = vh > 0 ? Math.max(vh * 2, VIEWPORT_MARGIN * 2) : 0;
+    const pruneMarginX = vw > 0 ? Math.max(vw * 2, VIEWPORT_MARGIN * 2) : 0;
+    pruneStaleNodes(rectCache, vh, vw, pruneMarginY, pruneMarginX);
     const roots = queryAllSafe(assistantSelector);
     syncObservers(roots);
     for (const root of roots) {
-      if (!isElementVisible(root, rectCache)) continue;
-      scanElement(root, root);
+      const rootRect = getCachedRect(root, rectCache);
+      if (!isRectWithinMargin(rootRect, vh, vw, VIEWPORT_MARGIN, VIEWPORT_MARGIN)) continue;
+      const clipToViewport = vh > 0 && rootRect.height > pruneMarginY;
+      scanElement(root, root, clipToViewport ? rectCache : null, vh, vw);
     }
   }
 
@@ -795,7 +816,7 @@ ${assistantSelector} li {
     if (scrolling) {
       if (SCROLL_KEYS.has(key)) {
         markUserScrollIntent();
-      } else if (key === 'Enter' || key === ' ') {
+      } else if (key === 'Enter') {
         pendingResync = true;
       }
       return;
@@ -859,7 +880,12 @@ ${assistantSelector} li {
   }
 
   function onVisibilityChange() {
-    if (disposed || !isVisibleDocument()) return;
+    if (disposed) return;
+    if (!isVisibleDocument()) {
+      pointerDragging = false;
+      userScrollIntentUntil = 0;
+      return;
+    }
     if (needsContainerDiscovery()) {
       startContainerProbe();
       if (!scrolling) {
@@ -882,6 +908,7 @@ ${assistantSelector} li {
   if (typeof window !== 'undefined') {
     listen(window, 'pointerup', onPointerEnd, { passive: true });
     listen(window, 'pointercancel', onPointerEnd, { passive: true });
+    listen(window, 'blur', onPointerEnd, { passive: true });
     listen(window, 'resize', onResize, { passive: true });
     listen(window, 'popstate', onNavigation, { passive: true });
     hookHistoryMethod('pushState', onNavigation);
