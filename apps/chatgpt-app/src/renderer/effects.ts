@@ -15,7 +15,12 @@ import {
   watchStream,
 } from '@woodfish/renderer-runtime';
 import { EffectValues, findGradientPreset } from '@woodfish/theme-core';
-import { BODY_TEXT_SELECTOR, CODEX_SELECTORS, CodexSelectorGroup } from '../selectors';
+import {
+  BODY_TEXT_SELECTOR,
+  CODEX_SELECTORS,
+  CodexSelectorGroup,
+  DOT_ROOT_SELECTOR,
+} from '../selectors';
 import { CodexSettings, findCodexPalette } from '../settings';
 
 /*
@@ -45,6 +50,7 @@ export const CODEX_EFFECT_SELECTORS: Readonly<Record<string, string>> = Object.f
   assistantMarkdown: joined('assistantMarkdown'),
   userMessage: joined('userMessage'),
   bodyText: BODY_TEXT_SELECTOR,
+  dotRoot: DOT_ROOT_SELECTOR,
   dotInlineCode: joined('dotAssistantInlineCode'),
   activeTab: joined('activeTab'),
   floatingLayer: joined('floatingLayer'),

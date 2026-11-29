@@ -289,3 +289,5 @@ export const BODY_TEXT_SELECTOR = [
   .join(', ');
 /** Roots observed by the body gradient engine. */
 export const BODY_ROOT_SELECTOR = selectorOf('assistantMarkdown');
+/** Root container of Codex Dot embedded messaging threads. */
+export const DOT_ROOT_SELECTOR = DOT_ROOT;
