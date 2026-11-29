@@ -226,6 +226,14 @@ export const CODEX_SELECTORS = {
     alwaysPresent: false,
     description: '输入框后方的底条',
   },
+  threadFooterBackdrop: {
+    // Codex 26.1120+ paints the gradient (::before) and solid strip (::after) behind the
+    // composer on the direct parent wrapper of [data-thread-scroll-footer]. Exclude body
+    // so Woodfish's own body::before background layer can never be targeted.
+    selectors: [':not(body):has(> [data-thread-scroll-footer])'],
+    alwaysPresent: false,
+    description: '输入框后方的底板容器',
+  },
   composerLayout: {
     selectors: [
       `${COMPOSER_ROOT} [data-composer-surface-variant="default"]`,

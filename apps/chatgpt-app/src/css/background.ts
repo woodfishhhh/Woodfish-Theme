@@ -35,6 +35,7 @@ export function buildBackgroundCss(settings: CodexCoreView): string {
   const topFade = selectorOf('mainTopFade');
   const footerFade = `${selectorOf('timeline')} .from-surface.pointer-events-none`;
   const footer = selectorOf('threadFooter');
+  const footerBackdrop = selectorOf('threadFooterBackdrop');
   const composer = CODEX_SELECTORS.composerLayout.selectors.join(',\n');
   const composerFill = CODEX_SELECTORS.composerFill.selectors.join(',\n');
   const composerSurface =
@@ -74,6 +75,12 @@ export function buildBackgroundCss(settings: CodexCoreView): string {
     ),
     rule(topFade, ['  mask-image: linear-gradient(to bottom, #000, transparent);']),
     rule(footerFade, ['  mask-image: linear-gradient(to top, #000, transparent);']),
+    // Codex 26.1120+ paints a gradient (::before) and solid strip (::after) on the wrapper
+    // around [data-thread-scroll-footer]; clear both so the window background shows through
+    // beside and below the composer without altering the composer surface itself.
+    rule(`${footerBackdrop}::before,\n${footerBackdrop}::after`, [
+      '  background: transparent !important;',
+    ]),
     rule(composer, [
       '  --composer-layout-surface-background: transparent !important;',
       '  --composer-layout-surface-backdrop-filter: none !important;',

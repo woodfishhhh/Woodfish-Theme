@@ -35,6 +35,7 @@ describe('committed renderer bundles', () => {
     expect(code).not.toMatch(/\brequire\(|^\s*import\s|^\s*export\s/m);
     expect(code).not.toContain('@woodfish/');
     expect(code).toContain(sourceRoot + '/src/renderer/overlay.ts');
+    expect(code).toContain(':not(body):has(> [data-thread-scroll-footer])');
   });
 
   it('does not ship any legacy dsh Tampermonkey user script asset', () => {

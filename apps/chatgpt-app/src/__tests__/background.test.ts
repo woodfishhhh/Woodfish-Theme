@@ -126,6 +126,83 @@ describe('buildBackgroundCss', () => {
     expect(fill).not.toContain('border-radius');
   });
 
+  it('clears the thread footer backdrop pseudo-elements when the background is enabled (#47)', () => {
+    for (const image of [CODEX_DEFAULT_BACKGROUND_ID, CODEX_GRADIENT_BACKGROUND_ID]) {
+      const style = document.createElement('style');
+      style.textContent = buildBackgroundCss(view(image));
+      document.head.appendChild(style);
+      const rules = Array.from(style.sheet!.cssRules);
+      style.remove();
+
+      expect(rules).toHaveLength(1);
+      const media = rules[0] as CSSMediaRule;
+      expect(media.media.mediaText).toBe('not (prefers-reduced-transparency: reduce)');
+      const backdropRule = Array.from(
+        media.cssRules as CSSRuleList,
+        (rule) => rule as CSSStyleRule
+      ).find((rule) => rule.selectorText.includes(':has(> [data-thread-scroll-footer])::before'));
+      expect(backdropRule).toBeDefined();
+      expect(
+        backdropRule!.selectorText
+          .split(',')
+          .map((selector) => selector.trim())
+          .sort()
+      ).toEqual([
+        ':not(body):has(> [data-thread-scroll-footer])::after',
+        ':not(body):has(> [data-thread-scroll-footer])::before',
+      ]);
+      expect(backdropRule!.style.getPropertyValue('background')).toContain('transparent');
+      expect(backdropRule!.style.getPropertyPriority('background')).toBe('important');
+    }
+  });
+
+  it('targets only the direct non-body wrapper of [data-thread-scroll-footer], never the composer or body (#47)', () => {
+    const host = document.createElement('div');
+    host.innerHTML = `
+      <main data-app-shell-main-surface>
+        <div id="regular-wrapper">
+          <div id="regular-footer" data-thread-scroll-footer="true">
+            <div id="regular-backdrop" data-thread-composer-backdrop="true">
+              <div id="regular-composer" data-codex-composer-root>
+                <div id="regular-surface" data-composer-surface-variant="default">
+                  <div id="regular-body" data-composer-body></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <section id="section-wrapper">
+          <div id="section-footer" data-thread-scroll-footer="true"></div>
+        </section>
+        <div id="dot-root" class="messaging-root messaging-embedded">
+          <div id="dot-pane" class="thread-pane">
+            <div id="dot-footer" class="conversation-footer"></div>
+          </div>
+        </div>
+      </main>`;
+    document.body.append(host);
+    try {
+      const selector = ':not(body):has(> [data-thread-scroll-footer])';
+      const matched = [...document.querySelectorAll(selector)].map((node) => node.id);
+      expect(matched).toEqual(['regular-wrapper', 'section-wrapper']);
+      for (const excluded of [
+        document.body,
+        document.getElementById('regular-footer')!,
+        document.getElementById('regular-backdrop')!,
+        document.getElementById('regular-composer')!,
+        document.getElementById('regular-surface')!,
+        document.getElementById('regular-body')!,
+        document.getElementById('dot-root')!,
+        document.getElementById('dot-pane')!,
+        document.getElementById('dot-footer')!,
+      ]) {
+        expect(excluded.matches(selector)).toBe(false);
+      }
+    } finally {
+      host.remove();
+    }
+  });
+
   it('paints the fill gradient instead of a picture', () => {
     const css = buildBackgroundCss(view(CODEX_GRADIENT_BACKGROUND_ID));
     expect(css).toContain('linear-gradient(180deg, #2990bd, #e2ab5b, #e384be)');
