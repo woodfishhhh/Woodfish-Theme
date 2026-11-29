@@ -17,5 +17,5 @@ Codex 和 dsh 助手回复的段落、标题、列表和表格文字用渐变色
 ## 想改哪里
 
 - 哪些文字上色：宿主的 `ctx.selectors.bodyText`（段落、标题、列表项、表格单元格）。
-- 不上色的部分：`:is(a, code, pre, .katex, [data-code-block])`。
-- 彩色 emoji 恢复高亮名：`::highlight(woodfish-rainbow-emoji)`（可通过 `--woodfish-rainbow-text-emoji-color` 自定义前景色，默认 `currentColor`）。
+- 不上色的部分：`:is(a, code, pre, .katex, [data-code-block])` 以及 `[data-markdown-copy="inline-code"]`（Dot 行内代码）。
+- 彩色 emoji 恢复高亮名：`::highlight(woodfish-rainbow-emoji)`（可通过 `--woodfish-rainbow-text-emoji-color` 自定义前景色，默认 `currentColor`；若外部自定义 CSS 对父元素设了 `color: transparent`，请显式指定非透明色）。

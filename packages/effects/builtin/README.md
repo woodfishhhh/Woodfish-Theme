@@ -73,6 +73,7 @@
 | `--woodfish-thread-ring-face` | 光环里面的底色 | 深色 `#10142a`，浅色 `#ffffff` | `--woodfish-thread-ring-face: #1b1b1f;` |
 | `--woodfish-thread-ring-face-hover` | 鼠标悬停时的底色 | 深色 `#171c36`，浅色 `#eef0f7` | `--woodfish-thread-ring-face-hover: #26262c;` |
 | `--woodfish-rainbow-text-gradient` | 回复正文的整条渐变，任何 CSS 渐变都行 | 当前主题特调的正文渐变 | `--woodfish-rainbow-text-gradient: linear-gradient(90deg, #f6d365, #fda085);` |
+| `--woodfish-rainbow-text-emoji-color` | `rainbow-text`：恢复彩色 emoji 原色时的前景色（`::highlight(woodfish-rainbow-emoji)`）；若外部自定义 CSS 对父元素设了 `color: transparent`，请显式指定非透明色 | `currentColor` | `--woodfish-rainbow-text-emoji-color: #ffffff;` |
 | `--woodfish-text-reveal-color` | 新字发光（`text-reveal` 的出场方式选「新字发光」时）的颜色 | 主题强调色 | `--woodfish-text-reveal-color: #ffd700;` |
 | `--woodfish-accent` | `accent`：输入框光晕、发送按钮、标签下划线的主色 | Codex 强调色 | `--woodfish-accent: #ff7a59;` |
 | `--woodfish-accent-alt` | `accent`：渐变的第二个颜色 | 主题第二强调色，没有就把主色转 60° | `--woodfish-accent-alt: #ffcf5c;` |

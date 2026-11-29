@@ -169,6 +169,114 @@ describe('dsh overlay', () => {
   it('uses wrapped :is() selectors for multi-entry groups', () => {
     expect(DSH_EFFECT_SELECTORS.activeTab.startsWith(':is(')).toBe(true);
   });
+
+  it('preserves colored emoji with rainbow-text using live DSH_EFFECT_SELECTORS including unselected tab switch', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const rainbowText = require('../../../../packages/effects/builtin/rainbow-text/effect.js') as (
+      ctx: Record<string, unknown>
+    ) => { dispose?: () => void };
+
+    class MockHighlight extends Set<AbstractRange> {}
+    const origCss = host.CSS;
+    const origHighlight = host.Highlight;
+    const origStaticRange = host.StaticRange;
+    const highlights = new Map<string, MockHighlight>();
+    host.CSS = { highlights };
+    host.Highlight = MockHighlight;
+    host.StaticRange = class MockStaticRange {
+      readonly startContainer: Node;
+      readonly startOffset: number;
+      readonly endContainer: Node;
+      readonly endOffset: number;
+      readonly collapsed: boolean;
+      constructor(init: StaticRangeInit) {
+        this.startContainer = init.startContainer;
+        this.startOffset = init.startOffset;
+        this.endContainer = init.endContainer;
+        this.endOffset = init.endOffset;
+        this.collapsed =
+          init.startContainer === init.endContainer && init.startOffset === init.endOffset;
+      }
+    };
+
+    jest.useFakeTimers();
+    try {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 });
+      document.body.innerHTML = `
+        <div data-conversation-tabs role="tablist">
+          <button id="dsh-tab-chat" role="tab" aria-selected="false">对话</button>
+          <button id="dsh-tab-trace" role="tab" aria-selected="true">轨迹</button>
+        </div>
+        <div data-chat-flow>
+          <div id="dsh-reply" data-chat-flow-kind="assistant-step">
+            <p>🎉 dsh 正文 <code>😂 代码忽略</code></p>
+          </div>
+        </div>
+      `;
+      const reply = document.getElementById('dsh-reply')!;
+      const makeRect = (top: number, height: number, width = 400): DOMRect => ({
+        x: 0,
+        y: top,
+        left: 0,
+        top,
+        right: width,
+        bottom: top + height,
+        width,
+        height,
+        toJSON: () => ({}),
+      });
+      Object.defineProperty(reply, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => makeRect(0, 0, 0),
+      });
+
+      let css = '';
+      const instance = rainbowText({
+        params: { colors: 'theme', strength: 42, angle: 135 },
+        rainbow: ['#ff2d95', '#00ffff'],
+        theme: () => ({
+          mode: 'dark',
+          stops: ['#ff2d95', '#00ffff'],
+          foreground: '#fafafa',
+          reply: 'linear-gradient(135deg, #f38ba8, #89b4fa)',
+        }),
+        selectors: DSH_EFFECT_SELECTORS,
+        onTheme: () => undefined,
+        style: (next: string) => {
+          css = next;
+        },
+      });
+      jest.advanceTimersByTime(50);
+
+      expect(css).toContain('::highlight(woodfish-rainbow-emoji)');
+      const hl = highlights.get('woodfish-rainbow-emoji')!;
+      expect(hl.size).toBe(0);
+
+      // Click unselected "对话" tab (aria-selected="false") and reveal reply.
+      const chatTab = document.getElementById('dsh-tab-chat')!;
+      chatTab.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      chatTab.setAttribute('aria-selected', 'true');
+      Object.defineProperty(reply, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => makeRect(100, 80),
+      });
+
+      jest.advanceTimersByTime(280);
+      const texts = [...hl].map((r) =>
+        ((r.startContainer as Text).data ?? '').slice(r.startOffset, r.endOffset)
+      );
+      expect(texts).toEqual(['🎉']);
+
+      instance.dispose?.();
+      expect(highlights.has('woodfish-rainbow-emoji')).toBe(false);
+    } finally {
+      jest.useRealTimers();
+      host.CSS = origCss;
+      host.Highlight = origHighlight;
+      host.StaticRange = origStaticRange;
+    }
+  });
 });
 
 describe('dsh streaming', () => {
