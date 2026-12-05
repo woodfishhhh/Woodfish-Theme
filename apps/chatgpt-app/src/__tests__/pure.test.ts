@@ -98,6 +98,16 @@ describe('legacyEffectValues', () => {
       background: { enabled: true, opacity: 0.3 },
     });
     expect(legacyEffectValues({ palette: { dark: 'neon' } })).toEqual({});
+    expect(legacyEffectValues({ squircleCorners: false })).toEqual({
+      'squircle-corners': { enabled: false },
+    });
+    expect(
+      legacyEffectValues({
+        squircleCorners: { enabled: true, scale: 2.1, shape: 'strong', scanHardcoded: false },
+      })
+    ).toEqual({
+      'squircle-corners': { enabled: true, scale: 2.1, shape: 'strong', scanHardcoded: false },
+    });
     expect(legacyEffectValues(null)).toEqual({});
   });
 });
@@ -140,9 +150,55 @@ describe('applyCodexSettingsPatch', () => {
 describe('composeCodexCoreView', () => {
   it('turns core effects off when their values are missing', () => {
     const view = composeCodexCoreView(DEFAULT_CODEX_SETTINGS, {});
+    expect(view.squircleCorners).toEqual({
+      enabled: false,
+      scale: 1.78,
+      shape: 'squircle',
+      scanHardcoded: true,
+    });
     expect(view.codeGradient.enabled).toBe(false);
     expect(view.codeGlow.enabled).toBe(false);
     expect(view.background.enabled).toBe(false);
+  });
+
+  it('supports legacy boolean squircle config and custom scale/shape/scanHardcoded values', () => {
+    const legacyTrue = composeCodexCoreView(DEFAULT_CODEX_SETTINGS, { 'squircle-corners': true });
+    expect(legacyTrue.squircleCorners).toEqual({
+      enabled: true,
+      scale: 1.78,
+      shape: 'squircle',
+      scanHardcoded: true,
+    });
+    const legacyFalse = composeCodexCoreView(DEFAULT_CODEX_SETTINGS, { 'squircle-corners': false });
+    expect(legacyFalse.squircleCorners).toEqual({
+      enabled: false,
+      scale: 1.78,
+      shape: 'squircle',
+      scanHardcoded: true,
+    });
+    const minimalObject = composeCodexCoreView(DEFAULT_CODEX_SETTINGS, {
+      'squircle-corners': { enabled: true } as EffectValues,
+    });
+    expect(minimalObject.squircleCorners).toEqual({
+      enabled: true,
+      scale: 1.78,
+      shape: 'squircle',
+      scanHardcoded: true,
+    });
+    const custom = composeCodexCoreView(DEFAULT_CODEX_SETTINGS, {
+      'squircle-corners': {
+        enabled: true,
+        scale: 2.2,
+        shape: 'strong',
+        scanHardcoded: false,
+      } as EffectValues,
+    });
+    expect(custom.squircleCorners).toEqual({
+      enabled: true,
+      scale: 2.2,
+      shape: 'strong',
+      scanHardcoded: false,
+    });
   });
 
   it('maps the effect values onto the engines', () => {
@@ -187,6 +243,25 @@ describe('buildCodexCss', () => {
       'input[type="radio"]',
     ])
       expect(css.corners).toContain(exception);
+    expect(css.corners.match(/@supports \(corner-shape: squircle\)/g)).toHaveLength(1);
+  });
+
+  it('forwards custom squircle scale and shape into a single @supports block without resetting :root', () => {
+    const custom = composeCodexCoreView(DEFAULT_CODEX_SETTINGS, {
+      'squircle-corners': {
+        enabled: true,
+        scale: 2.15,
+        shape: 'strong',
+        scanHardcoded: false,
+      } as EffectValues,
+    });
+    const corners = buildCodexCss(custom).corners;
+    expect(corners.match(/@supports \(corner-shape: squircle\)/g)).toHaveLength(1);
+    expect(corners).toContain('--squircle-k: 2.15;');
+    expect(corners).toContain('--squircle-shape: superellipse(2.4);');
+    expect(corners).toContain('--squircle-exponent: 2.4;');
+    expect(corners).not.toContain('--squircle-k: 1.78;');
+    expect(corners).toContain('calc(var(--composer-border-radius) * var(--squircle-k, 1))');
   });
 
   it('emits nothing for features that are off and no palette by default', () => {

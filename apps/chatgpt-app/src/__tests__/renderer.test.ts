@@ -266,6 +266,80 @@ describe('startCodexOverlay', () => {
     // 1 regular chat assistant + 1 Dot reply; the Dot user bubble is excluded.
     expect(report.assistantMarkdown).toBe(2);
   });
+
+  it('respects squircle scanHardcoded toggle and applies custom scale/shape to corners CSS', () => {
+    const native = document.createElement('style');
+    native.textContent = '.codex-card { border-radius: 10px; }';
+    document.head.append(native);
+    Object.defineProperty(native.sheet!, 'ownerNode', { value: native });
+    const sourceRule = native.sheet!.cssRules[0];
+    const cssDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'CSS');
+    const ruleDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'CSSStyleRule');
+    Object.defineProperty(globalThis, 'CSS', {
+      configurable: true,
+      value: { supports: () => true },
+    });
+    Object.defineProperty(globalThis, 'CSSStyleRule', {
+      configurable: true,
+      value: sourceRule.constructor,
+    });
+
+    const squircle = (values: Record<string, unknown>): EffectSource => ({
+      id: 'squircle-corners',
+      hash: 'sq',
+      manifest: normalizeEffectManifest({
+        name: '苹果圆角',
+        hosts: ['codex'],
+        core: 'squircle-corners',
+        params: {
+          scale: { type: 'number', default: 1.78, min: 1, max: 2.4, step: 0.02 },
+          shape: {
+            type: 'select',
+            default: 'squircle',
+            options: [
+              { value: 'squircle', label: 'squircle' },
+              { value: 'strong', label: 'strong' },
+            ],
+          },
+          scanHardcoded: { type: 'boolean', default: true },
+        },
+      }),
+      values: {
+        enabled: true,
+        scale: 1.78,
+        shape: 'squircle',
+        scanHardcoded: true,
+        ...values,
+      } as EffectValues,
+    });
+
+    try {
+      const overlay = startCodexOverlay({}, 'cdp', [
+        squircle({ scale: 2.1, shape: 'strong', scanHardcoded: false }),
+      ]);
+      expect(document.getElementById('woodfish-codex-corners')?.textContent).toContain(
+        '--squircle-k: 2.1;'
+      );
+      expect(document.getElementById('woodfish-codex-corners')?.textContent).toContain(
+        '--squircle-exponent: 2.4;'
+      );
+      expect(document.querySelector('[data-woodfish-native-corners]')).toBeNull();
+
+      overlay.update({}, [squircle({ scale: 2.1, shape: 'strong', scanHardcoded: true })]);
+      expect(document.querySelector('[data-woodfish-native-corners]')?.textContent).toContain(
+        '10px * var(--squircle-k, 1)'
+      );
+
+      overlay.update({}, [squircle({ scale: 2.1, shape: 'strong', scanHardcoded: false })]);
+      expect(document.querySelector('[data-woodfish-native-corners]')).toBeNull();
+    } finally {
+      native.remove();
+      if (cssDescriptor) Object.defineProperty(globalThis, 'CSS', cssDescriptor);
+      else Reflect.deleteProperty(globalThis, 'CSS');
+      if (ruleDescriptor) Object.defineProperty(globalThis, 'CSSStyleRule', ruleDescriptor);
+      else Reflect.deleteProperty(globalThis, 'CSSStyleRule');
+    }
+  });
 });
 
 describe('boot entries', () => {

@@ -142,4 +142,29 @@ describe('diff viewer', () => {
     };
     expect(root.innerHTML).toBe(normalized(before));
   });
+
+  it('ignores high-frequency chat mutations without running full-page diff scans', async () => {
+    document.body.innerHTML = `
+      <main data-app-shell-main-surface>
+        <div data-app-action-timeline-scroll>
+          <div id="asst" data-markdown-text-style="assistant-message"><p>Start</p></div>
+        </div>
+      </main>`;
+    startCodexOverlay({}, 'cdp', codeGradient(true));
+    settle();
+
+    const queryAllSpy = jest.spyOn(document, 'querySelectorAll');
+    const asst = document.getElementById('asst')!;
+    const p = document.createElement('p');
+    p.textContent = 'streaming chunk';
+    asst.append(p);
+    const nonDiffRow = document.createElement('div');
+    nonDiffRow.innerHTML = '<div data-user-message-bubble>hello</div>';
+    document.querySelector('[data-app-action-timeline-scroll]')?.append(nonDiffRow);
+
+    await Promise.resolve();
+    jest.advanceTimersByTime(500);
+    const diffScans = queryAllSpy.mock.calls.filter(([selector]) => selector === 'diffs-container');
+    expect(diffScans).toHaveLength(0);
+  });
 });

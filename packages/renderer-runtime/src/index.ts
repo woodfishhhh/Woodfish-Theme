@@ -16,13 +16,18 @@ export { RUN_VARIABLES, linkGradientRuns } from './gradientRuns';
 export { startNativeCorners } from './nativeCorners';
 export {
   SQUIRCLE_K,
+  SQUIRCLE_MAX_SCALE,
+  SQUIRCLE_MIN_SCALE,
   SQUIRCLE_SHAPES,
   buildHostCornerCss,
   buildSquircleCss,
+  normalizeSquircleScale,
+  normalizeSquircleShape,
   prepareCornerRadii,
+  squircleExponent,
   squircleShapeValue,
 } from './squircle';
-export type { SquircleCssOptions, SquircleShape } from './squircle';
+export type { HostCornerCssOptions, SquircleCssOptions, SquircleShape } from './squircle';
 export { createStyleManager } from './styleManager';
 export type { StyleManager, StyleManagerOptions } from './styleManager';
 export { createDisposerRegistry } from './disposers';

@@ -158,6 +158,8 @@ export function startDshOverlay(
   let degradedTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
   let resizeTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
   let lastPaletteKey = '';
+  let lastCodeParamsKey = '';
+  let lastCodeThemeKey = '';
   let disposed = false;
   let effects: DshEffects | null = null;
 
@@ -219,6 +221,8 @@ export function startDshOverlay(
 
   function applyEngine(): void {
     const wantCode = view.codeGradient.enabled || view.codeGlow.enabled;
+    const codeParamsKey = `${view.codeGradient.hueShift}|${view.codeGradient.lightnessDelta}|${view.codeGradient.neutralChroma}`;
+    const codeThemeKey = `${settings.palette.dark ?? ''}|${settings.palette.light ?? ''}`;
     if (wantCode && !codeEngine) {
       codeEngine = startTextGradientEngine({
         tokenSelector: CODE_TOKEN_SELECTOR,
@@ -233,11 +237,22 @@ export function startDshOverlay(
         themeAttributes: ['data-ds-dark-theme', 'data-ds-theme-source', 'class'],
         themeSignature,
       });
+      lastCodeParamsKey = codeParamsKey;
+      lastCodeThemeKey = codeThemeKey;
     } else if (wantCode && codeEngine) {
-      codeEngine.update(view.codeGradient);
+      if (codeParamsKey !== lastCodeParamsKey) {
+        lastCodeParamsKey = codeParamsKey;
+        lastCodeThemeKey = codeThemeKey;
+        codeEngine.update(view.codeGradient);
+      } else if (codeThemeKey !== lastCodeThemeKey) {
+        lastCodeThemeKey = codeThemeKey;
+        codeEngine.refresh();
+      }
     } else if (!wantCode && codeEngine) {
       codeEngine.dispose();
       codeEngine = null;
+      lastCodeParamsKey = '';
+      lastCodeThemeKey = '';
     }
     if (!codeEngine) {
       clearTextGradientMarks();
@@ -262,7 +277,6 @@ export function startDshOverlay(
     applyNativeCorners();
     applyBackgroundImage();
     applyEngine();
-    codeEngine?.refresh();
     notifyPaletteChange();
   }
 

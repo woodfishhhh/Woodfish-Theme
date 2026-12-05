@@ -319,4 +319,31 @@ describe('settings panel', () => {
     settle();
     expect(panel()).toBeNull();
   });
+
+  it('ignores chat timeline mutations without scanning for the appearance anchor', async () => {
+    document.body.innerHTML = `
+      <main data-app-shell-main-surface>
+        <div id="timeline" data-app-action-timeline-scroll></div>
+      </main>`;
+    startCodexOverlay({}, 'cdp');
+    settle();
+    const querySpy = jest.spyOn(document, 'querySelector');
+    const msg = document.createElement('div');
+    msg.innerHTML = '<p>scrolled message</p>';
+    document.getElementById('timeline')?.append(msg);
+    await Promise.resolve();
+    jest.advanceTimersByTime(300);
+    const anchorScans = querySpy.mock.calls.filter(([selector]) =>
+      String(selector).includes('appearance-theme')
+    );
+    expect(anchorScans).toHaveLength(0);
+  });
+
+  it('updates aria-checked on a focused boolean parameter switch when clicked', () => {
+    startCodexOverlay({}, 'cdp', [particles({ shake: false })]);
+    const shakeSwitch = param('shake');
+    shakeSwitch.focus();
+    shakeSwitch.click();
+    expect(shakeSwitch.getAttribute('aria-checked')).toBe('true');
+  });
 });

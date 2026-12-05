@@ -1,3 +1,4 @@
+import { DOT_ROOT_SELECTOR, selectorOf } from '../selectors';
 import {
   CODEX_PALETTE_SLUGS,
   CodexPaletteSlug,
@@ -22,6 +23,14 @@ export const SETTINGS_PANEL_ATTRIBUTE = 'data-woodfish-codex-settings';
  * Codex's code, not its translations, so it identifies the page in every language.
  */
 const APPEARANCE_ANCHOR = 'input[type="radio"][name="appearance-theme"]';
+const IGNORED_SETTINGS_CONTAINERS = [
+  selectorOf('timeline'),
+  selectorOf('composer'),
+  selectorOf('sidebar'),
+  DOT_ROOT_SELECTOR,
+  '[data-woodfish-effects-layer]',
+  `[${SETTINGS_PANEL_ATTRIBUTE}]`,
+].join(', ');
 const MOUNT_DELAY_MS = 120;
 
 /** Codex's own default colors, shown on the "keep Codex's theme" tile. */
@@ -218,7 +227,37 @@ export function startSettingsPanel(options: SettingsPanelOptions): SettingsPanel
     }
   }
 
-  const observer = new MutationObserver(schedule);
+  function hasRelevantMutation(records: readonly MutationRecord[]): boolean {
+    if (root) {
+      return !root.isConnected || !root.previousElementSibling?.querySelector(APPEARANCE_ANCHOR);
+    }
+    for (const record of records) {
+      if (record.addedNodes.length === 0) {
+        continue;
+      }
+      if (record.target instanceof Element && record.target.closest(IGNORED_SETTINGS_CONTAINERS)) {
+        continue;
+      }
+      for (const node of record.addedNodes) {
+        if (!(node instanceof Element)) {
+          continue;
+        }
+        if (
+          node.matches(APPEARANCE_ANCHOR) ||
+          (node.firstElementChild !== null && node.querySelector(APPEARANCE_ANCHOR) !== null)
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  const observer = new MutationObserver((records) => {
+    if (hasRelevantMutation(records)) {
+      schedule();
+    }
+  });
   observer.observe(document.body, { childList: true, subtree: true });
   check();
 

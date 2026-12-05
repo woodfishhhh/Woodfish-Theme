@@ -15,7 +15,11 @@ import {
   patchEffectValues,
   sanitizeCustomCssRules,
 } from '@woodfish/theme-core';
-import { SQUIRCLE_K, SQUIRCLE_SHAPES, SquircleShape } from '@woodfish/renderer-runtime';
+import {
+  SquircleShape,
+  normalizeSquircleScale,
+  normalizeSquircleShape,
+} from '@woodfish/renderer-runtime';
 import { DshPersistedConfig } from './protocol';
 
 export type DshMode = PaletteTone;
@@ -206,18 +210,6 @@ export function applyDshEffectOverrides<
     const values = patch ? patchEffectValues(source.manifest, base, patch) : base;
     return { ...source, values };
   });
-}
-
-function normalizeSquircleShape(value: unknown): SquircleShape {
-  return typeof value === 'string' && (SQUIRCLE_SHAPES as readonly string[]).includes(value)
-    ? (value as SquircleShape)
-    : 'squircle';
-}
-
-function normalizeSquircleScale(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value)
-    ? Math.min(2.4, Math.max(1, value))
-    : SQUIRCLE_K;
 }
 
 /**

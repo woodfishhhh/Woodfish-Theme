@@ -54,6 +54,11 @@ export interface TextGradientEngineOptions {
    * where the host splits long tokens into several elements, as Monaco does.
    */
   continuousRuns?: boolean;
+  /**
+   * Observe `document.body` for roots matching `rootSelector` (default `true`).
+   * Set to `false` when roots are supplied exclusively through `observeRoot` (e.g. Shadow DOM).
+   */
+  observeDocument?: boolean;
   /** CSS variables on `<html>`/`<body>` holding host accent colors; used as anchor hue fallback. */
   accentVariables: readonly string[];
   /** Attributes on `<html>`/`<body>` whose change means the host theme switched. */
@@ -117,8 +122,10 @@ export function startTextGradientEngine(options: TextGradientEngineOptions): Tex
   const MAX_TOKENS_PER_FRAME = options.maxTokensPerFrame ?? DEFAULT_MAX_TOKENS_PER_FRAME;
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const continuousRuns = options.continuousRuns ?? true;
+  const observeDocument = options.observeDocument ?? true;
   let settings: TextGradientParams = { ...options.params };
   const pendingTokens = new Set<HTMLElement>();
+  const pendingDiscovery = new Set<Element>();
   const tokenState = new WeakMap<
     HTMLElement,
     { profileVersion: number; cssColor: string; punctuation: boolean }
@@ -129,9 +136,13 @@ export function startTextGradientEngine(options: TextGradientEngineOptions): Tex
   let context: GradientContext = NO_CONTEXT;
   let profileVersion = 0;
   let frameId = 0;
+  let flushing = false;
   let profileRefreshTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+  let themeInterval: ReturnType<typeof globalThis.setInterval> | null = null;
   let hasTokenPalette = false;
   let disposed = false;
+
+  const isHidden = (): boolean => document.hidden === true || document.visibilityState === 'hidden';
 
   function deriveTokenColors(cssColor: string, punctuation: boolean): TokenGradientColors | null {
     // The cache is cleared whenever the profile (anchor hue, context) is refreshed.
@@ -225,8 +236,13 @@ export function startTextGradientEngine(options: TextGradientEngineOptions): Tex
     return state && state.profileVersion === profileVersion ? state.cssColor : null;
   }
 
-  function flushTokens(): void {
-    frameId = 0;
+  function scheduleFrame(): void {
+    if (frameId === 0 && !flushing && !disposed) {
+      frameId = requestAnimationFrame(flushTokens);
+    }
+  }
+
+  function drainPendingTokens(): void {
     let processed = 0;
     const touchedParents = new Set<Element>();
     for (const token of pendingTokens) {
@@ -243,17 +259,59 @@ export function startTextGradientEngine(options: TextGradientEngineOptions): Tex
     for (const parent of touchedParents) {
       linkGradientRuns(parent, runKey);
     }
+  }
 
-    if (pendingTokens.size > 0) {
-      frameId = requestAnimationFrame(flushTokens);
+  function flushTokens(): void {
+    frameId = 0;
+    if (disposed) {
+      pendingDiscovery.clear();
+      pendingTokens.clear();
+      return;
+    }
+    flushing = true;
+    try {
+      if (pendingDiscovery.size > 0) {
+        for (const node of pendingDiscovery) {
+          pendingDiscovery.delete(node);
+          if (!node.isConnected || isInsideObservedRoot(node)) {
+            continue;
+          }
+          discoverViewLines(node);
+        }
+      }
+      if (pendingTokens.size > 0) {
+        drainPendingTokens();
+      }
+    } finally {
+      flushing = false;
+    }
+    if (!disposed && (pendingTokens.size > 0 || pendingDiscovery.size > 0)) {
+      scheduleFrame();
     }
   }
 
   function queueToken(token: HTMLElement): void {
     pendingTokens.add(token);
-    if (frameId === 0) {
-      frameId = requestAnimationFrame(flushTokens);
+    scheduleFrame();
+  }
+
+  function queueDiscovery(node: Element): void {
+    pendingDiscovery.add(node);
+    scheduleFrame();
+  }
+
+  function isInsideObservedRoot(node: Node): boolean {
+    if (viewLineObservers.size === 0) {
+      return false;
     }
+    let current: Node | null = node;
+    while (current) {
+      if (current instanceof Element && viewLineObservers.has(current)) {
+        return true;
+      }
+      current = current.parentNode;
+    }
+    return false;
   }
 
   function queueTokensFromNode(node: Node): void {
@@ -344,9 +402,23 @@ export function startTextGradientEngine(options: TextGradientEngineOptions): Tex
     return pickAccentHue(accentColors) ?? DEFAULT_ANCHOR_HUE;
   }
 
+  function* iterTokens(): Iterable<Element> {
+    if (observeDocument) {
+      for (const token of document.querySelectorAll(tokenSelector)) {
+        yield token;
+      }
+      return;
+    }
+    for (const root of viewLineObservers.keys()) {
+      for (const token of root.querySelectorAll(tokenSelector)) {
+        yield token;
+      }
+    }
+  }
+
   function resolveAnchorHue(): number {
     const tokenColors: string[] = [];
-    for (const token of document.querySelectorAll(tokenSelector)) {
+    for (const token of iterTokens()) {
       const text = (token.textContent || '').replace(/\u00a0/g, ' ').trim();
       if (!text || isPunctuationOnly(text)) {
         continue;
@@ -387,7 +459,7 @@ export function startTextGradientEngine(options: TextGradientEngineOptions): Tex
 
   function tokenPaletteSignature(): string {
     const palette = new Map<string, string>();
-    for (const token of document.querySelectorAll(tokenSelector)) {
+    for (const token of iterTokens()) {
       const className = token.className;
       if (typeof className !== 'string' || palette.has(className)) {
         continue;
@@ -407,17 +479,25 @@ export function startTextGradientEngine(options: TextGradientEngineOptions): Tex
   const signatureHelpers: ThemeSignatureHelpers = { tokenPaletteSignature };
   const themeSignature = (): string => options.themeSignature(signatureHelpers);
 
-  const discoveryObserver = new MutationObserver((records) => {
-    for (const record of records) {
-      for (const node of record.addedNodes) {
-        discoverViewLines(node);
+  let discoveryObserver: MutationObserver | null = null;
+  if (observeDocument) {
+    discoveryObserver = new MutationObserver((records) => {
+      for (const record of records) {
+        if (isInsideObservedRoot(record.target)) {
+          continue;
+        }
+        for (const node of record.addedNodes) {
+          if (node instanceof Element) {
+            queueDiscovery(node);
+          }
+        }
       }
-    }
-  });
-  discoveryObserver.observe(document.body, { childList: true, subtree: true });
+    });
+    discoveryObserver.observe(document.body, { childList: true, subtree: true });
 
-  for (const root of document.querySelectorAll(rootSelector)) {
-    attachViewLines(root);
+    for (const root of document.querySelectorAll(rootSelector)) {
+      attachViewLines(root);
+    }
   }
 
   let lastThemeSignature = themeSignature();
@@ -434,14 +514,49 @@ export function startTextGradientEngine(options: TextGradientEngineOptions): Tex
     attributeFilter: themeAttributeFilter,
   });
 
-  const themeInterval = globalThis.setInterval(() => {
+  function pollTheme(): void {
+    if (disposed || isHidden()) {
+      return;
+    }
     pruneViewLines();
+    if (!observeDocument && viewLineObservers.size === 0) {
+      return;
+    }
     const nextSignature = themeSignature();
     if (nextSignature !== lastThemeSignature) {
       lastThemeSignature = nextSignature;
       scheduleProfileRefresh();
     }
-  }, pollIntervalMs);
+  }
+
+  function startPolling(): void {
+    if (disposed || themeInterval !== null || isHidden()) {
+      return;
+    }
+    themeInterval = globalThis.setInterval(pollTheme, pollIntervalMs);
+  }
+
+  function stopPolling(): void {
+    if (themeInterval !== null) {
+      globalThis.clearInterval(themeInterval);
+      themeInterval = null;
+    }
+  }
+
+  function onVisibilityChange(): void {
+    if (disposed) {
+      return;
+    }
+    if (isHidden()) {
+      stopPolling();
+    } else {
+      pollTheme();
+      startPolling();
+    }
+  }
+
+  document.addEventListener?.('visibilitychange', onVisibilityChange);
+  startPolling();
 
   refreshProfile();
 
@@ -461,13 +576,16 @@ export function startTextGradientEngine(options: TextGradientEngineOptions): Tex
         return;
       }
       disposed = true;
-      discoveryObserver.disconnect();
+      discoveryObserver?.disconnect();
       themeObserver.disconnect();
+      document.removeEventListener?.('visibilitychange', onVisibilityChange);
       for (const observer of viewLineObservers.values()) {
         observer.disconnect();
       }
       viewLineObservers.clear();
-      globalThis.clearInterval(themeInterval);
+      pendingDiscovery.clear();
+      pendingTokens.clear();
+      stopPolling();
       if (profileRefreshTimer !== null) {
         globalThis.clearTimeout(profileRefreshTimer);
       }

@@ -166,6 +166,36 @@ describe('dsh overlay', () => {
     expect(controller()).toBeUndefined();
   });
 
+  it('does not rescan code tokens when adjusting unrelated sliders like squircle scale', () => {
+    page();
+    const block = document.createElement('div');
+    block.setAttribute('data-code-block-content', '');
+    block.innerHTML =
+      '<pre class="shiki"><span class="line"><span style="color: rgb(255, 46, 151)">const</span></span></pre>';
+    document.body.append(block);
+
+    const overlay = startDshOverlay({}, [
+      core('squircle-corners', true, { scale: 1.78, shape: 'squircle', scanHardcoded: false }),
+      core('code-gradient', true),
+    ]);
+    const queryAllSpy = jest.spyOn(document, 'querySelectorAll');
+
+    overlay.previewEffect('squircle-corners', { scale: 2.0 });
+    overlay.previewEffect('squircle-corners', { shape: 'strong' });
+    const tokenScans = queryAllSpy.mock.calls.filter(([selector]) =>
+      String(selector).includes('pre.shiki')
+    );
+    expect(tokenScans).toHaveLength(0);
+
+    // Switching palette actually triggers a code engine refresh.
+    overlay.update({ palette: { dark: 'dracula', light: 'light' } });
+    const afterPaletteScans = queryAllSpy.mock.calls.filter(([selector]) =>
+      String(selector).includes('pre.shiki')
+    );
+    expect(afterPaletteScans.length).toBeGreaterThan(0);
+    queryAllSpy.mockRestore();
+  });
+
   it('uses wrapped :is() selectors for multi-entry groups', () => {
     expect(DSH_EFFECT_SELECTORS.activeTab.startsWith(':is(')).toBe(true);
   });
@@ -307,6 +337,46 @@ describe('dsh streaming', () => {
     expect(effectSink.ends).toEqual([{ source: 'ai' }]);
     expect(effectSink.carets.at(-1)?.visible).toBe(false);
     stop();
+  });
+
+  it('pauses 400ms polling while hidden and catches up immediately on visibilitychange', () => {
+    jest.useFakeTimers();
+    page();
+    const reply = document.getElementById('reply') as HTMLElement;
+    reply.getClientRects = () => [{ width: 10, height: 10 }] as unknown as DOMRectList;
+    reply.setAttribute('data-streaming', 'true');
+
+    const hiddenDesc = Object.getOwnPropertyDescriptor(document, 'hidden');
+    const visDesc = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => (hidden ? 'hidden' : 'visible'),
+    });
+
+    const effectSink = sink();
+    const stop = trackStreaming(effectSink);
+    try {
+      const queryAllSpy = jest.spyOn(document, 'querySelectorAll');
+      hidden = true;
+      document.dispatchEvent(new Event('visibilitychange'));
+      jest.advanceTimersByTime(2000);
+      expect(queryAllSpy).toHaveBeenCalledTimes(0);
+
+      reply.removeAttribute('data-streaming');
+      hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(effectSink.ends).toEqual([{ source: 'ai' }]);
+    } finally {
+      stop();
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+      if (hiddenDesc) Object.defineProperty(document, 'hidden', hiddenDesc);
+      else Reflect.deleteProperty(document, 'hidden');
+      if (visDesc) Object.defineProperty(document, 'visibilityState', visDesc);
+      else Reflect.deleteProperty(document, 'visibilityState');
+    }
   });
 });
 

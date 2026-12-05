@@ -132,6 +132,7 @@ function startEngine(
   rootSelector: string,
   view: CodexCoreView,
   extra: {
+    observeDocument?: boolean;
     acceptToken?: (token: HTMLElement) => boolean;
     mapColor?: (cssColor: string) => string;
     gradientContext?: () => GradientContext;
@@ -140,6 +141,7 @@ function startEngine(
   return startTextGradientEngine({
     tokenSelector,
     rootSelector,
+    observeDocument: extra.observeDocument,
     acceptToken: extra.acceptToken,
     mapColor: extra.mapColor,
     gradientContext: extra.gradientContext,
@@ -291,6 +293,8 @@ export function startCodexOverlay(
   };
   let view = composeCodexCoreView(settings, core);
   let stopCorners: (() => void) | undefined;
+  let lastCodeParamsKey = '';
+  let lastCodeThemeKey = '';
   let applyingEffects = false;
   let reloadToken = reloadInput;
   let degradedTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
@@ -363,10 +367,11 @@ export function startCodexOverlay(
   function applyStyles(): void {
     styles.upsert(
       'settings',
-      view.squircleCorners ? SMOOTH_SETTINGS_PANEL_CSS : SETTINGS_PANEL_CSS
+      view.squircleCorners.enabled ? SMOOTH_SETTINGS_PANEL_CSS : SETTINGS_PANEL_CSS
     );
-    if (view.squircleCorners && !stopCorners) stopCorners = startNativeCorners();
-    if (!view.squircleCorners && stopCorners) {
+    const wantNativeCorners = view.squircleCorners.enabled && view.squircleCorners.scanHardcoded;
+    if (wantNativeCorners && !stopCorners) stopCorners = startNativeCorners();
+    if (!wantNativeCorners && stopCorners) {
       stopCorners();
       stopCorners = undefined;
     }
@@ -379,6 +384,8 @@ export function startCodexOverlay(
 
   function applyEngines(): void {
     const wantCode = view.codeGradient.enabled || view.codeGlow.enabled;
+    const codeParamsKey = `${view.codeGradient.hueShift}|${view.codeGradient.lightnessDelta}|${view.codeGradient.neutralChroma}`;
+    const codeThemeKey = `${settings.palette.dark ?? ''}|${settings.palette.light ?? ''}`;
     if (wantCode && !codeEngine) {
       codeEngine = startEngine(CODE_TOKEN_SELECTOR, CODE_ROOT_SELECTOR, view, {
         acceptToken: outsideComposer,
@@ -389,21 +396,34 @@ export function startCodexOverlay(
         CODEX_SELECTORS.diff.selectors.join(', '),
         view,
         {
+          observeDocument: false,
           acceptToken: isDiffToken,
           mapColor: diffColor,
           gradientContext,
         }
       );
       diffs.setEngine(diffEngine);
+      lastCodeParamsKey = codeParamsKey;
+      lastCodeThemeKey = codeThemeKey;
     } else if (wantCode && codeEngine) {
-      codeEngine.update(view.codeGradient);
-      diffEngine?.update(view.codeGradient);
+      if (codeParamsKey !== lastCodeParamsKey) {
+        lastCodeParamsKey = codeParamsKey;
+        lastCodeThemeKey = codeThemeKey;
+        codeEngine.update(view.codeGradient);
+        diffEngine?.update(view.codeGradient);
+      } else if (codeThemeKey !== lastCodeThemeKey) {
+        lastCodeThemeKey = codeThemeKey;
+        codeEngine.refresh();
+        diffEngine?.refresh();
+      }
     } else if (!wantCode && codeEngine) {
       codeEngine.dispose();
       codeEngine = null;
       diffEngine?.dispose();
       diffEngine = null;
       diffs.setEngine(null);
+      lastCodeParamsKey = '';
+      lastCodeThemeKey = '';
     }
     if (!codeEngine) {
       clearTextGradientMarks();

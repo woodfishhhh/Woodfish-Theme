@@ -1,6 +1,6 @@
 import { clearTextGradientMarks, TextGradientEngine } from '@woodfish/renderer-runtime';
 import { PaletteTokenRole, WoodfishPalette, parseCssColor } from '@woodfish/theme-core';
-import { CODEX_SELECTORS } from '../selectors';
+import { CODEX_SELECTORS, selectorOf } from '../selectors';
 
 /** Attribute on the `<style>` Woodfish mounts inside each diff viewer. */
 export const DIFF_STYLE_ATTRIBUTE = 'data-woodfish-codex-diff';
@@ -17,6 +17,15 @@ export function isDiffToken(token: HTMLElement): boolean {
 }
 
 const DIFF_HOST_SELECTOR = CODEX_SELECTORS.diff.selectors.join(', ');
+const IGNORED_DIFF_CONTAINERS = [
+  selectorOf('assistantMarkdown'),
+  selectorOf('codeBlockSource'),
+  selectorOf('userMessage'),
+  selectorOf('composer'),
+  selectorOf('sidebar'),
+  '[data-woodfish-effects-layer]',
+  '[data-woodfish-codex-settings]',
+].join(', ');
 const SCAN_DELAY_MS = 150;
 
 /**
@@ -152,7 +161,39 @@ export function startDiffDecorator(
     }
   }
 
-  const observer = new MutationObserver(schedule);
+  function hasRelevantMutation(records: readonly MutationRecord[]): boolean {
+    for (const root of roots.keys()) {
+      if (!root.isConnected) {
+        return true;
+      }
+    }
+    for (const record of records) {
+      if (record.addedNodes.length === 0) {
+        continue;
+      }
+      if (record.target instanceof Element && record.target.closest(IGNORED_DIFF_CONTAINERS)) {
+        continue;
+      }
+      for (const node of record.addedNodes) {
+        if (!(node instanceof Element)) {
+          continue;
+        }
+        if (
+          node.matches(DIFF_HOST_SELECTOR) ||
+          (node.firstElementChild !== null && node.querySelector(DIFF_HOST_SELECTOR) !== null)
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  const observer = new MutationObserver((records) => {
+    if (hasRelevantMutation(records)) {
+      schedule();
+    }
+  });
   observer.observe(document.body, { childList: true, subtree: true });
   scan();
 

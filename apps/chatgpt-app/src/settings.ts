@@ -1,4 +1,10 @@
 import {
+  SQUIRCLE_K,
+  SquircleShape,
+  normalizeSquircleScale,
+  normalizeSquircleShape,
+} from '@woodfish/renderer-runtime';
+import {
   BackgroundParams,
   DEFAULT_CURSOR,
   EffectValues,
@@ -183,16 +189,51 @@ export function legacyEffectValues(input: unknown): Record<string, Loose> {
       'position',
     ])
   );
+  const legacySquircle =
+    input !== null && typeof input === 'object' ? (input as Loose).squircleCorners : undefined;
+  if (typeof legacySquircle === 'boolean') {
+    add('squircle-corners', { enabled: legacySquircle });
+  } else {
+    add(
+      'squircle-corners',
+      pick(section(input, 'squircleCorners'), ['enabled', 'scale', 'shape', 'scanHardcoded'])
+    );
+  }
   return result;
 }
 
+/** Parameterized squircle corners view derived from the `squircle-corners` core effect. */
+export interface CodexSquircleView {
+  enabled: boolean;
+  scale: number;
+  shape: SquircleShape;
+  scanHardcoded: boolean;
+}
+
+function normalizeCodexSquircleView(
+  input: EffectValues | boolean | null | undefined
+): CodexSquircleView {
+  if (typeof input === 'boolean') {
+    return { enabled: input, scale: SQUIRCLE_K, shape: 'squircle', scanHardcoded: true };
+  }
+  if (!input) {
+    return { enabled: false, scale: SQUIRCLE_K, shape: 'squircle', scanHardcoded: true };
+  }
+  return {
+    enabled: input.enabled !== false,
+    scale: normalizeSquircleScale(input.scale),
+    shape: normalizeSquircleShape(input.shape),
+    scanHardcoded: input.scanHardcoded !== false,
+  };
+}
+
 /**
- * What the core engines (code gradient, window background) need, composed from the
- * settings file and the values of their effect folders. `null` values mean the effect is
- * off (or its folder is missing).
+ * What the core engines (squircle corners, code gradient, window background) need, composed
+ * from the settings file and the values of their effect folders. `null` values mean the
+ * effect is off (or its folder is missing).
  */
 export interface CodexCoreView {
-  squircleCorners: boolean;
+  squircleCorners: CodexSquircleView;
   palette: CodexSettings['palette'];
   codeGradient: { enabled: boolean } & TextGradientParams;
   codeGlow: { enabled: boolean } & GlowParams;
@@ -203,7 +244,7 @@ export interface CodexCoreView {
 export function composeCodexCoreView(
   settings: CodexSettings,
   core: {
-    'squircle-corners'?: EffectValues | null;
+    'squircle-corners'?: EffectValues | boolean | null;
     'code-gradient'?: EffectValues | null;
     background?: EffectValues | null;
   }
@@ -211,7 +252,7 @@ export function composeCodexCoreView(
   const code = core['code-gradient'] ?? null;
   const background = core.background ?? null;
   return {
-    squircleCorners: core['squircle-corners'] != null,
+    squircleCorners: normalizeCodexSquircleView(core['squircle-corners']),
     palette: settings.palette,
     codeGradient: {
       enabled: code !== null,

@@ -1,8 +1,4 @@
-import {
-  buildHostCornerCss,
-  buildSquircleCss as buildComposerCorners,
-  prepareCornerRadii,
-} from '@woodfish/renderer-runtime';
+import { buildHostCornerCss, prepareCornerRadii } from '@woodfish/renderer-runtime';
 import { CODEX_SELECTORS } from '../selectors';
 import { CodexCoreView } from '../settings';
 import { buildCodeCss } from './effects';
@@ -42,17 +38,18 @@ const CODEX_RADIUS_TOKENS = [
 export function buildCodexCss(view: CodexCoreView): Record<CodexStyleName, string> {
   return {
     palette: buildPaletteCss(view.palette),
-    corners: view.squircleCorners
+    corners: view.squircleCorners.enabled
       ? buildHostCornerCss(
           ':root',
           CODEX_RADIUS_TOKENS,
-          ':where(' + CODEX_SELECTORS.circularControls.selectors.join(', ') + ')'
-        ) +
-        '\n' +
-        buildComposerCorners(
-          prepareCornerRadii(
-            `${CODEX_SELECTORS.roundedComposer.selectors.join(', ')} { border-radius: var(--composer-border-radius); }`
-          )
+          ':where(' + CODEX_SELECTORS.circularControls.selectors.join(', ') + ')',
+          {
+            scale: view.squircleCorners.scale,
+            shape: view.squircleCorners.shape,
+            extraCss: prepareCornerRadii(
+              `${CODEX_SELECTORS.roundedComposer.selectors.join(', ')} { border-radius: var(--composer-border-radius); }`
+            ),
+          }
         )
       : '',
     background: buildBackgroundCss(view),

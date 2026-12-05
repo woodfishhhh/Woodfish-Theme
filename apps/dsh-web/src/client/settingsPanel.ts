@@ -65,6 +65,73 @@ function toHexColor(value: string): string {
   return short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : '#ffffff';
 }
 
+interface ColorParamControlProps {
+  effectId: string;
+  paramKey: string;
+  label: string;
+  value: string;
+  onChange: (next: string, immediate: boolean) => void;
+}
+
+function ColorParamControl(props: ColorParamControlProps): React.ReactElement {
+  const { effectId, paramKey, label, value, onChange } = props;
+  const [draft, setDraft] = React.useState(value);
+  const editingRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (!editingRef.current) {
+      setDraft(value);
+    }
+  }, [value]);
+
+  return h(
+    'div',
+    { className: 'wf-color-wrap' },
+    h('input', {
+      type: 'color',
+      className: 'wf-color-input',
+      value: toHexColor(value),
+      'aria-label': label,
+      'data-woodfish-effect-id': effectId,
+      'data-woodfish-effect-param': paramKey,
+      onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+        const next = event.target.value;
+        setDraft(next);
+        onChange(next, false);
+      },
+    }),
+    h('input', {
+      type: 'text',
+      className: 'wf-color-text',
+      value: draft,
+      'aria-label': `${label} 色值`,
+      onFocus: () => {
+        editingRef.current = true;
+      },
+      onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+        const raw = event.target.value;
+        setDraft(raw);
+        const candidate = raw.trim();
+        if (isValidCssColor(candidate)) {
+          onChange(candidate, false);
+        }
+      },
+      onBlur: () => {
+        editingRef.current = false;
+        const candidate = draft.trim();
+        if (isValidCssColor(candidate)) {
+          setDraft(candidate);
+          if (candidate !== value) {
+            onChange(candidate, true);
+          }
+        } else {
+          setDraft(value);
+        }
+      },
+    })
+  );
+}
+
 function renderSwitch(
   checked: boolean,
   label: string,
@@ -134,32 +201,13 @@ function renderParamControl(
 
   if (spec.type === 'color') {
     const textValue = typeof value === 'string' ? value : String(spec.default);
-    return h(
-      'div',
-      { className: 'wf-color-wrap' },
-      h('input', {
-        type: 'color',
-        className: 'wf-color-input',
-        value: toHexColor(textValue),
-        'aria-label': spec.label,
-        onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-          onChange(event.target.value, false);
-        },
-        ...dataProps,
-      }),
-      h('input', {
-        type: 'text',
-        className: 'wf-color-text',
-        value: textValue,
-        'aria-label': `${spec.label} 色值`,
-        onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-          const candidate = event.target.value.trim();
-          if (isValidCssColor(candidate)) {
-            onChange(candidate, false);
-          }
-        },
-      })
-    );
+    return h(ColorParamControl, {
+      effectId,
+      paramKey: key,
+      label: spec.label,
+      value: textValue,
+      onChange: (next: string, immediate: boolean) => onChange(next, immediate),
+    });
   }
 
   const options = spec.options ?? [];

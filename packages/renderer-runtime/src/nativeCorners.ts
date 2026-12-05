@@ -23,7 +23,10 @@ export function nativeCorner(value: string): { radius: string; shape: string } {
   const raw = originalRadii(value);
   return {
     radius: scaleNativeLength(raw),
-    shape: 'var(--woodfish-native-shape, superellipse(calc(1 + ' + eligible(raw) + ')))',
+    shape:
+      'var(--woodfish-native-shape, superellipse(calc(1 + (var(--squircle-exponent, 2) - 1) * ' +
+      eligible(raw) +
+      ')))',
   };
 }
 
@@ -109,6 +112,20 @@ function mirror(rules: CSSRuleList): string {
   return out.join('\n');
 }
 
+function readSheetRules(sheet: CSSStyleSheet): CSSRuleList | null {
+  try {
+    return sheet.cssRules;
+  } catch (err) {
+    if (
+      (err instanceof DOMException || (typeof err === 'object' && err !== null && 'name' in err)) &&
+      (err as { name?: unknown }).name === 'SecurityError'
+    ) {
+      return null;
+    }
+    throw err;
+  }
+}
+
 type SheetNode = HTMLStyleElement | HTMLLinkElement;
 /** Scan each host stylesheet once, including styles loaded later for a menu or settings page. */
 export function startNativeCorners(): () => void {
@@ -125,13 +142,8 @@ export function startNativeCorners(): () => void {
       node.hasAttribute('data-woodfish-user-css')
     )
       return;
-    let rules: CSSRuleList;
-    try {
-      rules = node.sheet.cssRules;
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'SecurityError') return;
-      throw err;
-    }
+    const rules = readSheetRules(node.sheet);
+    if (!rules) return;
     const css = mirror(rules);
     let copy = copies.get(node);
     if (!css) {
@@ -175,8 +187,15 @@ export function startNativeCorners(): () => void {
       // A fresh context menu can replace the whole previous shadow tree.
       for (const [source] of copies) if (!source.isConnected) copies.delete(source);
       for (const copy of adopted) if (!copy.isConnected) adopted.delete(copy);
-      for (const sheet of Array.from(root.styleSheets)) if (sheet.ownerNode) scan(sheet.ownerNode);
-      const css = root.adoptedStyleSheets.map((sheet) => mirror(sheet.cssRules)).join('\n');
+      for (const sheet of Array.from(root.styleSheets ?? []))
+        if (sheet.ownerNode) scan(sheet.ownerNode);
+      const css = (root.adoptedStyleSheets ?? [])
+        .map((sheet) => {
+          const rules = readSheetRules(sheet);
+          return rules ? mirror(rules) : '';
+        })
+        .filter(Boolean)
+        .join('\n');
       if (css) {
         const copy = document.createElement('style');
         copy.setAttribute('data-woodfish-native-corners', '');

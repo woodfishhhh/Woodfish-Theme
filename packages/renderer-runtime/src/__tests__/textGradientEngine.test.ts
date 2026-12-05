@@ -25,10 +25,13 @@ function mountCode(colors: string[]): HTMLElement {
 
 function startEngine(
   options: {
+    observeDocument?: boolean;
     acceptToken?: (token: HTMLElement) => boolean;
     mapColor?: (cssColor: string, token: HTMLElement) => string;
     gradientContext?: () => GradientContext;
     continuousRuns?: boolean;
+    themeSignature?: (helpers: { tokenPaletteSignature: () => string }) => string;
+    pollIntervalMs?: number;
   } = {}
 ) {
   return startTextGradientEngine({
@@ -213,6 +216,104 @@ describe('startTextGradientEngine', () => {
     jest.runOnlyPendingTimers();
     expect(pink.dataset.woodfishPreset).toBe('false');
     expect(pink.style.getPropertyValue(TOKEN_VARIABLES.gradientAngle)).toBe('initial');
+    engine.dispose();
+  });
+
+  it('skips document discovery observer when observeDocument is false and still paints observed shadow roots', () => {
+    const lightRoot = mountCode(['rgb(255, 121, 198)']);
+    const observeSpy = jest.spyOn(MutationObserver.prototype, 'observe');
+
+    const engine = startEngine({ observeDocument: false });
+    const bodyChildListCalls = observeSpy.mock.calls.filter(
+      ([target, init]) => target === document.body && init?.childList === true
+    );
+    expect(bodyChildListCalls).toHaveLength(0);
+    jest.runOnlyPendingTimers();
+    expect(lightRoot.querySelector('span')?.hasAttribute(TOKEN_MARKER_ATTRIBUTE)).toBe(false);
+
+    const shadowHost = document.createElement('woodfish-shadow');
+    document.body.append(shadowHost);
+    const shadow = shadowHost.attachShadow({ mode: 'open' });
+    shadow.innerHTML =
+      '<div class="code-root"><span class="tok" style="color: rgb(139, 233, 253)">ok</span></div>';
+    engine.observeRoot(shadow);
+    jest.runOnlyPendingTimers();
+    jest.runOnlyPendingTimers();
+    expect(shadow.querySelector('span')?.getAttribute(TOKEN_MARKER_ATTRIBUTE)).toBe('true');
+    engine.dispose();
+  });
+
+  it('pauses theme polling while document is hidden and checks immediately on visibilitychange', () => {
+    mountCode(['rgb(255, 121, 198)']);
+    let currentSig = 'theme-a';
+    const signatureCalls = jest.fn(() => currentSig);
+    const hiddenDesc = Object.getOwnPropertyDescriptor(document, 'hidden');
+    const visDesc = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => (hidden ? 'hidden' : 'visible'),
+    });
+
+    const engine = startEngine({ themeSignature: signatureCalls, pollIntervalMs: 500 });
+    try {
+      jest.runOnlyPendingTimers();
+      signatureCalls.mockClear();
+
+      // Hide the document: advancing multiple poll intervals produces 0 scans.
+      hidden = true;
+      document.dispatchEvent(new Event('visibilitychange'));
+      jest.advanceTimersByTime(5000);
+      expect(signatureCalls).toHaveBeenCalledTimes(0);
+
+      // Theme changes while hidden; returning visible triggers an immediate catch-up check.
+      currentSig = 'theme-b';
+      hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(signatureCalls).toHaveBeenCalledTimes(1);
+
+      // Polling resumes while visible.
+      jest.advanceTimersByTime(500);
+      expect(signatureCalls).toHaveBeenCalledTimes(2);
+    } finally {
+      engine.dispose();
+      if (hiddenDesc) Object.defineProperty(document, 'hidden', hiddenDesc);
+      else Reflect.deleteProperty(document, 'hidden');
+      if (visDesc) Object.defineProperty(document, 'visibilityState', visDesc);
+      else Reflect.deleteProperty(document, 'visibilityState');
+    }
+  });
+
+  it('batches discovery mutations into requestAnimationFrame and skips nodes inside observed roots', async () => {
+    const existing = mountCode(['rgb(255, 121, 198)']);
+    const engine = startEngine();
+    jest.runOnlyPendingTimers();
+    jest.runOnlyPendingTimers();
+
+    const child = document.createElement('span');
+    child.className = 'tok tok-inside';
+    child.style.color = 'rgb(80, 250, 123)';
+    child.textContent = 'inside';
+    const childMatchesSpy = jest.spyOn(child, 'matches');
+    existing.append(child);
+    await Promise.resolve();
+    // viewLineObserver queues the token, while discoveryObserver skips the already-observed subtree.
+    expect(childMatchesSpy).toHaveBeenCalledTimes(1);
+
+    const lateRoot = document.createElement('div');
+    lateRoot.className = 'code-root';
+    lateRoot.innerHTML = '<span class="tok" style="color: rgb(139, 233, 253)">late</span>';
+    const lateMatchesSpy = jest.spyOn(lateRoot, 'matches');
+    document.body.append(lateRoot);
+    await Promise.resolve();
+    // Discovery is deferred to requestAnimationFrame, not executed synchronously in MutationObserver.
+    expect(lateMatchesSpy).toHaveBeenCalledTimes(0);
+    jest.runOnlyPendingTimers();
+    expect(
+      lateMatchesSpy.mock.calls.filter(([selector]) => selector === '.code-root')
+    ).toHaveLength(1);
+    expect(lateRoot.querySelector('span')?.getAttribute(TOKEN_MARKER_ATTRIBUTE)).toBe('true');
     engine.dispose();
   });
 });

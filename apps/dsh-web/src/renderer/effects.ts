@@ -134,6 +134,10 @@ function coverByComposer(reply: Element): (area: ClipRect) => ClipRect {
 export function trackStreaming(host: EffectHostApi): Disposer {
   let reply: Element | null = null;
   let watcher: StreamWatcher | null = null;
+  let timer: ReturnType<typeof globalThis.setInterval> | null = null;
+  let disposed = false;
+
+  const isHidden = (): boolean => document.hidden === true || document.visibilityState === 'hidden';
 
   function end(): void {
     watcher?.dispose();
@@ -146,6 +150,9 @@ export function trackStreaming(host: EffectHostApi): Disposer {
   }
 
   function tick(): void {
+    if (disposed || isHidden()) {
+      return;
+    }
     const next = findStreamingReply();
     if (next === reply) {
       watcher?.reposition();
@@ -158,8 +165,35 @@ export function trackStreaming(host: EffectHostApi): Disposer {
     }
   }
 
+  function startPoll(): void {
+    if (disposed || timer !== null || isHidden()) {
+      return;
+    }
+    timer = globalThis.setInterval(tick, STREAM_POLL_MS);
+  }
+
+  function stopPoll(): void {
+    if (timer !== null) {
+      globalThis.clearInterval(timer);
+      timer = null;
+    }
+  }
+
+  function onVisibilityChange(): void {
+    if (disposed) {
+      return;
+    }
+    if (isHidden()) {
+      stopPoll();
+    } else {
+      tick();
+      startPoll();
+    }
+  }
+
   const onScroll = (): void => watcher?.reposition();
   document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', onVisibilityChange);
   // dsh adds and removes `data-streaming` as replies start and finish, and switching
   // sessions replaces the flow: both end or start a reply at once instead of at the poll.
   const changes = new MutationObserver(tick);
@@ -168,10 +202,12 @@ export function trackStreaming(host: EffectHostApi): Disposer {
     attributes: true,
     attributeFilter: ['data-streaming', 'aria-selected'],
   });
-  const timer = globalThis.setInterval(tick, STREAM_POLL_MS);
+  startPoll();
   tick();
   return () => {
-    globalThis.clearInterval(timer);
+    disposed = true;
+    stopPoll();
+    document.removeEventListener('visibilitychange', onVisibilityChange);
     changes.disconnect();
     document.removeEventListener('scroll', onScroll, { capture: true });
     end();

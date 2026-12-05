@@ -29,6 +29,7 @@ export type {
   CodexPaletteSlug,
   CodexSettings,
   CodexSettingsPatch,
+  CodexSquircleView,
 } from './settings';
 export {
   CODEX_STYLE_NAMES,

@@ -97,4 +97,47 @@ describe('Codex streaming reply', () => {
     expect(carets).toEqual([expect.objectContaining({ source: 'ai', visible: false })]);
     stop();
   });
+
+  it('pauses 400ms polling while hidden and catches up immediately on visibilitychange', () => {
+    jest.useFakeTimers();
+    twoThreads();
+    const hiddenDesc = Object.getOwnPropertyDescriptor(document, 'hidden');
+    const visDesc = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => (hidden ? 'hidden' : 'visible'),
+    });
+
+    const ends: StreamEndEvent[] = [];
+    const host = {
+      insert: () => undefined,
+      caret: () => undefined,
+      streamEnd: (event: StreamEndEvent) => ends.push(event),
+    } as unknown as EffectHostApi;
+
+    const stop = trackStreaming(host);
+    try {
+      const querySpy = jest.spyOn(document, 'querySelector');
+      hidden = true;
+      document.dispatchEvent(new Event('visibilitychange'));
+      jest.advanceTimersByTime(2000);
+      expect(querySpy).toHaveBeenCalledTimes(0);
+
+      // Stream ends while window is hidden; returning visible triggers an immediate catch-up tick.
+      (document.getElementById('row-a') as HTMLElement).setAttribute(ACTIVE, 'false');
+      hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(ends).toHaveLength(1);
+    } finally {
+      stop();
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+      if (hiddenDesc) Object.defineProperty(document, 'hidden', hiddenDesc);
+      else Reflect.deleteProperty(document, 'hidden');
+      if (visDesc) Object.defineProperty(document, 'visibilityState', visDesc);
+      else Reflect.deleteProperty(document, 'visibilityState');
+    }
+  });
 });

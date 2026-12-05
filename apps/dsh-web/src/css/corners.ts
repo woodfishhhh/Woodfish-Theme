@@ -45,6 +45,7 @@ export function buildCornerCss(options: SquircleCssOptions = {}): string {
       `  ${ROUND_EXEMPT_SELECTORS} {`,
       '    --woodfish-native-shape: round;',
       '    --squircle-shape: round;',
+      '    --squircle-exponent: 1;',
       '    --squircle-k: 1;',
       '    corner-shape: round;',
       '  }',

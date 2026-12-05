@@ -302,7 +302,7 @@ export function buildEffectsCard(look: Look, options: EffectsPanelOptions): Effe
         ?.toggleAttribute('data-on', (effect.overrides ?? []).includes(key));
       const control = group.querySelector<HTMLElement>(`[data-woodfish-effect-param="${key}"]`);
       const output = group.querySelector<HTMLElement>(`[data-woodfish-effect-output="${key}"]`);
-      if (!control || control === document.activeElement) {
+      if (!control || (control instanceof HTMLInputElement && control === document.activeElement)) {
         continue;
       }
       if (spec.type === 'boolean') {
