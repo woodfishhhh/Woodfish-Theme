@@ -8,6 +8,14 @@
 > 从 4.x 开始，Woodfish Theme 进入 integrated runtime 时代，主路径是内置 workbench 注入。
 > 旧版本 (3.x 及更早) 的记录保留历史事实，其中出现的 Custom CSS / 外部 Loader 相关描述仅代表当时实现。
 
+## [8.4.0] - 2026-12-05
+
+### 改进
+
+- **苹果平滑圆角（Squircle）全宿主参数对齐与曲率修复**：Codex 设置页（`Woodfish 外观`）与配置结构（`CodexSquircleView`）现与 dsh 对齐，完整支持圆角倍率（`scale`）、曲率形状（`shape`：`soft` / `squircle` / `strong` / `extreme`）与硬编码圆角扫描（`scanHardcoded`）三项参数，同时保持对旧版布尔配置的向后兼容。共享 `squircle` 模块新增输出 `--squircle-exponent`，修复 `nativeCorners` 在面对 `var()`、`rem`、`em`、`calc()` 圆角时曲率被锁死在 `superellipse(2)` 以及遍历跨域样式表时抛出 `SecurityError` 的问题；同时修复 `dsh-web` 设置页颜色文本输入框编辑草稿时的回写冲突与 Codex 聚焦开关状态同步。
+- **渲染器生命周期减负与后台休眠门控**：`TextGradientEngine` 移除无过滤的 `document.body` 全子树监听（Shadow-only Diff 引擎不再挂载文档级观察器），改为 `requestAnimationFrame` 合批发现与跳过已观测子树，并在窗口隐藏（`document.hidden`）时暂停主题轮询、切回前台立即同步。Codex 与 `dsh-web` 的流式检测轮询接入页面可见性门控；缩窄 `diffs` 与 `settingsPanel` 的 DOM 观察作用域以避开高频聊天、输入框与侧栏变更，并在主题与代码渐变参数未变化时跳过冗余的 `codeEngine.refresh()`。
+- **Windows Codex Daemon 零子进程快路径与 CDP 轻量增量热更新**：Windows `codex daemon` 稳态改走纯 Node 零子进程快路径，彻底消除此前每 2 秒拉起 PowerShell / WMI 进程造成的开销，空闲时延长至 15 秒并辅以 `fs.watch` 唤醒；补齐 Windows 文件锁安全的日志轮转与优雅退出清理。CDP 热更新改为通过轻量增量 `controller.update` 通道同步参数与样式，消除自写配置回声、并发 revision 覆盖以及拖动滑块时的 300ms 回弹竞态。
+
 ## [8.3.1] - 2026-12-05
 
 ### 修复
