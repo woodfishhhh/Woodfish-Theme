@@ -8,6 +8,13 @@
 > 从 4.x 开始，Woodfish Theme 进入 integrated runtime 时代，主路径是内置 workbench 注入。
 > 旧版本 (3.x 及更早) 的记录保留历史事实，其中出现的 Custom CSS / 外部 Loader 相关描述仅代表当时实现。
 
+## [8.3.1] - 2026-12-05
+
+### 修复
+
+- **回复正文彩虹下彩色 emoji 保留原色且消除长聊天滚动卡顿（Codex / dsh）**：开启「回复正文彩虹」后，`background-clip: text` 原先会把助手正文里的彩色 emoji 压成单色剪影。现在通过 CSS Custom Highlight API（`::highlight(woodfish-rainbow-emoji)`）为 `\p{RGI_Emoji}` 范围恢复原生彩色字形，无需拆字或改写 DOM；监听范围严格限定在聊天容器内，彻底避开 `document.body` 全页监听，手动连续上下翻长聊天期间保持零归属检查、零遍历与零 Range 重建，滚动停稳约 220ms 后再在空闲时基于 `StaticRange` 与 `WeakMap` 缓存处理可见回复并回收离屏节点，同时支持流式输出自动跟滚、超长回复裁切与关闭开关清理（内置 `rainbow-text` 效果升级至 v5，支持 `--woodfish-rainbow-text-emoji-color` 变量覆盖）。感谢 [@siwangchenfu](https://github.com/siwangchenfu) 在 [#46](https://github.com/woodfishhhh/Woodfish-Theme/issues/46) 里细致的复现、定位与长聊天滚动性能对照数据。
+- **Codex 与普通 Chat 启用窗口背景图时清除输入框下方深灰条**：启用窗口背景图（含默认《彩云》、自定义图片与渐变）且系统未开启减少透明度时，将包含 `[data-thread-scroll-footer]` 的直接父容器上的 `::before` / `::after` 装饰层背景改为透明，消除横贯聊天底部的深灰接缝；输入框自身底色、边界与关闭壁纸时的原始表现保持不变。此前在 `effects/user.css` 中为此添加过临时兼容规则的用户，更新到 8.3.1 后可将其删除。感谢 [@siwangchenfu](https://github.com/siwangchenfu) 在 [#47](https://github.com/woodfishhhh/Woodfish-Theme/issues/47) 里的精准定位与验证方案。
+
 ## [8.3.0] - 2026-11-26
 
 ### 新增
