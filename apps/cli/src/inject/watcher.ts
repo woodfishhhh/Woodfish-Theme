@@ -38,18 +38,30 @@ interface AttachedPage {
   newDocRevision: number;
   /** Snapshot revision last confirmed in this page's live JS context. */
   appliedRevision: number;
+  /** Serializes CDP inject/update/ensureActive work targeting this page. */
+  queue: Promise<void>;
 }
 
-interface WatcherSnapshot {
-  settings: CodexSettings;
-  settingsJson: string;
-  effectsScript: string;
-  userCss: string | undefined;
-  reloads: number;
+interface DiskSnapshot {
+  readonly settings: CodexSettings;
+  readonly settingsJson: string;
+  readonly effectsScript: string;
+  readonly userCss: string | undefined;
+  readonly reloads: number;
   /** Fingerprint of disk content (excludes `reloads`) used to deduplicate self-writes. */
-  contentKey: string;
+  readonly contentKey: string;
   /** Full fingerprint including `reloads`. */
-  fullKey: string;
+  readonly fullKey: string;
+}
+
+interface WatcherSnapshot extends DiskSnapshot {
+  readonly revision: number;
+}
+
+interface RefreshRequest {
+  force: boolean;
+  /** Session id to skip echoing back to; null when every window must receive the update. */
+  skipOriginSessionId: string | null;
 }
 
 /** Disk watcher events matching a panel save within this window are skipped as self-echoes. */
@@ -197,10 +209,13 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
       : extractBundleBuildId(options.bundle);
   /** Asked-for reloads; the page restarts every effect when the number changes. */
   let reloads = 0;
-  let revision = 0;
+  let revisionCounter = 0;
   let lastSelfWrite: { contentKey: string; at: number } | null = null;
+  let refreshRunning = false;
+  let pendingRefresh: RefreshRequest | null = null;
+  const refreshWaiters: Array<() => void> = [];
 
-  const loadSnapshot = (): WatcherSnapshot => {
+  const readDiskSnapshot = (): DiskSnapshot => {
     const settings = normalizeCodexSettings(options.loadSettings());
     const settingsJson = JSON.stringify(settings);
     const effectsScript = options.loadEffects ? options.loadEffects() : '';
@@ -237,10 +252,16 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
     return buildInjectionScript(state.settings, options.bundle, parts.join('\n'));
   };
 
-  let snapshot = loadSnapshot();
+  let snapshot: WatcherSnapshot = { ...readDiskSnapshot(), revision: revisionCounter };
   let stopped = false;
 
-  /** Saves a panel change sent through the binding, then syncs other windows without echoing back. */
+  function enqueuePageOp(page: AttachedPage, task: () => Promise<void>): Promise<void> {
+    const next = page.queue.then(task, task);
+    page.queue = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Saves a panel change sent through the binding, then syncs windows safely. */
   function onSettingsBinding(originSessionId: string, payload: unknown): void {
     if (!options.saveSettingsPatch || typeof payload !== 'string') {
       return;
@@ -249,14 +270,31 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
       log('忽略过大的设置改动');
       return;
     }
+    let parsed: unknown;
     try {
-      options.saveSettingsPatch(JSON.parse(payload));
+      parsed = JSON.parse(payload);
+    } catch (error) {
+      log(`保存设置失败：${(error as Error).message}`);
+      return;
+    }
+    let driftedBeforeSave = refreshRunning || pendingRefresh !== null;
+    if (!driftedBeforeSave) {
+      try {
+        driftedBeforeSave = readDiskSnapshot().contentKey !== snapshot.contentKey;
+      } catch {
+        driftedBeforeSave = true;
+      }
+    }
+    try {
+      options.saveSettingsPatch(parsed);
     } catch (error) {
       log(`保存设置失败：${(error as Error).message}`);
       return;
     }
     log('已保存设置面板中的改动');
-    void applyRefresh({ originSessionId });
+    void scheduleRefresh({
+      skipOriginSessionId: driftedBeforeSave ? null : originSessionId,
+    });
   }
 
   /** Answers a background request from the page that sent it. */
@@ -343,7 +381,7 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
   async function coldInject(
     targetId: string,
     page: AttachedPage,
-    state: WatcherSnapshot = snapshot
+    state: WatcherSnapshot
   ): Promise<void> {
     const source = buildColdScript(state);
     if (page.scriptId) {
@@ -362,8 +400,8 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
     );
     page.scriptId = typeof added.identifier === 'string' ? added.identifier : null;
     await evaluate(connection, source, page.sessionId);
-    page.newDocRevision = revision;
-    page.appliedRevision = revision;
+    page.newDocRevision = state.revision;
+    page.appliedRevision = state.revision;
     log(`已注入窗口 ${targetId}`);
   }
 
@@ -389,7 +427,7 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
     });
     const result = await evaluate(connection, expression, page.sessionId);
     if (result === 'updated' || result === 'userscript') {
-      page.appliedRevision = revision;
+      page.appliedRevision = state.revision;
       return;
     }
     log(`窗口 ${targetId} 增量热更新回退冷注入（状态：${String(result)}）`);
@@ -417,11 +455,14 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
         scriptId: null,
         newDocRevision: -1,
         appliedRevision: -1,
+        queue: Promise.resolve(),
       };
       pages.set(info.targetId, page);
-      await connection.send('Page.enable', {}, sessionId);
-      await addBindings(sessionId);
-      await coldInject(info.targetId, page);
+      await enqueuePageOp(page, async () => {
+        await connection.send('Page.enable', {}, sessionId);
+        await addBindings(sessionId);
+        await coldInject(info.targetId, page, snapshot);
+      });
     } catch (error) {
       pages.delete(info.targetId);
       log(`注入窗口 ${info.targetId} 失败：${(error as Error).message}`);
@@ -486,33 +527,45 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
       // The new-document script normally re-injects; verify and catch up any incremental changes.
       const entry = [...pages.entries()].find(([, page]) => page.sessionId === event.sessionId);
       if (entry) {
-        entry[1].appliedRevision = entry[1].newDocRevision;
-        void addBindings(entry[1].sessionId)
-          .catch((error: Error) => log(`重新注册 binding 失败：${error.message}`))
-          .then(() => ensureActive(entry[0], entry[1]));
+        const [targetId, page] = entry;
+        void enqueuePageOp(page, async () => {
+          page.appliedRevision = page.newDocRevision;
+          await addBindings(page.sessionId).catch((error: Error) =>
+            log(`重新注册 binding 失败：${error.message}`)
+          );
+          await ensureActiveNow(targetId, page);
+        });
       }
     }
   });
 
-  async function ensureActive(targetId: string, page: AttachedPage): Promise<void> {
+  async function ensureActiveNow(targetId: string, page: AttachedPage): Promise<void> {
+    if (stopped || pages.get(targetId) !== page) {
+      return;
+    }
     try {
+      const targetState = snapshot;
       const active = await evaluate(
         connection,
         'Boolean(globalThis.__woodfishCodexController)',
         page.sessionId
       );
       if (active !== true) {
-        await coldInject(targetId, page);
-      } else if (page.appliedRevision !== revision) {
-        await updatePage(targetId, page, snapshot, {
+        await coldInject(targetId, page, targetState);
+      } else if (page.appliedRevision < targetState.revision) {
+        await updatePage(targetId, page, targetState, {
           effectsChanged: Boolean(options.loadEffects),
-          userCssChanged: snapshot.userCss !== undefined,
+          userCssChanged: targetState.userCss !== undefined,
           reloaded: false,
         });
       }
     } catch (error) {
       log(`检查窗口 ${targetId} 失败：${(error as Error).message}`);
     }
+  }
+
+  function ensureActive(targetId: string, page: AttachedPage): Promise<void> {
+    return enqueuePageOp(page, () => ensureActiveNow(targetId, page));
   }
 
   await connection.send('Target.setDiscoverTargets', { discover: true });
@@ -528,57 +581,100 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
   }, options.healthIntervalMs ?? 15000);
   healthTimer.unref();
 
-  async function applyRefresh(
-    opts: { force?: boolean; originSessionId?: string } = {}
-  ): Promise<void> {
-    const force = opts.force ?? false;
-    const originSessionId = opts.originSessionId;
-    let next: WatcherSnapshot;
+  async function runRefresh(request: RefreshRequest): Promise<void> {
+    let nextDisk: DiskSnapshot;
     try {
-      next = loadSnapshot();
+      nextDisk = readDiskSnapshot();
     } catch (error) {
       log(`读取设置或效果失败：${(error as Error).message}`);
       return;
     }
-    if (!force && next.fullKey === snapshot.fullKey) {
+    if (!request.force && nextDisk.fullKey === snapshot.fullKey) {
       return;
     }
     if (
-      !force &&
-      !originSessionId &&
+      !request.force &&
+      !request.skipOriginSessionId &&
       lastSelfWrite !== null &&
-      next.contentKey === lastSelfWrite.contentKey &&
+      nextDisk.contentKey === lastSelfWrite.contentKey &&
+      nextDisk.contentKey === snapshot.contentKey &&
       Date.now() - lastSelfWrite.at <= SELF_WRITE_WINDOW_MS
     ) {
-      snapshot = next;
       return;
     }
     const prev = snapshot;
     const diff = {
-      effectsChanged: next.effectsScript !== prev.effectsScript,
-      userCssChanged: next.userCss !== prev.userCss,
-      reloaded: next.reloads !== prev.reloads || force,
+      effectsChanged: nextDisk.effectsScript !== prev.effectsScript,
+      userCssChanged: nextDisk.userCss !== prev.userCss,
+      reloaded: nextDisk.reloads !== prev.reloads || request.force,
     };
+    const skipSessionId =
+      request.skipOriginSessionId && !diff.userCssChanged && !diff.reloaded && !request.force
+        ? request.skipOriginSessionId
+        : null;
+    revisionCounter += 1;
+    const next: WatcherSnapshot = { ...nextDisk, revision: revisionCounter };
     snapshot = next;
-    revision += 1;
-    if (originSessionId) {
-      lastSelfWrite = { contentKey: next.contentKey, at: Date.now() };
-    }
+    lastSelfWrite = skipSessionId ? { contentKey: next.contentKey, at: Date.now() } : null;
     for (const [targetId, page] of pages) {
-      if (originSessionId && page.sessionId === originSessionId) {
-        // The originating panel already applied this edit locally; skip echoing it back.
-        page.appliedRevision = revision;
+      if (skipSessionId && page.sessionId === skipSessionId) {
+        // The originating panel already applied this edit locally; mark revision in page order.
+        await enqueuePageOp(page, () => {
+          page.appliedRevision = next.revision;
+          return Promise.resolve();
+        });
         continue;
       }
-      await updatePage(targetId, page, next, diff).catch((error: Error) =>
-        log(`更新窗口 ${targetId} 失败：${error.message}`)
+      await enqueuePageOp(page, () => updatePage(targetId, page, next, diff)).catch(
+        (error: Error) => log(`更新窗口 ${targetId} 失败：${error.message}`)
       );
     }
     log('设置已更新');
   }
 
-  async function refresh(force = false): Promise<void> {
-    await applyRefresh({ force });
+  async function drainRefreshes(): Promise<void> {
+    refreshRunning = true;
+    try {
+      while (pendingRefresh !== null && !stopped) {
+        const request = pendingRefresh;
+        pendingRefresh = null;
+        await runRefresh(request);
+      }
+    } finally {
+      refreshRunning = false;
+      const waiters = refreshWaiters.splice(0);
+      for (const resolve of waiters) {
+        resolve();
+      }
+    }
+  }
+
+  function scheduleRefresh(
+    opts: { force?: boolean; skipOriginSessionId?: string | null } = {}
+  ): Promise<void> {
+    const incoming: RefreshRequest = {
+      force: opts.force ?? false,
+      skipOriginSessionId: opts.skipOriginSessionId ?? null,
+    };
+    if (pendingRefresh === null) {
+      pendingRefresh = incoming;
+    } else {
+      pendingRefresh.force = pendingRefresh.force || incoming.force;
+      if (pendingRefresh.skipOriginSessionId !== incoming.skipOriginSessionId) {
+        pendingRefresh.skipOriginSessionId = null;
+      }
+    }
+    const done = new Promise<void>((resolve) => {
+      refreshWaiters.push(resolve);
+    });
+    if (!refreshRunning) {
+      void drainRefreshes();
+    }
+    return done;
+  }
+
+  function refresh(force = false): Promise<void> {
+    return scheduleRefresh({ force });
   }
 
   const unwatch = options.watchSettings?.(() => {

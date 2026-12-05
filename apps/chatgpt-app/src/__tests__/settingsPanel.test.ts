@@ -300,6 +300,47 @@ describe('settings panel', () => {
     expect(status.textContent).toBe('已刷新');
   });
 
+  it('clears the debounce timer when flushSave runs early on reload or dispose', () => {
+    const saves = captureSaves();
+    const reloads: string[] = [];
+    host[CODEX_RELOAD_BINDING] = (payload: string) => reloads.push(payload);
+    const overlay = startCodexOverlay({}, 'cdp', [particles({ count: 8 })], 0, '');
+    const count = param('count') as HTMLInputElement;
+
+    // Drag to 14 (schedules timer at t=300), then click reload at t=100 (flushes 14 early).
+    count.value = '14';
+    count.dispatchEvent(new Event('input', { bubbles: true }));
+    jest.advanceTimersByTime(100);
+    (document.querySelector('[data-woodfish-effects-reload]') as HTMLElement).click();
+    expect(saves).toEqual([{ effects: { 'typing-particles': { count: 14 } } }]);
+    expect(reloads).toEqual(['reload']);
+
+    // Immediately start a new drag at t=110 (schedules new timer at t=410).
+    jest.advanceTimersByTime(10);
+    count.value = '26';
+    count.dispatchEvent(new Event('input', { bubbles: true }));
+
+    // Advancing past the old t=300 deadline must NOT flush 26 early (old timer was cleared).
+    jest.advanceTimersByTime(200);
+    expect(saves).toEqual([{ effects: { 'typing-particles': { count: 14 } } }]);
+
+    // At t=410, the new timer flushes 26 on schedule.
+    jest.advanceTimersByTime(100);
+    expect(saves).toEqual([
+      { effects: { 'typing-particles': { count: 14 } } },
+      { effects: { 'typing-particles': { count: 26 } } },
+    ]);
+
+    // Dispose flushes pending draft once and clears its timer so nothing fires afterward.
+    count.value = '32';
+    count.dispatchEvent(new Event('input', { bubbles: true }));
+    overlay.dispose();
+    expect(saves).toHaveLength(3);
+    expect(saves[2]).toEqual({ effects: { 'typing-particles': { count: 32 } } });
+    jest.advanceTimersByTime(500);
+    expect(saves).toHaveLength(3);
+  });
+
   it('shows why an effect failed', () => {
     startCodexOverlay({}, 'cdp', [
       { ...particles(), id: 'broken', error: 'effect.js 第 3 行有语法错误：Unexpected token' },

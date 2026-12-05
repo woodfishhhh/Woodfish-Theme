@@ -54,6 +54,8 @@ class FakeBrowser {
   private nextScript = 1;
   public port = 0;
   public commands: string[] = [];
+  /** Optional gate invoked before replying to `Runtime.evaluate` (for concurrency tests). */
+  public onEvaluate?: (expression: string, sessionId?: string) => Promise<void> | void;
 
   public async start(): Promise<void> {
     this.server = http.createServer((request, response) => {
@@ -169,53 +171,63 @@ class FakeBrowser {
         const expression = String(message.params.expression);
         const page = this.page(message.sessionId);
         page?.evaluated.push(expression);
-        if (expression === 'throw') {
-          socket.send(
-            JSON.stringify({
-              id: message.id,
-              result: {
-                result: {},
-                exceptionDetails: { text: 'Uncaught', exception: { description: 'Error: boom' } },
-              },
-            })
-          );
-          return;
-        }
-        if (expression.includes('Boolean(globalThis.__woodfishCodexController)')) {
-          reply({ result: { type: 'boolean', value: Boolean(page?.controller) } });
-          return;
-        }
-        if (expression.includes('controller.update(')) {
-          const ctrl = page?.controller;
-          if (!ctrl) {
-            reply({ result: { type: 'string', value: 'missing' } });
+        const respond = (): void => {
+          if (expression === 'throw') {
+            socket.send(
+              JSON.stringify({
+                id: message.id,
+                result: {
+                  result: {},
+                  exceptionDetails: { text: 'Uncaught', exception: { description: 'Error: boom' } },
+                },
+              })
+            );
             return;
           }
-          if (ctrl.source === 'userscript') {
-            reply({ result: { type: 'string', value: 'userscript' } });
+          if (expression.includes('Boolean(globalThis.__woodfishCodexController)')) {
+            reply({ result: { type: 'boolean', value: Boolean(page?.controller) } });
             return;
           }
-          const expectedVersion = /controller\.version !== "([^"]+)"/.exec(expression)?.[1];
-          const expectedBuild = /controller\.build !== "([^"]+)"/.exec(expression)?.[1];
-          if (
-            (expectedVersion && ctrl.version !== expectedVersion) ||
-            (expectedBuild && ctrl.build !== expectedBuild)
-          ) {
-            reply({ result: { type: 'string', value: 'mismatch' } });
+          if (expression.includes('controller.update(')) {
+            const ctrl = page?.controller;
+            if (!ctrl) {
+              reply({ result: { type: 'string', value: 'missing' } });
+              return;
+            }
+            if (ctrl.source === 'userscript') {
+              reply({ result: { type: 'string', value: 'userscript' } });
+              return;
+            }
+            const expectedVersion = /controller\.version !== "([^"]+)"/.exec(expression)?.[1];
+            const expectedBuild = /controller\.build !== "([^"]+)"/.exec(expression)?.[1];
+            if (
+              (expectedVersion && ctrl.version !== expectedVersion) ||
+              (expectedBuild && ctrl.build !== expectedBuild)
+            ) {
+              reply({ result: { type: 'string', value: 'mismatch' } });
+              return;
+            }
+            reply({ result: { type: 'string', value: 'updated' } });
             return;
           }
-          reply({ result: { type: 'string', value: 'updated' } });
-          return;
-        }
-        if (expression.includes('//# sourceURL=woodfish-codex-overlay.js')) {
-          const build = /\(build ([0-9a-f]+)\)/.exec(expression)?.[1] ?? 'dev';
-          if (page && page.controller?.source !== 'userscript') {
-            page.controller = { source: 'cdp', version: CODEX_ADAPTER_VERSION, build };
+          if (expression.includes('//# sourceURL=woodfish-codex-overlay.js')) {
+            const build = /\(build ([0-9a-f]+)\)/.exec(expression)?.[1] ?? 'dev';
+            if (page && page.controller?.source !== 'userscript') {
+              page.controller = { source: 'cdp', version: CODEX_ADAPTER_VERSION, build };
+            }
+            reply({ result: { type: 'undefined' } });
+            return;
           }
-          reply({ result: { type: 'undefined' } });
-          return;
+          reply({
+            result: { type: 'boolean', value: expression.includes('Boolean(') ? true : 42 },
+          });
+        };
+        const gate = this.onEvaluate?.(expression, message.sessionId);
+        if (gate && typeof (gate as Promise<void>).then === 'function') {
+          void (gate as Promise<void>).then(respond);
+        } else {
+          respond();
         }
-        reply({ result: { type: 'boolean', value: expression.includes('Boolean(') ? true : 42 } });
         return;
       }
       default:
@@ -561,6 +573,148 @@ describe('startWatcher', () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(main.evaluated.at(-1)).toContain('controller.update(');
     expect(main.evaluated.at(-1)).not.toContain('/* full-bundle-body */');
+
+    await watcher.stop();
+  });
+
+  it('invalidates self-write dedupe on external changes so reverting back within 2.5s still pushes', async () => {
+    let current = settings;
+    let notifySettings: () => void = () => undefined;
+    const watcher = await startWatcher({
+      port: browser.port,
+      bundle: '/* bundle */',
+      loadSettings: () => current,
+      watchSettings: (onChange) => {
+        notifySettings = onChange;
+        return () => undefined;
+      },
+      saveSettingsPatch: (patch) => {
+        current = applyCodexSettingsPatch(current, patch);
+      },
+      WebSocketCtor,
+      healthIntervalMs: 60000,
+    });
+    const [main] = browser.pages;
+    const evalsBefore = main.evaluated.length;
+
+    // Step 1: Panel saves B ("dracula") -> origin window skipped, self-write recorded for B.
+    browser.broadcast({
+      method: 'Runtime.bindingCalled',
+      sessionId: main.sessionId,
+      params: {
+        name: CODEX_SETTINGS_BINDING,
+        payload: JSON.stringify({ palette: { dark: 'dracula' } }),
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(main.evaluated).toHaveLength(evalsBefore);
+
+    // Step 2: External edit switches disk to C ("black") -> pushed to MAIN, clearing self-write.
+    current = normalizeCodexSettings({ palette: { dark: 'black' } });
+    notifySettings();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(main.evaluated).toHaveLength(evalsBefore + 1);
+    expect(main.evaluated.at(-1)).toContain('"dark":"black"');
+
+    // Step 3: Within 2.5s, external edit reverts disk back to B ("dracula") -> MUST push to MAIN!
+    current = normalizeCodexSettings({ palette: { dark: 'dracula' } });
+    notifySettings();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(main.evaluated).toHaveLength(evalsBefore + 2);
+    expect(main.evaluated.at(-1)).toContain('"dark":"dracula"');
+
+    await watcher.stop();
+  });
+
+  it('does not skip the origin window when concurrent external changes already exist on disk', async () => {
+    let current = settings;
+    let userCss = '';
+    const watcher = await startWatcher({
+      port: browser.port,
+      bundle: '/* bundle */',
+      loadSettings: () => current,
+      loadEffects: () => 'globalThis["__woodfishCodexEffects"] = [];',
+      loadUserCss: () => userCss,
+      saveSettingsPatch: (patch) => {
+        current = applyCodexSettingsPatch(current, patch);
+      },
+      WebSocketCtor,
+      healthIntervalMs: 60000,
+    });
+    const [main] = browser.pages;
+    const evalsBefore = main.evaluated.length;
+
+    // External edit changes user.css & light palette BEFORE fs.watch fires, then panel saves dark palette.
+    userCss = ':root { --woodfish-external: 1; }';
+    current = normalizeCodexSettings({ palette: { dark: 'neon', light: 'light' } });
+    browser.broadcast({
+      method: 'Runtime.bindingCalled',
+      sessionId: main.sessionId,
+      params: {
+        name: CODEX_SETTINGS_BINDING,
+        payload: JSON.stringify({ palette: { dark: 'dracula' } }),
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    // Origin window MUST receive the merged update so concurrent external edits are never dropped.
+    expect(main.evaluated).toHaveLength(evalsBefore + 1);
+    expect(main.evaluated.at(-1)).toContain('"dark":"dracula"');
+    expect(main.evaluated.at(-1)).toContain('"light":"light"');
+    expect(main.evaluated.at(-1)).toContain('--woodfish-external: 1');
+
+    await watcher.stop();
+  });
+
+  it('serializes overlapping refreshes and preserves immutable snapshot revisions under slow CDP', async () => {
+    let current = settings;
+    const watcher = await startWatcher({
+      port: browser.port,
+      bundle: '/* bundle */',
+      loadSettings: () => current,
+      WebSocketCtor,
+      healthIntervalMs: 60000,
+    });
+    const [main] = browser.pages;
+
+    let releaseSlow!: () => void;
+    const slowGate = new Promise<void>((resolve) => {
+      releaseSlow = resolve;
+    });
+    let activeEvaluates = 0;
+    let maxConcurrent = 0;
+    browser.onEvaluate = async (expression) => {
+      activeEvaluates += 1;
+      maxConcurrent = Math.max(maxConcurrent, activeEvaluates);
+      try {
+        if (expression.includes('"dark":"black"')) {
+          await slowGate;
+        }
+      } finally {
+        activeEvaluates -= 1;
+      }
+    };
+
+    // Start slow refresh for rev 1 ("black").
+    current = normalizeCodexSettings({ palette: { dark: 'black' } });
+    const first = watcher.refresh();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    // While rev 1 is still in flight, queue rev 2 ("dracula") and simulate a page reload.
+    current = normalizeCodexSettings({ palette: { dark: 'dracula' } });
+    const second = watcher.refresh();
+    browser.broadcast({ method: 'Page.loadEventFired', sessionId: main.sessionId, params: {} });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    // Release slow rev 1 and wait for all queued refreshes to settle.
+    releaseSlow();
+    await Promise.all([first, second]);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+
+    // Never overlapped two CDP evaluates on the same page; final applied state is rev 2 ("dracula").
+    expect(maxConcurrent).toBe(1);
+    const updateCalls = main.evaluated.filter((expr) => expr.includes('controller.update('));
+    expect(updateCalls.at(-1)).toContain('"dark":"dracula"');
 
     await watcher.stop();
   });

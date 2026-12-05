@@ -507,7 +507,10 @@ export function startCodexOverlay(
   }
 
   function flushSave(): void {
-    saveTimer = null;
+    if (saveTimer !== null) {
+      globalThis.clearTimeout(saveTimer);
+      saveTimer = null;
+    }
     const patch = pendingPatch;
     pendingPatch = {};
     if (Object.keys(patch).length === 0) {
@@ -663,8 +666,15 @@ export function startCodexOverlay(
       // Each step runs even if an earlier one throws: the page must end up clean.
       const steps: Array<() => void> = [
         (): void => {
+          if (saveTimer !== null) {
+            globalThis.clearTimeout(saveTimer);
+            saveTimer = null;
+          }
+        },
+        (): void => {
           if (degradedTimer !== null) {
             globalThis.clearTimeout(degradedTimer);
+            degradedTimer = null;
           }
         },
         (): void => document.removeEventListener('keydown', onKeyDown, true),

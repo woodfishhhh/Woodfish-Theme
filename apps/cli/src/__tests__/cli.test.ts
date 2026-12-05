@@ -691,6 +691,218 @@ describe('daemonCommand', () => {
     expect(fs.readFileSync(logFile, 'utf8')).toContain('重启后首条日志');
     expect(fs.readFileSync(`${logFile}.1`, 'utf8')).toBe('z'.repeat(300));
   });
+
+  it('survives locked log rotation and append failures on Windows without crashing', () => {
+    const logFile = path.join(paths.runtimeDir, 'daemon.log');
+    fs.mkdirSync(paths.runtimeDir, { recursive: true });
+    fs.writeFileSync(logFile, 'a'.repeat(160));
+    fs.writeFileSync(`${logFile}.1`, 'old-backup');
+
+    let locked = true;
+    const ops: string[] = [];
+    const busy = (): never => {
+      throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    };
+    const log = createDaemonLogger(logFile, 180, {
+      mkdirSync: fs.mkdirSync,
+      statSync: fs.statSync,
+      renameSync: (...args) => {
+        ops.push('rename');
+        if (locked) {
+          busy();
+        }
+        return fs.renameSync(...args);
+      },
+      truncateSync: (...args) => {
+        ops.push('truncate');
+        if (locked) {
+          busy();
+        }
+        return fs.truncateSync(...args);
+      },
+      rmSync: (...args) => {
+        ops.push(`rm:${path.basename(String(args[0]))}`);
+        if (locked) {
+          busy();
+        }
+        return fs.rmSync(...args);
+      },
+      appendFileSync: (...args) => {
+        ops.push('append');
+        if (locked) {
+          busy();
+        }
+        return fs.appendFileSync(...args);
+      },
+    });
+
+    // Must not throw, must attempt atomic rename first (never rm backup before rename).
+    expect(() => log('locked-write-1')).not.toThrow();
+    expect(ops).toEqual(['rename', 'truncate', 'rm:daemon.log', 'append']);
+    expect(fs.readFileSync(`${logFile}.1`, 'utf8')).toBe('old-backup');
+
+    // Once locks clear, preserved size estimate still triggers atomic rotation onto backup.
+    locked = false;
+    ops.length = 0;
+    log('recovered-write-2');
+    expect(ops).toEqual(['rename', 'append']);
+    expect(fs.readFileSync(logFile, 'utf8')).toContain('recovered-write-2');
+    expect(fs.readFileSync(`${logFile}.1`, 'utf8')).toBe('a'.repeat(160));
+  });
+
+  it('periodically re-verifies steady leave state and resets handledPid after idle', async () => {
+    writeConsent();
+    let clock = 10_000;
+    let isRunningCalls = 0;
+    let inspectCalls = 0;
+    const platform = fakePlatform({
+      isRunning: () => {
+        isRunningCalls += 1;
+        return true;
+      },
+      inspect: () => {
+        inspectCalls += 1;
+        return {
+          main: { pid: 4242, commandLine: 'ChatGPT.exe', ageSeconds: FRESH_START_SECONDS + 30 },
+          processCount: 3,
+          debugPort: null,
+        };
+      },
+    });
+    const context = { paths, io: memoryIo(), platform: () => platform, cliPath: '', nodePath: '' };
+    let tick = 0;
+    const code = await daemonCommand(context, {
+      maxIterations: 5,
+      pollMs: 1,
+      leaveReverifyMs: 60_000,
+      now: () => {
+        // Advance past 60s re-verification threshold on tick 3.
+        return clock + (tick >= 3 ? 65_000 : tick * 2000);
+      },
+      isProcessAlive: (pid) => {
+        tick += 1;
+        return pid === 4242;
+      },
+    });
+    expect(code).toBe(0);
+    // Tick 0 initial observe + tick 3 re-verification after 60s; other ticks stay on fast path.
+    expect(isRunningCalls).toBe(2);
+    expect(inspectCalls).toBe(2);
+
+    // Returning to idle clears handledPid within the SAME daemon run so a later fresh Codex
+    // reusing PID 4242 is restarted instead of skipped as already handled.
+    let phase: 'old' | 'idle' | 'reused' = 'old';
+    let idlePolls = 0;
+    let aliveChecks = 0;
+    const reusePlatform = fakePlatform({
+      isRunning: () => {
+        if (phase === 'idle') {
+          idlePolls += 1;
+          // Stay idle on tick 1 (clearing handledPid), then bring up reused fresh PID 4242 on tick 2.
+          if (idlePolls >= 2) {
+            phase = 'reused';
+            return true;
+          }
+          return false;
+        }
+        return true;
+      },
+      inspect: () => {
+        if (phase === 'old') {
+          return {
+            main: { pid: 4242, commandLine: 'ChatGPT.exe', ageSeconds: FRESH_START_SECONDS + 30 },
+            processCount: 3,
+            debugPort: null,
+          };
+        }
+        if (phase === 'reused') {
+          return {
+            main: { pid: 4242, commandLine: 'ChatGPT.exe', ageSeconds: 2 },
+            processCount: 3,
+            debugPort: null,
+          };
+        }
+        return { main: null, processCount: 0, debugPort: null };
+      },
+      stop: () => {
+        reusePlatform.calls.push('stop');
+        phase = 'idle';
+      },
+      launchWithPort: () => {
+        reusePlatform.calls.push('launchWithPort');
+        throw new Error('stop-after-restart');
+      },
+    });
+    const reuseContext = {
+      paths,
+      io: memoryIo(),
+      platform: () => reusePlatform,
+      cliPath: '',
+      nodePath: '',
+    };
+    await daemonCommand(reuseContext, {
+      maxIterations: 3,
+      pollMs: 1,
+      isProcessAlive: (pid) => {
+        if (pid !== 4242) {
+          return false;
+        }
+        aliveChecks += 1;
+        if (aliveChecks === 1) {
+          // Exit old Codex on tick 1 -> daemon enters idle and clears handledPid.
+          phase = 'idle';
+          return false;
+        }
+        return true;
+      },
+    });
+    expect(reusePlatform.calls).toContain('stop');
+    expect(reusePlatform.calls).toContain('launchWithPort');
+  });
+
+  it('attaches fs.watch after delayed discovery and shuts down gracefully on abort', async () => {
+    writeConsent();
+    const userDir = path.join(sandbox, 'CodexDelayed');
+    fs.mkdirSync(userDir, { recursive: true });
+    let discoverCalls = 0;
+    let runningNow = false;
+    const basePlatform = fakePlatform({ userDataDir: () => userDir });
+    const platform = fakePlatform({
+      userDataDir: () => userDir,
+      discover: () => {
+        discoverCalls += 1;
+        if (discoverCalls === 1) {
+          throw new Error('startup timeout');
+        }
+        return basePlatform.discover();
+      },
+      isRunning: () => {
+        // Appear running once on tick 1 so observeCodex discovers installation, then return to idle.
+        if (discoverCalls === 1 && !runningNow) {
+          runningNow = true;
+          return true;
+        }
+        return false;
+      },
+      inspect: () => ({ main: null, processCount: 0, debugPort: null }),
+    });
+
+    const controller = new AbortController();
+    const context = { paths, io: memoryIo(), platform: () => platform, cliPath: '', nodePath: '' };
+    const started = Date.now();
+    // Schedule abort while daemon is sleeping on a long 60s idle nap after delayed discovery.
+    setTimeout(() => controller.abort(), 80);
+    const code = await daemonCommand(context, {
+      pollMs: 10,
+      idleWatchPollMs: 60_000,
+      signal: controller.signal,
+    });
+    expect(code).toBe(0);
+    expect(discoverCalls).toBeGreaterThanOrEqual(2);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(fs.existsSync(paths.daemonStateFile)).toBe(false);
+    expect(fs.readFileSync(paths.daemonLog, 'utf8')).toContain('收到退出信号');
+  });
 });
 
 describe('codexStartNaps', () => {

@@ -298,7 +298,8 @@ export async function launchCommand(
 export async function runWatcher(
   context: CommandContext,
   port: number,
-  log: (message: string) => void
+  log: (message: string) => void,
+  signal?: AbortSignal
 ): Promise<void> {
   const bundle = loadOverlayBundle();
   if (migrateSettings(context.paths)) {
@@ -351,6 +352,14 @@ export async function runWatcher(
     log,
     fetchImpl: context.fetchImpl,
   });
+  const onAbort = (): void => {
+    void watcher.stop().catch(() => undefined);
+  };
+  if (signal?.aborted) {
+    onAbort();
+  } else {
+    signal?.addEventListener('abort', onAbort, { once: true });
+  }
   saveWatcherState(context.paths, {
     pid: process.pid,
     port,
@@ -358,9 +367,13 @@ export async function runWatcher(
     bundleSha256: sha256(bundle),
   });
   log(`监视进程已启动，端口 ${port}，已注入 ${watcher.pages()} 个窗口`);
-  await watcher.closed;
-  if (loadWatcherState(context.paths)?.pid === process.pid) {
-    saveWatcherState(context.paths, undefined);
+  try {
+    await watcher.closed;
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+    if (loadWatcherState(context.paths)?.pid === process.pid) {
+      saveWatcherState(context.paths, undefined);
+    }
   }
 }
 
