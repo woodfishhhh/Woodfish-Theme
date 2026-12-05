@@ -10,9 +10,10 @@ import { DISPOSE_EXPRESSION, OVERLAY_STATE_EXPRESSION, loadOverlayBundle } from 
 import { listBackgrounds, readBackground, saveBackground } from '../codex/backgrounds';
 import {
   applyEffectsPatch,
-  codexEffectsScript,
+  codexEffectsListScript,
   ensureEffects,
   openUserCss,
+  readCodexUserCss,
   resetUserCss,
   watchEffectsDir,
 } from '../codex/effects';
@@ -321,7 +322,8 @@ export async function runWatcher(
     bundle,
     loadSettings: () => loadSettings(context.paths).codex,
     watchSettings: watchFile(context.paths.settingsFile),
-    loadEffects: () => codexEffectsScript(context.paths),
+    loadEffects: () => codexEffectsListScript(context.paths),
+    loadUserCss: () => readCodexUserCss(context.paths),
     watchEffects: watchEffectsDir(context.paths.effectsDir),
     saveSettingsPatch: (patch: unknown): void => {
       const changed = applyEffectsPatch(context.paths, patch);

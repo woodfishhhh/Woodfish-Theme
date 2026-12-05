@@ -5,16 +5,25 @@ import {
   CODEX_LOG_BINDING,
   CODEX_RELOAD_BINDING,
   CODEX_SETTINGS_BINDING,
+  CODEX_USER_CSS_KEY,
   CodexBackgroundEntry,
   CodexBackgroundReply,
   CodexSettings,
   isCodexBackgroundId,
+  normalizeCodexSettings,
 } from '@woodfish/chatgpt-app';
 import { BACKGROUND_IMAGE_LIMITS } from '@woodfish/theme-core';
 import { CdpConnection, CdpEvent, WebSocketConstructor, evaluate } from '../cdp/client';
 import { fetchVersion } from '../cdp/http';
 import { isMainWindowTarget, validateDebuggerUrl } from '../cdp/targets';
-import { DISPOSE_EXPRESSION, buildInjectionScript, toScriptLiteral } from './payload';
+import { sha256 } from '../store';
+import {
+  DISPOSE_EXPRESSION,
+  buildIncrementalUpdateScript,
+  buildInjectionScript,
+  extractBundleBuildId,
+  toScriptLiteral,
+} from './payload';
 
 interface TargetInfo {
   targetId: string;
@@ -25,7 +34,26 @@ interface TargetInfo {
 interface AttachedPage {
   sessionId: string;
   scriptId: string | null;
+  /** Snapshot revision baked into `Page.addScriptToEvaluateOnNewDocument`. */
+  newDocRevision: number;
+  /** Snapshot revision last confirmed in this page's live JS context. */
+  appliedRevision: number;
 }
+
+interface WatcherSnapshot {
+  settings: CodexSettings;
+  settingsJson: string;
+  effectsScript: string;
+  userCss: string | undefined;
+  reloads: number;
+  /** Fingerprint of disk content (excludes `reloads`) used to deduplicate self-writes. */
+  contentKey: string;
+  /** Full fingerprint including `reloads`. */
+  fullKey: string;
+}
+
+/** Disk watcher events matching a panel save within this window are skipped as self-echoes. */
+const SELF_WRITE_WINDOW_MS = 2500;
 
 /** A settings patch is a few hundred bytes; anything far larger is not from the panel. */
 const MAX_BINDING_PAYLOAD = 4096;
@@ -111,6 +139,11 @@ export interface WatcherOptions {
    * When given, pages also get the reload and log bindings.
    */
   loadEffects?: () => string;
+  /**
+   * Optional separate reader for `user.css`, allowing `user.css`-only edits to push a tiny
+   * incremental update without re-sending all effect scripts.
+   */
+  loadUserCss?: () => string;
   /** Like `watchSettings`, for the effects folder; `reload` restarts every effect. */
   watchEffects?: (onChange: (reload: boolean) => void) => () => void;
   /**
@@ -122,6 +155,8 @@ export interface WatcherOptions {
   backgrounds?: WatcherBackgrounds;
   /** `user.css` actions the settings page asks for (through the reload binding). */
   userCss?: { open(): void; reset(): void };
+  /** Expected overlay build id (defaults to the id in `bundle`'s banner, if present). */
+  expectedBuild?: string | null;
   log?: (message: string) => void;
   WebSocketCtor?: WebSocketConstructor;
   fetchImpl?: typeof fetch;
@@ -156,24 +191,57 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
   });
   const pages = new Map<string, AttachedPage>();
   const attaching = new Set<string>();
+  const expectedBuild =
+    options.expectedBuild !== undefined
+      ? options.expectedBuild
+      : extractBundleBuildId(options.bundle);
   /** Asked-for reloads; the page restarts every effect when the number changes. */
   let reloads = 0;
-  const buildScript = (): string =>
-    buildInjectionScript(
-      options.loadSettings(),
-      options.bundle,
-      options.loadEffects
-        ? [
-            options.loadEffects(),
-            `globalThis[${toScriptLiteral(CODEX_EFFECTS_RELOAD_KEY)}] = ${reloads};`,
-          ].join('\n')
-        : ''
+  let revision = 0;
+  let lastSelfWrite: { contentKey: string; at: number } | null = null;
+
+  const loadSnapshot = (): WatcherSnapshot => {
+    const settings = normalizeCodexSettings(options.loadSettings());
+    const settingsJson = JSON.stringify(settings);
+    const effectsScript = options.loadEffects ? options.loadEffects() : '';
+    const userCss = options.loadUserCss ? options.loadUserCss() : undefined;
+    const contentKey = sha256(
+      `${settingsJson}\0${effectsScript}\0${userCss === undefined ? '' : `1:${userCss}`}`
     );
-  let script = buildScript();
+    return {
+      settings,
+      settingsJson,
+      effectsScript,
+      userCss,
+      reloads,
+      contentKey,
+      fullKey: `${contentKey}:${reloads}`,
+    };
+  };
+
+  const buildColdScript = (state: WatcherSnapshot): string => {
+    const parts: string[] = [];
+    if (options.loadEffects) {
+      parts.push(state.effectsScript);
+      if (state.userCss !== undefined) {
+        parts.push(
+          `globalThis[${toScriptLiteral(CODEX_USER_CSS_KEY)}] = ${toScriptLiteral(state.userCss)};`
+        );
+      }
+      parts.push(`globalThis[${toScriptLiteral(CODEX_EFFECTS_RELOAD_KEY)}] = ${state.reloads};`);
+    } else if (state.userCss !== undefined) {
+      parts.push(
+        `globalThis[${toScriptLiteral(CODEX_USER_CSS_KEY)}] = ${toScriptLiteral(state.userCss)};`
+      );
+    }
+    return buildInjectionScript(state.settings, options.bundle, parts.join('\n'));
+  };
+
+  let snapshot = loadSnapshot();
   let stopped = false;
 
-  /** Saves a panel change sent through the binding, then updates every window. */
-  function onSettingsBinding(payload: unknown): void {
+  /** Saves a panel change sent through the binding, then syncs other windows without echoing back. */
+  function onSettingsBinding(originSessionId: string, payload: unknown): void {
     if (!options.saveSettingsPatch || typeof payload !== 'string') {
       return;
     }
@@ -188,7 +256,7 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
       return;
     }
     log('已保存设置面板中的改动');
-    void refresh();
+    void applyRefresh({ originSessionId });
   }
 
   /** Answers a background request from the page that sent it. */
@@ -271,7 +339,13 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
     }
   }
 
-  async function inject(targetId: string, page: AttachedPage): Promise<void> {
+  /** Full cold injection: registers `addScriptToEvaluateOnNewDocument` and evaluates the bundle. */
+  async function coldInject(
+    targetId: string,
+    page: AttachedPage,
+    state: WatcherSnapshot = snapshot
+  ): Promise<void> {
+    const source = buildColdScript(state);
     if (page.scriptId) {
       await connection
         .send(
@@ -283,12 +357,43 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
     }
     const added = await connection.send(
       'Page.addScriptToEvaluateOnNewDocument',
-      { source: script },
+      { source },
       page.sessionId
     );
     page.scriptId = typeof added.identifier === 'string' ? added.identifier : null;
-    await evaluate(connection, script, page.sessionId);
+    await evaluate(connection, source, page.sessionId);
+    page.newDocRevision = revision;
+    page.appliedRevision = revision;
     log(`已注入窗口 ${targetId}`);
+  }
+
+  /**
+   * Lightweight incremental hot-update: calls the existing controller's `update` without
+   * transferring the full ~246 KB bundle. Falls back to `coldInject` when the page is not
+   * ready (`missing`) or runs a different version/build (`mismatch`).
+   */
+  async function updatePage(
+    targetId: string,
+    page: AttachedPage,
+    state: WatcherSnapshot,
+    diff: { effectsChanged: boolean; userCssChanged: boolean; reloaded: boolean }
+  ): Promise<void> {
+    const includeEffects = Boolean(options.loadEffects && (diff.effectsChanged || diff.reloaded));
+    const includeUserCss = state.userCss !== undefined && (includeEffects || diff.userCssChanged);
+    const expression = buildIncrementalUpdateScript({
+      settings: state.settings,
+      effectsScript: includeEffects ? state.effectsScript : undefined,
+      userCss: includeUserCss ? state.userCss : undefined,
+      reloads: state.reloads,
+      expectedBuild,
+    });
+    const result = await evaluate(connection, expression, page.sessionId);
+    if (result === 'updated' || result === 'userscript') {
+      page.appliedRevision = revision;
+      return;
+    }
+    log(`窗口 ${targetId} 增量热更新回退冷注入（状态：${String(result)}）`);
+    await coldInject(targetId, page, state);
   }
 
   async function attach(info: TargetInfo): Promise<void> {
@@ -307,11 +412,16 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
         flatten: true,
       });
       const sessionId = String(attached.sessionId);
-      const page: AttachedPage = { sessionId, scriptId: null };
+      const page: AttachedPage = {
+        sessionId,
+        scriptId: null,
+        newDocRevision: -1,
+        appliedRevision: -1,
+      };
       pages.set(info.targetId, page);
       await connection.send('Page.enable', {}, sessionId);
       await addBindings(sessionId);
-      await inject(info.targetId, page);
+      await coldInject(info.targetId, page);
     } catch (error) {
       pages.delete(info.targetId);
       log(`注入窗口 ${info.targetId} 失败：${(error as Error).message}`);
@@ -349,9 +459,10 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
     } else if (
       event.method === 'Runtime.bindingCalled' &&
       event.params.name === CODEX_SETTINGS_BINDING &&
+      event.sessionId &&
       [...pages.values()].some((page) => page.sessionId === event.sessionId)
     ) {
-      onSettingsBinding(event.params.payload);
+      onSettingsBinding(event.sessionId, event.params.payload);
     } else if (
       event.method === 'Runtime.bindingCalled' &&
       event.params.name === CODEX_BACKGROUND_BINDING &&
@@ -372,9 +483,10 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
     ) {
       onLogBinding(event.params.payload);
     } else if (event.method === 'Page.loadEventFired' && event.sessionId) {
-      // The new-document script normally re-injects; verify and repair if it did not.
+      // The new-document script normally re-injects; verify and catch up any incremental changes.
       const entry = [...pages.entries()].find(([, page]) => page.sessionId === event.sessionId);
       if (entry) {
+        entry[1].appliedRevision = entry[1].newDocRevision;
         void addBindings(entry[1].sessionId)
           .catch((error: Error) => log(`重新注册 binding 失败：${error.message}`))
           .then(() => ensureActive(entry[0], entry[1]));
@@ -390,7 +502,13 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
         page.sessionId
       );
       if (active !== true) {
-        await inject(targetId, page);
+        await coldInject(targetId, page);
+      } else if (page.appliedRevision !== revision) {
+        await updatePage(targetId, page, snapshot, {
+          effectsChanged: Boolean(options.loadEffects),
+          userCssChanged: snapshot.userCss !== undefined,
+          reloaded: false,
+        });
       }
     } catch (error) {
       log(`检查窗口 ${targetId} 失败：${(error as Error).message}`);
@@ -410,24 +528,57 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
   }, options.healthIntervalMs ?? 15000);
   healthTimer.unref();
 
-  async function refresh(force = false): Promise<void> {
-    let next: string;
+  async function applyRefresh(
+    opts: { force?: boolean; originSessionId?: string } = {}
+  ): Promise<void> {
+    const force = opts.force ?? false;
+    const originSessionId = opts.originSessionId;
+    let next: WatcherSnapshot;
     try {
-      next = buildScript();
+      next = loadSnapshot();
     } catch (error) {
       log(`读取设置或效果失败：${(error as Error).message}`);
       return;
     }
-    if (next === script && !force) {
+    if (!force && next.fullKey === snapshot.fullKey) {
       return;
     }
-    script = next;
+    if (
+      !force &&
+      !originSessionId &&
+      lastSelfWrite !== null &&
+      next.contentKey === lastSelfWrite.contentKey &&
+      Date.now() - lastSelfWrite.at <= SELF_WRITE_WINDOW_MS
+    ) {
+      snapshot = next;
+      return;
+    }
+    const prev = snapshot;
+    const diff = {
+      effectsChanged: next.effectsScript !== prev.effectsScript,
+      userCssChanged: next.userCss !== prev.userCss,
+      reloaded: next.reloads !== prev.reloads || force,
+    };
+    snapshot = next;
+    revision += 1;
+    if (originSessionId) {
+      lastSelfWrite = { contentKey: next.contentKey, at: Date.now() };
+    }
     for (const [targetId, page] of pages) {
-      await inject(targetId, page).catch((error: Error) =>
+      if (originSessionId && page.sessionId === originSessionId) {
+        // The originating panel already applied this edit locally; skip echoing it back.
+        page.appliedRevision = revision;
+        continue;
+      }
+      await updatePage(targetId, page, next, diff).catch((error: Error) =>
         log(`更新窗口 ${targetId} 失败：${error.message}`)
       );
     }
     log('设置已更新');
+  }
+
+  async function refresh(force = false): Promise<void> {
+    await applyRefresh({ force });
   }
 
   const unwatch = options.watchSettings?.(() => {

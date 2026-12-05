@@ -1,6 +1,15 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { CODEX_CONFIG_KEY, CodexSettings, normalizeCodexSettings } from '@woodfish/chatgpt-app';
+import {
+  CODEX_ADAPTER_VERSION,
+  CODEX_CONFIG_KEY,
+  CODEX_CONTROLLER_KEY,
+  CODEX_EFFECTS_KEY,
+  CODEX_EFFECTS_RELOAD_KEY,
+  CODEX_USER_CSS_KEY,
+  CodexSettings,
+  normalizeCodexSettings,
+} from '@woodfish/chatgpt-app';
 import { loadDefaultBackground } from '../codex/backgrounds';
 
 declare const __WOODFISH_CODEX_OVERLAY__: string | undefined;
@@ -59,6 +68,14 @@ export function toScriptLiteral(value: unknown): string {
     .replace(/</g, '\\u003c');
 }
 
+const BUNDLE_BUILD_RE = /\(build ([0-9a-f]+)\)/;
+
+/** Extracts the build id stamped into a generated overlay bundle banner, if present. */
+export function extractBundleBuildId(bundle: string): string | null {
+  const firstLine = bundle.split('\n', 1)[0] ?? '';
+  return BUNDLE_BUILD_RE.exec(firstLine)?.[1] ?? null;
+}
+
 /** Script evaluated in the Codex page: settings first, then the overlay bundle. */
 export function buildInjectionScript(
   settings: CodexSettings,
@@ -73,6 +90,75 @@ export function buildInjectionScript(
     bundle,
     '//# sourceURL=woodfish-codex-overlay.js',
   ].join('\n');
+}
+
+export interface IncrementalUpdateOptions {
+  settings: CodexSettings;
+  /** Effect plugins setup script; omit when unchanged so only settings/CSS are sent. */
+  effectsScript?: string;
+  /** Updated `user.css`; omit when unchanged or already embedded inside `effectsScript`. */
+  userCss?: string;
+  /** Reload generation counter (passed when effects are included). */
+  reloads?: number;
+  expectedVersion?: string;
+  expectedBuild?: string | null;
+}
+
+export type IncrementalUpdateResult = 'updated' | 'missing' | 'mismatch' | 'userscript';
+
+/**
+ * Lightweight expression that updates an existing overlay controller in place without
+ * resending the ~246 KB overlay bundle or replacing `addScriptToEvaluateOnNewDocument`.
+ * Returns `'updated'`, `'userscript'`, `'missing'` or `'mismatch'` (the latter two trigger
+ * a self-healing full cold injection).
+ */
+export function buildIncrementalUpdateScript(options: IncrementalUpdateOptions): string {
+  const safe = normalizeCodexSettings(options.settings);
+  const expectedVersion = options.expectedVersion ?? CODEX_ADAPTER_VERSION;
+  const expectedBuild = options.expectedBuild ?? null;
+  const includeEffects = options.effectsScript !== undefined;
+  const includeUserCss = options.userCss !== undefined;
+  const buildCheck =
+    expectedBuild !== null ? ` || controller.build !== ${toScriptLiteral(expectedBuild)}` : '';
+  const lines = [
+    '(() => {',
+    `  const controller = globalThis[${toScriptLiteral(CODEX_CONTROLLER_KEY)}];`,
+    '  if (!controller) {',
+    '    return "missing";',
+    '  }',
+    '  if (controller.source === "userscript") {',
+    '    return "userscript";',
+    '  }',
+    `  if (controller.source !== "cdp" || typeof controller.update !== "function" || controller.version !== ${toScriptLiteral(expectedVersion)}${buildCheck}) {`,
+    '    return "mismatch";',
+    '  }',
+    `  const settings = ${toScriptLiteral(safe)};`,
+    `  globalThis[${toScriptLiteral(CODEX_CONFIG_KEY)}] = settings;`,
+  ];
+  if (includeEffects) {
+    if (options.effectsScript) {
+      lines.push(options.effectsScript);
+    }
+    if (includeUserCss) {
+      lines.push(
+        `  globalThis[${toScriptLiteral(CODEX_USER_CSS_KEY)}] = ${toScriptLiteral(options.userCss)};`
+      );
+    }
+    const reloads = options.reloads ?? 0;
+    lines.push(
+      `  globalThis[${toScriptLiteral(CODEX_EFFECTS_RELOAD_KEY)}] = ${reloads};`,
+      `  controller.update(settings, globalThis[${toScriptLiteral(CODEX_EFFECTS_KEY)}], ${reloads}, globalThis[${toScriptLiteral(CODEX_USER_CSS_KEY)}]);`
+    );
+  } else if (includeUserCss) {
+    lines.push(
+      `  globalThis[${toScriptLiteral(CODEX_USER_CSS_KEY)}] = ${toScriptLiteral(options.userCss)};`,
+      `  controller.update(settings, undefined, undefined, globalThis[${toScriptLiteral(CODEX_USER_CSS_KEY)}]);`
+    );
+  } else {
+    lines.push('  controller.update(settings);');
+  }
+  lines.push('  return "updated";', '})()');
+  return lines.join('\n');
 }
 
 /** Expression returning the overlay state of a page, for verification and `doctor`. */

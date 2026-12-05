@@ -64,6 +64,19 @@ export function loadCodexEffects(paths: WoodfishPaths): LoadedEffect[] {
   return readUserEffects(paths.effectsDir);
 }
 
+/** The page script that hands only the effect plugins list to the overlay (without `user.css`). */
+export function codexEffectsListScript(
+  paths: WoodfishPaths,
+  globalKey = CODEX_EFFECTS_KEY
+): string {
+  return buildEffectsScript(loadCodexEffects(paths), 'codex', globalKey);
+}
+
+/** The user's `user.css` in the effects folder ('' when absent). */
+export function readCodexUserCss(paths: WoodfishPaths): string {
+  return readUserCss(paths.effectsDir);
+}
+
 /** The page script that hands the effects and `user.css` to the overlay. */
 export function codexEffectsScript(
   paths: WoodfishPaths,
@@ -71,8 +84,8 @@ export function codexEffectsScript(
   userCssKey = CODEX_USER_CSS_KEY
 ): string {
   return [
-    buildEffectsScript(loadCodexEffects(paths), 'codex', globalKey),
-    `globalThis[${toScriptLiteral(userCssKey)}] = ${toScriptLiteral(readUserCss(paths.effectsDir))};`,
+    codexEffectsListScript(paths, globalKey),
+    `globalThis[${toScriptLiteral(userCssKey)}] = ${toScriptLiteral(readCodexUserCss(paths))};`,
   ].join('\n');
 }
 

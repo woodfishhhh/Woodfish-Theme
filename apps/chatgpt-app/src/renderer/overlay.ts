@@ -3,6 +3,7 @@ import {
   WoodfishPalette,
   defaultEffectValues,
   findGradientPreset,
+  normalizeEffectValues,
   patchEffectValues,
 } from '@woodfish/theme-core';
 import {
@@ -438,9 +439,55 @@ export function startCodexOverlay(
     applyEngines();
   }
 
+  let currentUserCss = typeof userCssInput === 'string' ? userCssInput : '';
+  const effectMeta = new Map<string, { hash: string; manifest: string; error?: string }>();
+
+  function hasPendingDraft(): boolean {
+    return saveTimer !== null || Object.keys(pendingPatch).length > 0;
+  }
+
+  function effectsListChanged(list: readonly EffectSource[]): boolean {
+    const current = effects?.host.status() ?? [];
+    if (list.length !== effectMeta.size || list.length !== current.length) {
+      return true;
+    }
+    const byId = new Map(current.map((status) => [status.id, status]));
+    for (const source of list) {
+      const meta = effectMeta.get(source.id);
+      const status = byId.get(source.id);
+      if (
+        !meta ||
+        !status ||
+        meta.hash !== source.hash ||
+        meta.error !== source.error ||
+        meta.manifest !== JSON.stringify(source.manifest)
+      ) {
+        return true;
+      }
+      const nextValues = normalizeEffectValues(source.manifest, source.values);
+      const prevValues = status.values;
+      const keys = Object.keys(nextValues);
+      if (
+        keys.length !== Object.keys(prevValues).length ||
+        keys.some((key) => nextValues[key] !== prevValues[key])
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function applyEffects(list: EffectSource[]): void {
     if (!effects) {
       return;
+    }
+    effectMeta.clear();
+    for (const entry of list) {
+      effectMeta.set(entry.id, {
+        hash: entry.hash,
+        manifest: JSON.stringify(entry.manifest),
+        error: entry.error,
+      });
     }
     applyingEffects = true;
     try {
@@ -560,21 +607,38 @@ export function startCodexOverlay(
       if (disposed) {
         return;
       }
-      settings = normalizeCodexSettings(next);
-      applyUserCss(userCss);
-      const list = readEffects(nextEffects);
-      if (list && reload !== reloadToken) {
+      const draft = hasPendingDraft();
+      const incomingSettings = normalizeCodexSettings(next);
+      const nextSettings = draft
+        ? applyCodexSettingsPatch(incomingSettings, pendingPatch)
+        : incomingSettings;
+      const settingsChanged = JSON.stringify(nextSettings) !== JSON.stringify(settings);
+      const userCssChanged = typeof userCss === 'string' && userCss !== currentUserCss;
+      const rawList = readEffects(nextEffects);
+      const reloaded = Boolean(rawList && reload !== reloadToken);
+      const effectiveList =
+        rawList && draft ? (applyStoredEffects(rawList, pendingPatch) as EffectSource[]) : rawList;
+      const effectsChanged = effectiveList !== null && effectsListChanged(effectiveList);
+      if (!reloaded && !settingsChanged && !userCssChanged && !effectsChanged) {
+        return;
+      }
+      settings = nextSettings;
+      if (typeof userCss === 'string') {
+        currentUserCss = userCss;
+        applyUserCss(userCss);
+      }
+      if (effectiveList && reloaded) {
         // A reload was asked for: start every effect afresh (failed ones get another try).
         reloadToken = reload;
         applyEffects([]);
       }
-      if (list) {
-        applyEffects(list);
+      if (effectiveList && (reloaded || effectsChanged)) {
+        applyEffects(effectiveList);
       }
       applyCore();
       effects?.host.themeChanged();
       panel?.refresh();
-      if (list) {
+      if (reloaded || userCssChanged || (effectiveList && effectsChanged)) {
         const failed = effects?.host.status().filter((status) => status.state === 'failed') ?? [];
         panel?.say(
           failed.length > 0

@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as path from 'path';
 import { RISK_TEXT_SHA256 } from '../cli/consent';
 import { isDebugPortAlive } from '../cdp/http';
 import { readJson, writeJson, loadSettings, loadWatcherState } from '../store';
@@ -24,7 +25,10 @@ export const FRESH_START_SECONDS = 90;
 /** A Codex started with a port gets this long to open it (`launch` waits as long). */
 export const PORT_STARTUP_SECONDS = 45;
 const POLL_MS = 2000;
-const MAX_LOG_BYTES = 1024 * 1024;
+/** Backoff poll interval while idle and `fs.watch` is actively watching Codex's data dir. */
+export const IDLE_WATCH_POLL_MS = 15000;
+export const MAX_LOG_BYTES = 1024 * 1024;
+const LOG_STAT_CHECK_INTERVAL = 16;
 
 export type DaemonAction = 'idle' | 'attach' | 'wait' | 'restart' | 'leave';
 
@@ -67,17 +71,67 @@ interface DaemonState {
   startedAt: string;
 }
 
-function daemonLogger(context: CommandContext): (message: string) => void {
-  fs.mkdirSync(context.paths.runtimeDir, { recursive: true });
-  try {
-    if (fs.statSync(context.paths.daemonLog).size > MAX_LOG_BYTES) {
-      fs.rmSync(context.paths.daemonLog, { force: true });
+/**
+ * Appends timestamped lines to the daemon log and rotates `daemon.log` → `daemon.log.1`
+ * whenever its size would exceed `maxBytes` (checked on startup and periodically on writes).
+ */
+export function createDaemonLogger(
+  logFile: string,
+  maxBytes = MAX_LOG_BYTES
+): (message: string) => void {
+  fs.mkdirSync(path.dirname(logFile), { recursive: true });
+  let estimatedBytes = 0;
+  let writesSinceCheck = 0;
+
+  const rotateIfNeeded = (incomingBytes: number): void => {
+    let currentBytes = estimatedBytes;
+    const shouldStat =
+      writesSinceCheck === 0 ||
+      writesSinceCheck >= LOG_STAT_CHECK_INTERVAL ||
+      estimatedBytes + incomingBytes > maxBytes;
+    if (shouldStat) {
+      writesSinceCheck = 0;
+      try {
+        currentBytes = fs.statSync(logFile).size;
+      } catch {
+        currentBytes = 0;
+      }
+      estimatedBytes = currentBytes;
     }
-  } catch {
-    // No log yet.
-  }
-  return (message) =>
-    fs.appendFileSync(context.paths.daemonLog, `[${new Date().toISOString()}] ${message}\n`);
+    if (currentBytes > 0 && currentBytes + incomingBytes > maxBytes) {
+      const backup = `${logFile}.1`;
+      try {
+        fs.rmSync(backup, { force: true });
+        fs.renameSync(logFile, backup);
+      } catch {
+        try {
+          fs.truncateSync(logFile, 0);
+        } catch {
+          fs.rmSync(logFile, { force: true });
+        }
+      }
+      estimatedBytes = 0;
+      writesSinceCheck = 0;
+    }
+  };
+
+  rotateIfNeeded(0);
+
+  return (message: string): void => {
+    const line = `[${new Date().toISOString()}] ${message}\n`;
+    const bytes = Buffer.byteLength(line, 'utf8');
+    rotateIfNeeded(bytes);
+    fs.appendFileSync(logFile, line);
+    estimatedBytes += bytes;
+    writesSinceCheck += 1;
+  };
+}
+
+function daemonLogger(
+  context: CommandContext,
+  maxBytes = MAX_LOG_BYTES
+): (message: string) => void {
+  return createDaemonLogger(context.paths.daemonLog, maxBytes);
 }
 
 /**
@@ -111,7 +165,8 @@ function observeCodex(
  * cannot be watched; the watch is closed while Codex runs, since it writes there constantly.
  */
 export function codexStartNaps(dir: string | null): {
-  sleep: (ms: number) => Promise<void>;
+  sleep: (ms: number, watchedMs?: number) => Promise<void>;
+  isWatching: () => boolean;
   stop: () => void;
 } {
   let watcher: fs.FSWatcher | null = null;
@@ -120,26 +175,44 @@ export function codexStartNaps(dir: string | null): {
     watcher?.close();
     watcher = null;
   };
-  const sleepOrWake = (ms: number): Promise<void> => {
+  const sleepOrWake = (ms: number, watchedMs = ms): Promise<void> => {
     if (!watcher && dir && fs.existsSync(dir)) {
       try {
         watcher = fs.watch(dir, { recursive: true }, () => wake?.());
-        watcher.on('error', stop);
+        watcher.on('error', () => {
+          stop();
+          wake?.();
+        });
       } catch {
         watcher = null;
       }
     }
+    const delay = watcher ? watchedMs : ms;
     return new Promise((resolve) => {
       const done = (): void => {
         clearTimeout(timer);
         wake = null;
         resolve();
       };
-      const timer = setTimeout(done, ms);
+      const timer = setTimeout(done, delay);
       wake = done;
     });
   };
-  return { sleep: sleepOrWake, stop };
+  return { sleep: sleepOrWake, isWatching: () => watcher !== null, stop };
+}
+
+type SteadyState =
+  | { kind: 'leave'; pid: number; port: number | null }
+  | { kind: 'wait-watcher'; pid: number; port: number }
+  | { kind: 'wait-port-startup'; pid: number; port: number; deadlineMs: number };
+
+export interface DaemonCommandOptions {
+  maxIterations?: number;
+  pollMs?: number;
+  idleWatchPollMs?: number;
+  maxLogBytes?: number;
+  isProcessAlive?: (pid: number) => boolean;
+  isDebugPortAlive?: (port: number, fetchImpl?: typeof fetch) => Promise<boolean>;
 }
 
 /**
@@ -149,15 +222,19 @@ export function codexStartNaps(dir: string | null): {
  */
 export async function daemonCommand(
   context: CommandContext,
-  options: { maxIterations?: number; pollMs?: number } = {}
+  options: DaemonCommandOptions = {}
 ): Promise<number> {
-  const log = daemonLogger(context);
+  const checkProcessAlive = options.isProcessAlive ?? isProcessAlive;
+  const checkPortAlive = options.isDebugPortAlive ?? isDebugPortAlive;
+  const pollMs = options.pollMs ?? POLL_MS;
+  const idleWatchPollMs = options.idleWatchPollMs ?? options.pollMs ?? IDLE_WATCH_POLL_MS;
+  const log = daemonLogger(context, options.maxLogBytes);
   if (loadSettings(context.paths).consent?.riskTextSha256 !== RISK_TEXT_SHA256) {
     log('还没有同意调试端口的风险说明，常驻进程退出');
     return EXIT.consentRequired;
   }
   const other = readJson<DaemonState>(context.paths.daemonStateFile);
-  if (other && other.pid !== process.pid && isProcessAlive(other.pid)) {
+  if (other && other.pid !== process.pid && checkProcessAlive(other.pid)) {
     log(`常驻进程 ${other.pid} 已在运行，本进程退出`);
     return EXIT.ok;
   }
@@ -178,59 +255,134 @@ export async function daemonCommand(
   }
   const naps = codexStartNaps(installation ? platform.userDataDir(installation) : null);
   let handledPid: number | null = null;
+  let steady: SteadyState | null = null;
+
+  const isOtherWatcherAlive = (port: number | null): boolean => {
+    const watcher = loadWatcherState(context.paths);
+    return (
+      port !== null &&
+      watcher !== undefined &&
+      watcher.pid !== process.pid &&
+      watcher.port === port &&
+      checkProcessAlive(watcher.pid)
+    );
+  };
+
+  /**
+   * Zero-subprocess fast path for steady `wait` / `leave` states: checks PID liveness and
+   * loopback debug port without spawning `tasklist.exe` or PowerShell/WMI.
+   */
+  const checkSteadyState = async (): Promise<DaemonAction | null> => {
+    if (!steady) {
+      return null;
+    }
+    if (!checkProcessAlive(steady.pid)) {
+      steady = null;
+      return null;
+    }
+    if (steady.kind === 'leave') {
+      if (steady.port === null || !(await checkPortAlive(steady.port, context.fetchImpl))) {
+        return 'leave';
+      }
+      steady = null;
+      return null;
+    }
+    if (steady.kind === 'wait-watcher') {
+      if (
+        (await checkPortAlive(steady.port, context.fetchImpl)) &&
+        isOtherWatcherAlive(steady.port)
+      ) {
+        return 'wait';
+      }
+      steady = null;
+      return null;
+    }
+    if (
+      Date.now() <= steady.deadlineMs &&
+      !(await checkPortAlive(steady.port, context.fetchImpl))
+    ) {
+      return 'wait';
+    }
+    steady = null;
+    return null;
+  };
+
   for (let iteration = 0; iteration !== options.maxIterations; iteration += 1) {
     let action: DaemonAction = 'idle';
     try {
-      const seen = observeCodex(platform, installation);
-      installation = seen.installation;
-      const state = seen.state;
-      const port = state?.debugPort ?? null;
-      const watcher = loadWatcherState(context.paths);
-      action = decideDaemonAction({
-        running: Boolean(state?.main),
-        mainPid: state?.main?.pid ?? null,
-        ageSeconds: state?.main?.ageSeconds ?? null,
-        debugPortAlive: port !== null && (await isDebugPortAlive(port, context.fetchImpl)),
-        portRequested: port !== null,
-        otherWatcherAlive:
-          watcher !== undefined &&
-          watcher.pid !== process.pid &&
-          watcher.port === port &&
-          isProcessAlive(watcher.pid),
-        handledPid,
-      });
-      if (action !== 'idle') {
-        naps.stop();
-      }
-      if (action === 'attach' && port !== null) {
-        await runWatcher(context, port, log);
-        continue;
-      }
-      if (action === 'restart' && installation && state?.main) {
-        handledPid = state.main.pid;
-        log(
-          `Codex（进程 ${state.main.pid}，已启动 ${state.main.ageSeconds ?? '?'} 秒）没有调试端口，重启为带效果的 Codex`
-        );
-        platform.stop(installation, state);
-        await waitForExit(platform, installation);
-        const started = await startCodexWithPort(
-          { ...context, io: { ...context.io, out: log } },
-          platform,
-          installation
-        );
-        log(`Codex 已带端口 ${started} 重启`);
-        continue;
-      }
-      if (action === 'leave' && state?.main && handledPid !== state.main.pid) {
-        handledPid = state.main.pid;
-        log(
-          `Codex（进程 ${state.main.pid}）已运行一段时间且没有调试端口，不打断它；下次启动 Codex 时生效`
-        );
+      const fastAction = await checkSteadyState();
+      if (fastAction !== null) {
+        action = fastAction;
+      } else {
+        const seen = observeCodex(platform, installation);
+        installation = seen.installation;
+        const state = seen.state;
+        const port = state?.debugPort ?? null;
+        const debugPortAlive = port !== null && (await checkPortAlive(port, context.fetchImpl));
+        action = decideDaemonAction({
+          running: Boolean(state?.main),
+          mainPid: state?.main?.pid ?? null,
+          ageSeconds: state?.main?.ageSeconds ?? null,
+          debugPortAlive,
+          portRequested: port !== null,
+          otherWatcherAlive: isOtherWatcherAlive(port),
+          handledPid,
+        });
+        if (action !== 'idle') {
+          naps.stop();
+        }
+        if (action === 'attach' && port !== null) {
+          steady = null;
+          await runWatcher(context, port, log);
+          continue;
+        }
+        if (action === 'restart' && installation && state?.main) {
+          steady = null;
+          handledPid = state.main.pid;
+          log(
+            `Codex（进程 ${state.main.pid}，已启动 ${state.main.ageSeconds ?? '?'} 秒）没有调试端口，重启为带效果的 Codex`
+          );
+          platform.stop(installation, state);
+          await waitForExit(platform, installation);
+          const started = await startCodexWithPort(
+            { ...context, io: { ...context.io, out: log } },
+            platform,
+            installation
+          );
+          log(`Codex 已带端口 ${started} 重启`);
+          continue;
+        }
+        if (action === 'leave' && state?.main) {
+          if (handledPid !== state.main.pid) {
+            handledPid = state.main.pid;
+            log(
+              `Codex（进程 ${state.main.pid}）已运行一段时间且没有调试端口，不打断它；下次启动 Codex 时生效`
+            );
+          }
+          steady = { kind: 'leave', pid: state.main.pid, port };
+        } else if (action === 'wait' && state?.main && port !== null) {
+          if (debugPortAlive) {
+            steady = { kind: 'wait-watcher', pid: state.main.pid, port };
+          } else {
+            const ageMs = (state.main.ageSeconds ?? 0) * 1000;
+            steady = {
+              kind: 'wait-port-startup',
+              pid: state.main.pid,
+              port,
+              deadlineMs: Date.now() + Math.max(0, PORT_STARTUP_SECONDS * 1000 - ageMs),
+            };
+          }
+        }
       }
     } catch (error) {
+      steady = null;
       log(`出错：${(error as Error).message}`);
     }
-    await (action === 'idle' ? naps.sleep : sleep)(options.pollMs ?? POLL_MS);
+    if (action === 'idle') {
+      await naps.sleep(pollMs, idleWatchPollMs);
+    } else {
+      await sleep(pollMs);
+    }
   }
   naps.stop();
   return EXIT.ok;

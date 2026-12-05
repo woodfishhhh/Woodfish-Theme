@@ -2,6 +2,7 @@ import * as http from 'http';
 import { AddressInfo } from 'net';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
+  CODEX_ADAPTER_VERSION,
   CODEX_RELOAD_BINDING,
   CODEX_SETTINGS_BINDING,
   applyCodexSettingsPatch,
@@ -12,6 +13,12 @@ import { fetchTargets, fetchVersion, isDebugPortAlive } from '../cdp/http';
 import { isMainWindowTarget, looksLikeCodexTargets, validateDebuggerUrl } from '../cdp/targets';
 import { startWatcher } from '../inject/watcher';
 
+interface FakeController {
+  source: 'cdp' | 'userscript';
+  version: string;
+  build: string;
+}
+
 interface Page {
   targetId: string;
   url: string;
@@ -20,6 +27,7 @@ interface Page {
   evaluated: string[];
   bindings?: string[];
   sessionId?: string;
+  controller?: FakeController | null;
 }
 
 /** A tiny fake of the Chromium DevTools endpoint: HTTP discovery plus a browser socket. */
@@ -159,7 +167,8 @@ class FakeBrowser {
         return;
       case 'Runtime.evaluate': {
         const expression = String(message.params.expression);
-        this.page(message.sessionId)?.evaluated.push(expression);
+        const page = this.page(message.sessionId);
+        page?.evaluated.push(expression);
         if (expression === 'throw') {
           socket.send(
             JSON.stringify({
@@ -170,6 +179,40 @@ class FakeBrowser {
               },
             })
           );
+          return;
+        }
+        if (expression.includes('Boolean(globalThis.__woodfishCodexController)')) {
+          reply({ result: { type: 'boolean', value: Boolean(page?.controller) } });
+          return;
+        }
+        if (expression.includes('controller.update(')) {
+          const ctrl = page?.controller;
+          if (!ctrl) {
+            reply({ result: { type: 'string', value: 'missing' } });
+            return;
+          }
+          if (ctrl.source === 'userscript') {
+            reply({ result: { type: 'string', value: 'userscript' } });
+            return;
+          }
+          const expectedVersion = /controller\.version !== "([^"]+)"/.exec(expression)?.[1];
+          const expectedBuild = /controller\.build !== "([^"]+)"/.exec(expression)?.[1];
+          if (
+            (expectedVersion && ctrl.version !== expectedVersion) ||
+            (expectedBuild && ctrl.build !== expectedBuild)
+          ) {
+            reply({ result: { type: 'string', value: 'mismatch' } });
+            return;
+          }
+          reply({ result: { type: 'string', value: 'updated' } });
+          return;
+        }
+        if (expression.includes('//# sourceURL=woodfish-codex-overlay.js')) {
+          const build = /\(build ([0-9a-f]+)\)/.exec(expression)?.[1] ?? 'dev';
+          if (page && page.controller?.source !== 'userscript') {
+            page.controller = { source: 'cdp', version: CODEX_ADAPTER_VERSION, build };
+          }
+          reply({ result: { type: 'undefined' } });
           return;
         }
         reply({ result: { type: 'boolean', value: expression.includes('Boolean(') ? true : 42 } });
@@ -280,10 +323,20 @@ describe('startWatcher', () => {
     expect(avatar.scripts.size).toBe(0);
 
     current = normalizeCodexSettings({ palette: { dark: 'black' } });
+    const addScriptCallsBefore = browser.commands.filter(
+      (cmd) => cmd === 'Page.addScriptToEvaluateOnNewDocument'
+    ).length;
     notify();
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(main.scripts.size).toBe(1);
-    expect([...main.scripts.values()][0]).toContain('"dark":"black"');
+    // Hot update uses the lightweight incremental channel instead of re-registering the bundle.
+    expect(
+      browser.commands.filter((cmd) => cmd === 'Page.addScriptToEvaluateOnNewDocument')
+    ).toHaveLength(addScriptCallsBefore);
+    const hotUpdate = main.evaluated.at(-1) ?? '';
+    expect(hotUpdate).toContain('"dark":"black"');
+    expect(hotUpdate).toContain('controller.update(');
+    expect(hotUpdate).not.toContain('/* bundle */');
 
     const second: Page = {
       targetId: 'SECOND',
@@ -300,19 +353,41 @@ describe('startWatcher', () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(watcher.pages()).toBe(2);
     expect(second.scripts.size).toBe(1);
+    expect([...second.scripts.values()][0]).toContain('"dark":"black"');
 
     await watcher.stop();
     expect(main.scripts.size).toBe(0);
     expect(main.evaluated.some((expression) => expression.includes('dispose()'))).toBe(true);
   });
 
-  it('saves panel changes sent through the settings binding and updates every window', async () => {
+  it('saves panel changes, syncs other windows, and deduplicates disk echo for the origin window', async () => {
+    const second: Page = {
+      targetId: 'SECOND',
+      url: 'app://-/index.html',
+      type: 'page',
+      scripts: new Map(),
+      evaluated: [],
+    };
+    browser.pages.push(second);
     let current = settings;
+    let userCss = '';
+    let notifySettings: () => void = () => undefined;
+    let notifyEffects: (reload: boolean) => void = () => undefined;
     const patches: unknown[] = [];
     const watcher = await startWatcher({
       port: browser.port,
       bundle: '/* bundle */',
       loadSettings: () => current,
+      watchSettings: (onChange) => {
+        notifySettings = onChange;
+        return () => undefined;
+      },
+      loadEffects: () => 'globalThis["__woodfishCodexEffects"] = [];',
+      loadUserCss: () => userCss,
+      watchEffects: (onChange) => {
+        notifyEffects = onChange;
+        return () => undefined;
+      },
       saveSettingsPatch: (patch) => {
         patches.push(patch);
         current = applyCodexSettingsPatch(current, patch);
@@ -321,9 +396,11 @@ describe('startWatcher', () => {
       healthIntervalMs: 60000,
     });
     const [main, avatar] = browser.pages;
-    expect(main.bindings).toEqual([CODEX_SETTINGS_BINDING]);
+    expect(main.bindings).toContain(CODEX_SETTINGS_BINDING);
     expect(avatar.bindings).toBeUndefined();
 
+    const mainEvalsBefore = main.evaluated.length;
+    const secondEvalsBefore = second.evaluated.length;
     const call = (
       payload: string,
       name = CODEX_SETTINGS_BINDING,
@@ -333,7 +410,27 @@ describe('startWatcher', () => {
     call(JSON.stringify({ palette: { dark: 'dracula' } }));
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(patches).toEqual([{ palette: { dark: 'dracula' } }]);
-    expect([...main.scripts.values()][0]).toContain('"dark":"dracula"');
+    // Origin window already previewed its own edit; only the peer window receives the push.
+    expect(main.evaluated).toHaveLength(mainEvalsBefore);
+    expect(second.evaluated).toHaveLength(secondEvalsBefore + 1);
+    expect(second.evaluated.at(-1)).toContain('"dark":"dracula"');
+    expect(second.evaluated.at(-1)).not.toContain('/* bundle */');
+
+    // Subsequent disk watcher events with the same self-written state are deduplicated.
+    notifySettings();
+    notifyEffects(false);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(main.evaluated).toHaveLength(mainEvalsBefore);
+    expect(second.evaluated).toHaveLength(secondEvalsBefore + 1);
+
+    // External user.css edit pushes a lightweight incremental update to every window.
+    userCss = ':root { --woodfish-caret-trail-color: #00ff88; }';
+    notifyEffects(false);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(main.evaluated).toHaveLength(mainEvalsBefore + 1);
+    expect(second.evaluated).toHaveLength(secondEvalsBefore + 2);
+    expect(main.evaluated.at(-1)).toContain('--woodfish-caret-trail-color: #00ff88');
+    expect(main.evaluated.at(-1)).not.toContain('/* bundle */');
 
     // Other bindings, unknown sessions, oversized and malformed payloads are ignored.
     call(JSON.stringify({ glass: { enabled: false } }), 'somethingElse');
@@ -342,6 +439,129 @@ describe('startWatcher', () => {
     call('{not json');
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(patches).toHaveLength(1);
+    await watcher.stop();
+  });
+
+  it('keeps hot-update payloads far smaller than the ~246 KB overlay bundle', async () => {
+    const bigBundle = `/* overlay (build a1b2c3d4) */\nconst _pad = "${'a'.repeat(250_000)}";`;
+    let current = settings;
+    let effectsScript =
+      'globalThis["__woodfishCodexEffects"] = [{ id: "demo", values: { count: 8 } }];';
+    let userCss = '';
+    let notifySettings: () => void = () => undefined;
+    let notifyEffects: (reload: boolean) => void = () => undefined;
+    const watcher = await startWatcher({
+      port: browser.port,
+      bundle: bigBundle,
+      loadSettings: () => current,
+      watchSettings: (onChange) => {
+        notifySettings = onChange;
+        return () => undefined;
+      },
+      loadEffects: () => effectsScript,
+      loadUserCss: () => userCss,
+      watchEffects: (onChange) => {
+        notifyEffects = onChange;
+        return () => undefined;
+      },
+      WebSocketCtor,
+      healthIntervalMs: 60000,
+    });
+    const [main] = browser.pages;
+    expect(main.evaluated[0].length).toBeGreaterThan(250_000);
+    const coldAddCount = browser.commands.filter(
+      (cmd) => cmd === 'Page.addScriptToEvaluateOnNewDocument'
+    ).length;
+    expect(coldAddCount).toBe(1);
+
+    // 1) Settings-only hot update: tiny payload, no bundle, no effects re-sent.
+    current = normalizeCodexSettings({ palette: { dark: 'nord' } });
+    notifySettings();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const settingsUpdate = main.evaluated.at(-1) ?? '';
+    expect(settingsUpdate.length).toBeLessThan(2000);
+    expect(settingsUpdate).not.toContain('_pad');
+    expect(settingsUpdate).not.toContain('__woodfishCodexEffects');
+
+    // 2) user.css-only hot update: tiny payload, no bundle, no effects re-sent.
+    userCss = ':root { --woodfish-glass-blur: 18px; }';
+    notifyEffects(false);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const cssUpdate = main.evaluated.at(-1) ?? '';
+    expect(cssUpdate.length).toBeLessThan(2000);
+    expect(cssUpdate).toContain('--woodfish-glass-blur: 18px');
+    expect(cssUpdate).not.toContain('_pad');
+    expect(cssUpdate).not.toContain('__woodfishCodexEffects');
+
+    // 3) Effects params update: sends effects script without the 250 KB bundle.
+    effectsScript =
+      'globalThis["__woodfishCodexEffects"] = [{ id: "demo", values: { count: 20 } }];';
+    notifyEffects(false);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const effectsUpdate = main.evaluated.at(-1) ?? '';
+    expect(effectsUpdate.length).toBeLessThan(5000);
+    expect(effectsUpdate).toContain('count: 20');
+    expect(effectsUpdate).not.toContain('_pad');
+
+    expect(
+      browser.commands.filter((cmd) => cmd === 'Page.addScriptToEvaluateOnNewDocument')
+    ).toHaveLength(coldAddCount);
+    await watcher.stop();
+  });
+
+  it('falls back to full cold injection when controller is missing or build/version mismatches', async () => {
+    const bundle = '/* overlay (build deadbeef) */\n/* full-bundle-body */';
+    let current = settings;
+    let notify: () => void = () => undefined;
+    const watcher = await startWatcher({
+      port: browser.port,
+      bundle,
+      loadSettings: () => current,
+      watchSettings: (onChange) => {
+        notify = onChange;
+        return () => undefined;
+      },
+      WebSocketCtor,
+      healthIntervalMs: 60000,
+    });
+    const [main] = browser.pages;
+    expect(main.controller).toEqual({
+      source: 'cdp',
+      version: CODEX_ADAPTER_VERSION,
+      build: 'deadbeef',
+    });
+
+    // Build mismatch triggers automatic cold injection self-healing.
+    main.controller = { source: 'cdp', version: CODEX_ADAPTER_VERSION, build: '00000000' };
+    current = normalizeCodexSettings({ palette: { dark: 'black' } });
+    notify();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(main.evaluated.at(-1)).toContain('/* full-bundle-body */');
+    expect(main.controller?.build).toBe('deadbeef');
+
+    // Missing controller also falls back to cold injection.
+    main.controller = null;
+    current = normalizeCodexSettings({ palette: { dark: 'dracula' } });
+    notify();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(main.evaluated.at(-1)).toContain('/* full-bundle-body */');
+    expect((main.controller as FakeController | null)?.build).toBe('deadbeef');
+
+    // Subsequent update returns to the lightweight incremental path.
+    current = normalizeCodexSettings({ palette: { dark: 'nord' } });
+    notify();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(main.evaluated.at(-1)).toContain('controller.update(');
+    expect(main.evaluated.at(-1)).not.toContain('/* full-bundle-body */');
+
+    // User-script owned page yields without cold injection.
+    main.controller = { source: 'userscript', version: CODEX_ADAPTER_VERSION, build: 'other' };
+    current = normalizeCodexSettings({ palette: { dark: 'neon' } });
+    notify();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(main.evaluated.at(-1)).toContain('controller.update(');
+    expect(main.evaluated.at(-1)).not.toContain('/* full-bundle-body */');
+
     await watcher.stop();
   });
 

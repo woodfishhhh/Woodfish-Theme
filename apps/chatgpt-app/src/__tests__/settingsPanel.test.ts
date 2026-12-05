@@ -243,6 +243,61 @@ describe('settings panel', () => {
     };
     overlay.update({}, [particles({}, extended)]);
     expect((param('gravity') as HTMLInputElement).value).toBe('450');
+    expect(document.querySelector('[role="status"]')?.textContent).toBe('已刷新');
+  });
+
+  it('protects in-flight slider drags from bouncing on stale updates and avoids redundant toasts', () => {
+    const saves = captureSaves();
+    const overlay = startCodexOverlay({}, 'cdp', [particles({ count: 8 })], 0, '');
+    const status = document.querySelector('[role="status"]') as HTMLElement;
+    const count = param('count') as HTMLInputElement;
+
+    // Continuous drag: saveTimer is pending (300ms debounce).
+    count.value = '14';
+    count.dispatchEvent(new Event('input', { bubbles: true }));
+    count.value = '22';
+    count.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(overlay.effects()[0].values.count).toBe(22);
+
+    // Stale watcher echo arrives before save flushes: must not snap slider back or flash "已刷新".
+    jest.advanceTimersByTime(100);
+    overlay.update({}, [particles({ count: 8 })], 0, '');
+    expect(overlay.effects()[0].values.count).toBe(22);
+    expect(count.value).toBe('22');
+    expect(status.textContent).toBe('');
+
+    // Save flushes at 300ms with the user's latest drag value.
+    jest.advanceTimersByTime(200);
+    expect(saves).toEqual([{ effects: { 'typing-particles': { count: 22 } } }]);
+
+    // User immediately starts a second drag while disk watcher echoes the previous save (22).
+    count.value = '30';
+    count.dispatchEvent(new Event('input', { bubbles: true }));
+    overlay.update({}, [particles({ count: 22 })], 0, '');
+    expect(overlay.effects()[0].values.count).toBe(30);
+    expect(count.value).toBe('30');
+    expect(status.textContent).toBe('');
+
+    // External edit to another parameter + user.css applies while still preserving the in-flight slider draft.
+    overlay.update({}, [particles({ count: 22, shake: true })], 0, ':root { --demo: 1; }');
+    expect(overlay.effects()[0].values).toMatchObject({ count: 30, shake: true });
+    expect(count.value).toBe('30');
+    expect(param('shake').getAttribute('aria-checked')).toBe('true');
+    expect(status.textContent).toBe('已刷新');
+
+    // Flush second drag, then verify an identical echo does not re-trigger the "已刷新" toast.
+    jest.advanceTimersByTime(300);
+    expect(saves).toEqual([
+      { effects: { 'typing-particles': { count: 22 } } },
+      { effects: { 'typing-particles': { count: 30 } } },
+    ]);
+    status.textContent = '';
+    overlay.update({}, [particles({ count: 30, shake: true })], 0, ':root { --demo: 1; }');
+    expect(status.textContent).toBe('');
+
+    // Explicit reload always refreshes and shows "已刷新".
+    overlay.update({}, [particles({ count: 30, shake: true })], 1, ':root { --demo: 1; }');
+    expect(status.textContent).toBe('已刷新');
   });
 
   it('shows why an effect failed', () => {

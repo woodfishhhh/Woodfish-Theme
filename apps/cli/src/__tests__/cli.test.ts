@@ -10,6 +10,7 @@ import {
   FRESH_START_SECONDS,
   PORT_STARTUP_SECONDS,
   codexStartNaps,
+  createDaemonLogger,
   daemonCommand,
   decideDaemonAction,
 } from '../commands/autostart';
@@ -23,7 +24,7 @@ import {
 import { USERSCRIPT_CONFIG_KEY, buildInjectionScript, toScriptLiteral } from '../inject/payload';
 import { resolvePaths } from '../paths';
 import { CodexInstallation, CodexPlatform, CodexRuntimeState } from '../platform';
-import { loadSettings, sha256 } from '../store';
+import { loadSettings, saveWatcherState, sha256 } from '../store';
 import { normalizeCodexSettings } from '@woodfish/chatgpt-app';
 
 /** One effect's values as saved in its folder. */
@@ -554,12 +555,16 @@ describe('decideDaemonAction', () => {
 });
 
 describe('daemonCommand', () => {
-  it('keeps running when looking up Codex fails at start', async () => {
+  function writeConsent(): void {
     fs.mkdirSync(paths.dataDir, { recursive: true });
     fs.writeFileSync(
       paths.settingsFile,
       JSON.stringify({ version: 1, codex: {}, consent: { riskTextSha256: RISK_TEXT_SHA256 } })
     );
+  }
+
+  it('keeps running when looking up Codex fails at start', async () => {
+    writeConsent();
     const platform = fakePlatform({
       discover: () => {
         throw new Error('PowerShell 超时');
@@ -569,6 +574,123 @@ describe('daemonCommand', () => {
     expect(await daemonCommand(context, { maxIterations: 2, pollMs: 1 })).toBe(0);
     expect(fs.readFileSync(paths.daemonLog, 'utf8')).toContain('出错：PowerShell 超时');
   });
+
+  it('skips isRunning/inspect in steady leave state and falls back immediately when Codex exits', async () => {
+    writeConsent();
+    let codexAlive = true;
+    let isRunningCalls = 0;
+    let inspectCalls = 0;
+    let aliveChecks = 0;
+    const platform = fakePlatform({
+      isRunning: () => {
+        isRunningCalls += 1;
+        return codexAlive;
+      },
+      inspect: () => {
+        inspectCalls += 1;
+        return codexAlive
+          ? {
+              main: { pid: 4242, commandLine: 'ChatGPT.exe', ageSeconds: FRESH_START_SECONDS + 30 },
+              processCount: 3,
+              debugPort: null,
+            }
+          : { main: null, processCount: 0, debugPort: null };
+      },
+    });
+    const context = { paths, io: memoryIo(), platform: () => platform, cliPath: '', nodePath: '' };
+    const code = await daemonCommand(context, {
+      maxIterations: 6,
+      pollMs: 1,
+      isProcessAlive: (pid) => {
+        if (pid !== 4242) {
+          return false;
+        }
+        aliveChecks += 1;
+        // Stay alive across 4 steady ticks (iterations 1..4), then exit on iteration 5.
+        if (aliveChecks >= 5) {
+          codexAlive = false;
+        }
+        return codexAlive;
+      },
+    });
+    expect(code).toBe(0);
+    // 90s red line preserved: never stopped an already-running Codex session.
+    expect(platform.calls).toEqual([]);
+    // Iteration 0 probes once; iterations 1..4 use zero-subprocess fast path; iteration 5 falls back on exit.
+    expect(isRunningCalls).toBe(2);
+    expect(inspectCalls).toBe(1);
+  });
+
+  it('skips isRunning/inspect in steady wait state and falls back when debug port disconnects', async () => {
+    writeConsent();
+    saveWatcherState(paths, {
+      pid: 9001,
+      port: 43210,
+      startedAt: new Date().toISOString(),
+      bundleSha256: 'abc',
+    });
+    let portAlive = true;
+    let portChecks = 0;
+    let isRunningCalls = 0;
+    let inspectCalls = 0;
+    const platform = fakePlatform({
+      isRunning: () => {
+        isRunningCalls += 1;
+        return true;
+      },
+      inspect: () => {
+        inspectCalls += 1;
+        return {
+          main: {
+            pid: 4242,
+            commandLine: 'ChatGPT.exe --remote-debugging-port=43210',
+            ageSeconds: FRESH_START_SECONDS + 30,
+          },
+          processCount: 3,
+          debugPort: portAlive ? 43210 : null,
+        };
+      },
+    });
+    const context = { paths, io: memoryIo(), platform: () => platform, cliPath: '', nodePath: '' };
+    const code = await daemonCommand(context, {
+      maxIterations: 5,
+      pollMs: 1,
+      isProcessAlive: (pid) => pid === 4242 || pid === 9001,
+      isDebugPortAlive: async () => {
+        portChecks += 1;
+        // Tick 0 (initial) + ticks 1..3 (steady wait): alive; tick 4: port drops.
+        if (portChecks >= 5) {
+          portAlive = false;
+        }
+        return portAlive;
+      },
+    });
+    expect(code).toBe(0);
+    expect(platform.calls).toEqual([]);
+    // Only tick 0 (initial discovery) and tick 4 (fallback after port drop) touch isRunning/inspect.
+    expect(isRunningCalls).toBe(2);
+    expect(inspectCalls).toBe(2);
+  });
+
+  it('rotates daemon log periodically when size exceeds the limit', () => {
+    const logFile = path.join(paths.runtimeDir, 'daemon.log');
+    const log = createDaemonLogger(logFile, 180);
+    for (let i = 0; i < 8; i += 1) {
+      log(`第 ${i} 条常驻日志消息 payload-${'x'.repeat(30)}`);
+    }
+    expect(fs.existsSync(`${logFile}.1`)).toBe(true);
+    expect(fs.statSync(logFile).size).toBeLessThanOrEqual(180);
+    expect(fs.readFileSync(logFile, 'utf8')).toContain('第 7 条');
+    expect(fs.readFileSync(`${logFile}.1`, 'utf8')).toContain('payload-');
+
+    // Also rotates an already-oversized log file on daemon startup.
+    fs.writeFileSync(logFile, 'z'.repeat(300));
+    const restarted = createDaemonLogger(logFile, 180);
+    restarted('重启后首条日志');
+    expect(fs.statSync(logFile).size).toBeLessThanOrEqual(180);
+    expect(fs.readFileSync(logFile, 'utf8')).toContain('重启后首条日志');
+    expect(fs.readFileSync(`${logFile}.1`, 'utf8')).toBe('z'.repeat(300));
+  });
 });
 
 describe('codexStartNaps', () => {
@@ -577,18 +699,31 @@ describe('codexStartNaps', () => {
     fs.mkdirSync(path.join(dir, 'web'), { recursive: true });
     const naps = codexStartNaps(dir);
     const started = Date.now();
-    const nap = naps.sleep(20000);
+    const nap = naps.sleep(2000, 20000);
+    expect(naps.isWatching()).toBe(true);
     setTimeout(() => fs.writeFileSync(path.join(dir, 'web', 'lockfile'), ''), 100);
     await nap;
     naps.stop();
     expect(Date.now() - started).toBeLessThan(5000);
   });
 
-  it('just sleeps without a folder', async () => {
-    const naps = codexStartNaps(path.join(sandbox, 'missing'));
-    const started = Date.now();
-    await naps.sleep(50);
-    naps.stop();
-    expect(Date.now() - started).toBeGreaterThanOrEqual(40);
+  it('backs off to the watched interval while fs.watch is active and keeps fallback without a folder', async () => {
+    const dir = path.join(sandbox, 'CodexWatched');
+    fs.mkdirSync(dir, { recursive: true });
+    const watched = codexStartNaps(dir);
+    const watchedStart = Date.now();
+    await watched.sleep(20, 220);
+    expect(watched.isWatching()).toBe(true);
+    watched.stop();
+    expect(Date.now() - watchedStart).toBeGreaterThanOrEqual(180);
+
+    const missing = codexStartNaps(path.join(sandbox, 'missing'));
+    const missingStart = Date.now();
+    await missing.sleep(40, 5000);
+    expect(missing.isWatching()).toBe(false);
+    missing.stop();
+    const elapsed = Date.now() - missingStart;
+    expect(elapsed).toBeGreaterThanOrEqual(30);
+    expect(elapsed).toBeLessThan(500);
   });
 });
