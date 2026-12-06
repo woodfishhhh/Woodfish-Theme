@@ -1,16 +1,16 @@
 #!/usr/bin/env node
-/*
- * Generates the Woodfish Neovim colorschemes from the theme-core palettes, the VS Code theme files and
- * the colors VS Code gives the sample code (see lib/targets.mjs).
- *
- *   node scripts/generate.mjs          write colors/ and lua/
- *   node scripts/generate.mjs --check  fail if generated files are stale
- */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createShiki, loadCaptures, themeTargets } from './lib/targets.mjs';
-import { FONT_STYLES, ROOT, WOODFISH_PALETTES, opaqueHex, parseJsonc, themeFile } from './lib/shared.mjs';
+import {
+  FONT_STYLES,
+  ROOT,
+  WOODFISH_PALETTES,
+  opaqueHex,
+  parseJsonc,
+  themeFile,
+} from './lib/shared.mjs';
 
 const PALETTE_FILE = 'lua/woodfish/palettes.lua';
 const LUALINE_FILE = 'lua/lualine/themes/woodfish.lua';
@@ -41,78 +41,72 @@ const DEFAULT_EDITOR_COLORS = {
   },
 };
 
-function hostColors(palette) {
-  const theme = parseJsonc(fs.readFileSync(themeFile(palette.slug), 'utf8'));
-  const colors = theme.colors || {};
-  return Object.fromEntries(
-    Object.entries(DEFAULT_EDITOR_COLORS[palette.type]).map(([key, value]) => [key, opaqueHex(colors[key] || value, palette.ui.bg)])
+const hostColors = (palette, theme) =>
+  Object.fromEntries(
+    Object.entries(DEFAULT_EDITOR_COLORS[palette.type]).map(([k, v]) => [
+      k,
+      opaqueHex((theme.colors || {})[k] || v, palette.ui.bg),
+    ])
   );
-}
 
-/** `capture = "#RRGGBB"`, or `capture = { fg = "#RRGGBB", italic = true, ... }` when VS Code styles the text. */
-function luaLanguages(language) {
-  return Object.fromEntries(
+const luaLanguages = (language) =>
+  Object.fromEntries(
     Object.entries(language).map(([parser, captures]) => [
       parser,
       Object.fromEntries(
         Object.entries(captures).map(([capture, { fg, style }]) => {
-          const attributes = FONT_STYLES.filter(([bit]) => style & bit).map(([, name]) => [name, true]);
-          return [capture, attributes.length ? { fg, ...Object.fromEntries(attributes) } : fg];
+          const attrs = FONT_STYLES.filter(([bit]) => style & bit).map(([, n]) => [n, true]);
+          return [capture, attrs.length ? { fg, ...Object.fromEntries(attrs) } : fg];
         })
       ),
     ])
   );
-}
 
 export async function selectedPalettes() {
   const highlighter = await createShiki();
   const captures = loadCaptures();
   const palettes = [];
   for (const palette of WOODFISH_PALETTES) {
-    const normalize = (colors) => Object.fromEntries(Object.entries(colors).map(([key, value]) => [key, opaqueHex(value, palette.ui.bg)]));
+    const theme = parseJsonc(fs.readFileSync(themeFile(palette.slug), 'utf8'));
+    const norm = (colors) =>
+      Object.fromEntries(Object.entries(colors).map(([k, v]) => [k, opaqueHex(v, palette.ui.bg)]));
+    const { language } = await themeTargets(highlighter, palette.slug, captures, theme);
     palettes.push({
       ...palette,
-      ui: normalize(palette.ui),
-      tokens: normalize(palette.tokens),
-      ansi: palette.ansi.map((color) => opaqueHex(color, palette.ui.bg)),
-      host: hostColors(palette),
-      language: luaLanguages((await themeTargets(highlighter, palette.slug, captures)).language),
+      ui: norm(palette.ui),
+      tokens: norm(palette.tokens),
+      ansi: palette.ansi.map((c) => opaqueHex(c, palette.ui.bg)),
+      host: hostColors(palette, theme),
+      language: luaLanguages(language),
     });
   }
   return palettes;
 }
 
-const LUA_KEYWORDS = new Set('and break do else elseif end false for function goto if in local nil not or repeat return then true until while'.split(' '));
+const LUA_KEYWORDS = new Set(
+  'and break do else elseif end false for function goto if in local nil not or repeat return then true until while'.split(
+    ' '
+  )
+);
 
 function lua(value, depth = 0) {
-  if (Array.isArray(value)) return `{ ${value.map((child) => lua(child, depth)).join(', ')} }`;
+  if (Array.isArray(value)) return `{ ${value.map((c) => lua(c, depth)).join(', ')} }`;
   if (value && typeof value === 'object') {
-    const entriesOf = Object.entries(value);
-    const key = (name) => (/^[A-Za-z_]\w*$/.test(name) && !LUA_KEYWORDS.has(name) ? name : `[${JSON.stringify(name)}]`);
-    if (entriesOf.length <= 4 && entriesOf.every(([, child]) => typeof child !== 'object' || child === null)) {
-      return `{ ${entriesOf.map(([name, child]) => `${key(name)} = ${lua(child, depth)}`).join(', ')} }`;
+    const entries = Object.entries(value);
+    const key = (n) =>
+      /^[A-Za-z_]\w*$/.test(n) && !LUA_KEYWORDS.has(n) ? n : `[${JSON.stringify(n)}]`;
+    if (entries.length <= 4 && entries.every(([, c]) => typeof c !== 'object' || c === null)) {
+      return `{ ${entries.map(([n, c]) => `${key(n)} = ${lua(c, depth)}`).join(', ')} }`;
     }
     const pad = '  '.repeat(depth + 1);
-    const entries = entriesOf.map(([name, child]) => `${pad}${key(name)} = ${lua(child, depth + 1)},`);
-    return `{\n${entries.join('\n')}\n${'  '.repeat(depth)}}`;
+    return `{\n${entries.map(([n, c]) => `${pad}${key(n)} = ${lua(c, depth + 1)},`).join('\n')}\n${'  '.repeat(depth)}}`;
   }
   if (typeof value === 'string') return JSON.stringify(value);
   if (typeof value === 'boolean') return value ? 'true' : 'false';
-  if (value === null) return 'nil';
-  return String(value);
+  return value === null ? 'nil' : String(value);
 }
 
-function renderPalettes(palettes) {
-  const data = Object.fromEntries(palettes.map((palette) => [`woodfish-${palette.slug}`, palette]));
-  return `${HEADER}return ${lua(data)}\n`;
-}
-
-function renderColorscheme(palette) {
-  return `${HEADER}require("woodfish").load(${JSON.stringify(`woodfish-${palette.slug}`)})\n`;
-}
-
-function renderLualine() {
-  return `${HEADER}local woodfish = require("woodfish")
+const LUALINE_CONTENT = `${HEADER}local woodfish = require("woodfish")
 local palette = woodfish.palette()
 local ui = palette.ui
 local candidates = { ui.accentFg, ui.bg, ui.fg, "#000000", "#FFFFFF" }
@@ -134,39 +128,44 @@ return {
   inactive = { a = mode(ui.fgSubtle, ui.bgAlt), b = mode(ui.fgSubtle, ui.bgAlt), c = mode(ui.fgSubtle, ui.bgAlt) },
 }
 `;
-}
 
 export async function generatedFiles() {
   const palettes = await selectedPalettes();
+  const data = Object.fromEntries(palettes.map((p) => [`woodfish-${p.slug}`, p]));
   return new Map([
-    [PALETTE_FILE, renderPalettes(palettes)],
-    [LUALINE_FILE, renderLualine()],
-    ...palettes.map((palette) => [`colors/woodfish-${palette.slug}.lua`, renderColorscheme(palette)]),
+    [PALETTE_FILE, `${HEADER}return ${lua(data)}\n`],
+    [LUALINE_FILE, LUALINE_CONTENT],
+    ...palettes.map((p) => [
+      `colors/woodfish-${p.slug}.lua`,
+      `${HEADER}require("woodfish").load(${JSON.stringify(`woodfish-${p.slug}`)})\n`,
+    ]),
   ]);
 }
 
 export const normalize = (text) => text.replace(/\r\n/g, '\n');
 export const isStale = (actual, expected) => normalize(actual) !== expected;
 
-/** Writes (or, with `check`, verifies) the generated files below `base`. Keys of `generatedFiles` are relative paths. */
 export async function run(check, base = ROOT) {
   const files = await generatedFiles();
   for (const [relative, expected] of files) {
     const file = path.join(base, relative);
     if (check) {
       const actual = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-      if (isStale(actual, expected)) throw new Error(`${relative} is stale; run pnpm nvim:generate`);
+      if (isStale(actual, expected))
+        throw new Error(`${relative} is stale; run pnpm nvim:generate`);
       continue;
     }
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, expected);
   }
-  console.log(check ? '✓ Neovim generated files are up to date' : `✓ generated ${files.size} Neovim files`);
+  console.log(
+    check ? '✓ Neovim generated files are up to date' : `✓ generated ${files.size} Neovim files`
+  );
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  run(process.argv.includes('--check')).catch((error) => {
-    console.error(error.message);
+  run(process.argv.includes('--check')).catch((e) => {
+    console.error(e.message);
     process.exit(1);
   });
 }

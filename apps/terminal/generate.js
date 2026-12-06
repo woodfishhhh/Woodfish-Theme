@@ -8,35 +8,29 @@ const { aliasColors } = require('./scopeAliases');
 const vscode = path.resolve(__dirname, '../vscode-extension');
 const dist = path.join(__dirname, 'dist');
 const ansiNames = ['black', 'red', 'green', 'yellow', 'blue', 'purple', 'cyan', 'white'];
+const ENTRY_BY_LABEL = new Map(contributes.themes.map((e) => [e.label, e]));
+const hex2 = (v) => Math.round(v).toString(16).padStart(2, '0');
 
 function opaque(color, background) {
   const ink = requireCssColor(color);
   const paper = requireCssColor(background);
+  const a = ink.alpha;
+  const inv = 1 - a;
   return (
     '#' +
-    ['r', 'g', 'b']
-      .map((key) =>
-        Math.round(ink[key] * ink.alpha + paper[key] * (1 - ink.alpha))
-          .toString(16)
-          .padStart(2, '0')
-      )
-      .join('')
+    hex2(ink.r * a + paper.r * inv) +
+    hex2(ink.g * a + paper.g * inv) +
+    hex2(ink.b * a + paper.b * inv)
   );
 }
 
-function text(value) {
-  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-}
-
-function plistDict(values) {
-  return (
-    '<dict>' +
-    Object.entries(values)
-      .map(([key, value]) => `<key>${key}</key><string>${text(value)}</string>`)
-      .join('') +
-    '</dict>'
-  );
-}
+const text = (v) => v.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+const plistDict = (vals) =>
+  '<dict>' +
+  Object.entries(vals)
+    .map(([k, v]) => `<key>${k}</key><string>${text(v)}</string>`)
+    .join('') +
+  '</dict>';
 
 function tmTheme(label, theme, defaults) {
   const scopes = [];
@@ -48,28 +42,21 @@ function tmTheme(label, theme, defaults) {
     ...aliasColors(theme.tokenColors, defaultInk),
   ]) {
     const colors = Object.fromEntries(
-      Object.entries(settings).filter(([key]) =>
-        ['foreground', 'background', 'fontStyle'].includes(key)
+      Object.entries(settings).filter(
+        ([k]) => k === 'foreground' || k === 'background' || k === 'fontStyle'
       )
     );
     if (!scope) Object.assign(defaults, colors);
-    else if (Object.keys(colors).length)
+    else if (Object.keys(colors).length) {
       scopes.push(
         `<dict><key>scope</key><string>${text([scope].flat().join(', '))}</string><key>settings</key>${plistDict(colors)}</dict>`
       );
+    }
   }
-  return [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    `<plist version="1.0"><dict><key>name</key><string>${text(label)}</string><key>settings</key><array>`,
-    `<dict><key>settings</key>${plistDict(defaults)}</dict>`,
-    ...scopes,
-    '</array></dict></plist>',
-    '',
-  ].join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>name</key><string>${text(label)}</string><key>settings</key><array>\n<dict><key>settings</key>${plistDict(defaults)}</dict>\n${scopes.join('\n')}\n</array></dict></plist>\n`;
 }
 
-function flavor({ ui: u }) {
-  return `[app]
+const flavor = ({ ui: u }) => `[app]
 overall = { fg = "${u.fg}", bg = "${u.bg}" }
 
 [mgr]
@@ -98,53 +85,33 @@ rules = [
   { url = "*/", fg = "${u.info}" },
 ]
 `;
-}
 
-function lsd({ ui: u, tokens: t }) {
+const lsd = ({ ui: u, tokens: t }) => {
   const rgb = (hex) => {
     const { r, g, b } = requireCssColor(hex);
     return `[${r}, ${g}, ${b}]`;
   };
-  return `user: ${rgb(t.variable)}
-group: ${rgb(t.type)}
-permission:
-  read: ${rgb(u.success)}
-  write: ${rgb(u.warning)}
-  exec: ${rgb(u.error)}
-  no-access: ${rgb(u.fgSubtle)}
-date:
-  hour-old: ${rgb(u.success)}
-  day-old: ${rgb(u.info)}
-  older: ${rgb(u.fgMuted)}
-size:
-  none: ${rgb(u.fgSubtle)}
-  small: ${rgb(t.number)}
-  medium: ${rgb(u.warning)}
-  large: ${rgb(u.error)}
-tree-edge: ${rgb(u.fgSubtle)}
-`;
-}
+  return `user: ${rgb(t.variable)}\ngroup: ${rgb(t.type)}\npermission:\n  read: ${rgb(u.success)}\n  write: ${rgb(u.warning)}\n  exec: ${rgb(u.error)}\n  no-access: ${rgb(u.fgSubtle)}\ndate:\n  hour-old: ${rgb(u.success)}\n  day-old: ${rgb(u.info)}\n  older: ${rgb(u.fgMuted)}\nsize:\n  none: ${rgb(u.fgSubtle)}\n  small: ${rgb(t.number)}\n  medium: ${rgb(u.warning)}\n  large: ${rgb(u.error)}\ntree-edge: ${rgb(u.fgSubtle)}\n`;
+};
 
-function zsh({ ui: u, tokens: t }) {
-  const groups = [
-    ['default', u.fg],
-    ['unknown-token', u.error],
-    ['reserved-word', t.keyword],
-    ['command builtin alias function precommand', t.function],
-    ['path', t.type],
-    ['single-quoted-argument double-quoted-argument dollar-quoted-argument', t.string],
-    ['dollar-double-quoted-argument assign', t.variable],
-    ['comment', t.comment],
-    ['single-hyphen-option double-hyphen-option', t.attribute],
-    ['commandseparator redirection', t.operator],
-    ['back-double-quoted-argument', t.escape],
-  ];
-  return groups
-    .flatMap(([keys, color]) =>
-      keys.split(' ').map((key) => `ZSH_HIGHLIGHT_STYLES[${key}]='fg=${color}'\n`)
-    )
-    .join('');
-}
+const ZSH_GROUPS = [
+  ['default', 'ui', 'fg'],
+  ['unknown-token', 'ui', 'error'],
+  ['reserved-word', 'tokens', 'keyword'],
+  ['command builtin alias function precommand', 'tokens', 'function'],
+  ['path', 'tokens', 'type'],
+  ['single-quoted-argument double-quoted-argument dollar-quoted-argument', 'tokens', 'string'],
+  ['dollar-double-quoted-argument assign', 'tokens', 'variable'],
+  ['comment', 'tokens', 'comment'],
+  ['single-hyphen-option double-hyphen-option', 'tokens', 'attribute'],
+  ['commandseparator redirection', 'tokens', 'operator'],
+  ['back-double-quoted-argument', 'tokens', 'escape'],
+];
+
+const zsh = (p) =>
+  ZSH_GROUPS.flatMap(([keys, src, k]) =>
+    keys.split(' ').map((key) => `ZSH_HIGHLIGHT_STYLES[${key}]='fg=${p[src][k]}'\n`)
+  ).join('');
 
 function render(p, theme) {
   const c = theme.colors;
@@ -165,18 +132,10 @@ function render(p, theme) {
   });
   const palette = Object.fromEntries(
     p.ansi.map((color, i) => {
-      const key = ansiNames[i % 8];
-      return [i < 8 ? key : 'bright' + key[0].toUpperCase() + key.slice(1), color];
+      const k = ansiNames[i % 8];
+      return [i < 8 ? k : 'bright' + k[0].toUpperCase() + k.slice(1), color];
     })
   );
-  const scheme = {
-    name: p.label,
-    background,
-    foreground,
-    cursorColor,
-    selectionBackground,
-    ...palette,
-  };
   const starship = {
     ...palette,
     bg: background,
@@ -185,23 +144,20 @@ function render(p, theme) {
     muted: p.ui.fgMuted,
   };
   return {
-    [`ghostty/${name}`]: [
-      `background = ${background}`,
-      `foreground = ${foreground}`,
-      `cursor-color = ${cursorColor}`,
-      `selection-background = ${selectionBackground}`,
-      `selection-foreground = ${foreground}`,
-      ...p.ansi.map((color, i) => `palette = ${i}=${color}`),
-      '',
-    ].join('\n'),
-    [`windows-terminal/${name}.json`]: JSON.stringify(scheme, null, 2) + '\n',
+    [`ghostty/${name}`]: `background = ${background}\nforeground = ${foreground}\ncursor-color = ${cursorColor}\nselection-background = ${selectionBackground}\nselection-foreground = ${foreground}\n${p.ansi.map((col, i) => `palette = ${i}=${col}`).join('\n')}\n`,
+    [`windows-terminal/${name}.json`]:
+      JSON.stringify(
+        { name: p.label, background, foreground, cursorColor, selectionBackground, ...palette },
+        null,
+        2
+      ) + '\n',
     [`bat/${p.label}.tmTheme`]: syntax,
     [`yazi/${name}.yazi/flavor.toml`]: flavor(p),
     [`yazi/${name}.yazi/tmtheme.xml`]: syntax,
     [`starship/${name}.toml`]:
       `[palettes.${name}]\n` +
       Object.entries(starship)
-        .map(([key, color]) => `${key} = "${color}"\n`)
+        .map(([k, col]) => `${k} = "${col}"\n`)
         .join(''),
     [`lsd/${name}/colors.yaml`]: lsd(p),
     [`zsh/${name}.zsh`]: zsh(p),
@@ -210,14 +166,16 @@ function render(p, theme) {
 
 function outputs() {
   const files = {};
+  const rootLicense = fs
+    .readFileSync(path.join(vscode, '../../LICENSE'), 'utf8')
+    .replace(/\r\n/g, '\n');
   for (const p of WOODFISH_PALETTES) {
-    const { path: themePath } = contributes.themes.find(({ label }) => label === p.label);
-    const file = path.join(vscode, themePath);
+    const file = path.join(vscode, ENTRY_BY_LABEL.get(p.label).path);
     Object.assign(files, render(p, parseJsonc(fs.readFileSync(file, 'utf8'))));
-    const license = path.join(path.dirname(file), 'LICENSE.txt');
-    files[`licenses/${p.slug}.txt`] = fs
-      .readFileSync(fs.existsSync(license) ? license : path.join(vscode, '../../LICENSE'), 'utf8')
-      .replace(/\r\n/g, '\n');
+    const own = path.join(path.dirname(file), 'LICENSE.txt');
+    files[`licenses/${p.slug}.txt`] = fs.existsSync(own)
+      ? fs.readFileSync(own, 'utf8').replace(/\r\n/g, '\n')
+      : rootLicense;
   }
   return files;
 }
@@ -236,19 +194,17 @@ function main(check) {
     }
   }
   if (check && fs.existsSync(dist)) {
-    for (const entry of fs.readdirSync(dist, { recursive: true, withFileTypes: true })) {
-      if (!entry.isFile()) continue;
-      const name = path
-        .relative(dist, path.join(entry.parentPath, entry.name))
-        .split(path.sep)
-        .join('/');
+    for (const e of fs.readdirSync(dist, { recursive: true, withFileTypes: true })) {
+      if (!e.isFile()) continue;
+      const name = path.relative(dist, path.join(e.parentPath, e.name)).split(path.sep).join('/');
       if (!Object.hasOwn(files, name)) stale.push(name);
     }
   }
-  if (stale.length)
+  if (stale.length) {
     throw Error(
       `终端配色产物缺失、过期或多余，请运行 pnpm terminal:generate 并检查遗留文件：\n${stale.join('\n')}`
     );
+  }
   console.log(
     `${check ? '已核对' : '已生成'} ${WOODFISH_PALETTES.length} 套终端配色，${Object.keys(files).length} 个文件。`
   );

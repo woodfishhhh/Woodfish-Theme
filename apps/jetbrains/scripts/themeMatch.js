@@ -1,103 +1,38 @@
-// Resolves the color and font style a VS Code theme gives to a TextMate scope stack.
-// The stack is walked from the outermost scope to the innermost one; at each level the most specific
-// matching rule is picked and only the properties it sets (foreground, fontStyle) replace the inherited ones,
-// which is how VS Code's tokenizer styles a token.
-
 const NOT_SET = -1;
 const STYLE_BITS = { italic: 1, bold: 2, underline: 4, strikethrough: 8 };
 
-function parseFontStyle(text) {
-  if (text === undefined) return NOT_SET;
-  return text.split(/\s+/).reduce((bits, word) => bits | (STYLE_BITS[word] ?? 0), 0);
-}
+const parseFontStyle = (text) =>
+  text === undefined ? NOT_SET : text.split(/\s+/).reduce((b, w) => b | (STYLE_BITS[w] ?? 0), 0);
 
-function selectorsOf(scope) {
-  const list = Array.isArray(scope) ? scope : [scope];
-  return list
-    .flatMap((entry) => entry.split(','))
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-}
+const depthOf = (scope) => {
+  let d = 1;
+  for (let i = 0; i < scope.length; i++) if (scope.charCodeAt(i) === 46) d++;
+  return d;
+};
 
-/** A selector "a b c" targets scope c under ancestors a, b; parents are kept nearest first. */
-function toRules(tokenColors) {
-  const rules = [];
-  tokenColors.forEach(({ scope, settings }, order) => {
-    if (!scope || !settings) return;
-    const style = {
-      foreground: settings.foreground,
-      fontStyle: parseFontStyle(settings.fontStyle),
-    };
-    for (const selector of selectorsOf(scope)) {
-      const parts = selector.split(/\s+/);
-      rules.push({
-        scope: parts[parts.length - 1],
-        parents: parts.length > 1 ? parts.slice(0, -1).reverse() : null,
-        order,
-        ...style,
-      });
-    }
-  });
-  return rules;
-}
+const rootOf = (scope) => {
+  const dot = scope.indexOf('.');
+  return dot === -1 ? scope : scope.slice(0, dot);
+};
 
-function segmentsOf(scope) {
-  return scope.split('.');
-}
+const isPrefix = (prefix, scope) =>
+  scope === prefix ||
+  (scope.length > prefix.length &&
+    scope.startsWith(prefix) &&
+    scope.charCodeAt(prefix.length) === 46);
 
-function isPrefix(prefix, scope) {
-  const a = segmentsOf(prefix);
-  const b = segmentsOf(scope);
-  return a.length <= b.length && a.every((part, i) => part === b[i]);
-}
+const sameParents = (a, b) =>
+  (a === null && b === null) || (a && b && a.length === b.length && a.every((v, i) => v === b[i]));
 
-function sameParents(a, b) {
-  return (
-    (a === null && b === null) || (a && b && a.length === b.length && a.every((v, i) => v === b[i]))
-  );
-}
-
-function parentsMatch(parents, stackAbove) {
+function parentsMatch(parents, scopes, limit) {
   if (parents === null) return true;
   let next = 0;
-  for (let i = stackAbove.length - 1; i >= 0 && next < parents.length; i--) {
-    if (isPrefix(parents[next], stackAbove[i])) next++;
+  for (let i = limit - 1; i >= 0 && next < parents.length; i--) {
+    if (isPrefix(parents[next], scopes[i])) next++;
   }
   return next === parents.length;
 }
 
-/** Rules that apply to a scope name: every rule whose scope is a dot-prefix, merged per distinct parent list. */
-function candidatesFor(rules, scope) {
-  const ordered = rules
-    .filter((rule) => isPrefix(rule.scope, scope))
-    .sort(
-      (a, b) =>
-        segmentsOf(a.scope).length - segmentsOf(b.scope).length ||
-        Number(a.parents !== null) - Number(b.parents !== null) ||
-        a.order - b.order
-    );
-  const merged = [];
-  for (const rule of ordered) {
-    let into = merged.find((m) => sameParents(m.parents, rule.parents));
-    if (!into) {
-      // a parent-scoped rule starts from what the same scope already gets without parents
-      const base = rule.parents ? merged.find((m) => m.parents === null) : null;
-      into = {
-        parents: rule.parents,
-        depth: 0,
-        foreground: base?.foreground,
-        fontStyle: base?.fontStyle ?? NOT_SET,
-      };
-      merged.push(into);
-    }
-    into.depth = segmentsOf(rule.scope).length;
-    if (rule.foreground !== undefined) into.foreground = rule.foreground;
-    if (rule.fontStyle !== NOT_SET) into.fontStyle = rule.fontStyle;
-  }
-  return merged.sort((a, b) => b.depth - a.depth || compareParents(a.parents, b.parents));
-}
-
-/** Longer parent selectors win position by position (nearest first), then more parents win. */
 function compareParents(a, b) {
   const left = a ?? [];
   const right = b ?? [];
@@ -107,25 +42,86 @@ function compareParents(a, b) {
   return right.length - left.length;
 }
 
-/**
- * @param {object[]} tokenColors the theme's tokenColors
- * @returns {(stack: string) => {foreground: string | undefined, fontStyle: number}}
- */
+function indexRules(tokenColors) {
+  const byRoot = new Map();
+  tokenColors.forEach(({ scope, settings }, order) => {
+    if (!scope || !settings) return;
+    const style = {
+      foreground: settings.foreground,
+      fontStyle: parseFontStyle(settings.fontStyle),
+    };
+    const list = (Array.isArray(scope) ? scope : [scope])
+      .flatMap((e) => e.split(','))
+      .map((e) => e.trim())
+      .filter(Boolean);
+    for (const selector of list) {
+      const parts = selector.split(/\s+/);
+      const leaf = parts[parts.length - 1];
+      const root = rootOf(leaf);
+      let bucket = byRoot.get(root);
+      if (!bucket) byRoot.set(root, (bucket = []));
+      bucket.push({
+        scope: leaf,
+        depth: depthOf(leaf),
+        parents: parts.length > 1 ? parts.slice(0, -1).reverse() : null,
+        order,
+        ...style,
+      });
+    }
+  });
+  return byRoot;
+}
+
+function candidatesFor(byRoot, scope) {
+  const bucket = byRoot.get(rootOf(scope));
+  if (!bucket) return [];
+  const ordered = bucket
+    .filter((r) => isPrefix(r.scope, scope))
+    .sort(
+      (a, b) =>
+        a.depth - b.depth ||
+        Number(a.parents !== null) - Number(b.parents !== null) ||
+        a.order - b.order
+    );
+  const merged = [];
+  for (const rule of ordered) {
+    let into = merged.find((m) => sameParents(m.parents, rule.parents));
+    if (!into) {
+      const base = rule.parents ? merged.find((m) => m.parents === null) : null;
+      into = {
+        parents: rule.parents,
+        depth: 0,
+        foreground: base?.foreground,
+        fontStyle: base?.fontStyle ?? NOT_SET,
+      };
+      merged.push(into);
+    }
+    into.depth = rule.depth;
+    if (rule.foreground !== undefined) into.foreground = rule.foreground;
+    if (rule.fontStyle !== NOT_SET) into.fontStyle = rule.fontStyle;
+  }
+  return merged.sort((a, b) => b.depth - a.depth || compareParents(a.parents, b.parents));
+}
+
 function createResolver(tokenColors) {
-  const rules = toRules(tokenColors);
+  const byRoot = indexRules(tokenColors);
   const cache = new Map();
   return (stack) => {
     const scopes = stack.split(/\s+/);
     let foreground;
     let fontStyle = 0;
-    scopes.forEach((scope, i) => {
-      if (!cache.has(scope)) cache.set(scope, candidatesFor(rules, scope));
-      const above = scopes.slice(0, i);
-      const hit = cache.get(scope).find((rule) => parentsMatch(rule.parents, above));
-      if (!hit) return;
-      if (hit.foreground !== undefined) foreground = hit.foreground;
-      if (hit.fontStyle !== NOT_SET) fontStyle = hit.fontStyle;
-    });
+    for (let i = 0; i < scopes.length; i++) {
+      const scope = scopes[i];
+      let cands = cache.get(scope);
+      if (!cands) cache.set(scope, (cands = candidatesFor(byRoot, scope)));
+      for (let j = 0; j < cands.length; j++) {
+        const hit = cands[j];
+        if (!parentsMatch(hit.parents, scopes, i)) continue;
+        if (hit.foreground !== undefined) foreground = hit.foreground;
+        if (hit.fontStyle !== NOT_SET) fontStyle = hit.fontStyle;
+        break;
+      }
+    }
     return { foreground, fontStyle };
   };
 }

@@ -179,43 +179,56 @@ export function maxChromaForUnit(L: number, a: number, b: number): number {
   return C > 0 ? C : 0;
 }
 
-/** Keeps lightness and hue, clamping chroma onto the exact sRGB gamut boundary. */
+/** Keeps lightness and hue, pulling out-of-gamut chroma back to the sRGB boundary. */
 export function gamutMapOklch(color: OklchColor): RgbColor {
   const rad = color.h * DEG_TO_RAD;
   const cosH = Math.cos(rad);
   const sinH = Math.sin(rad);
-  let a = color.c * cosH;
-  let b = color.c * sinH;
-  let l_ = color.l + 0.3963377774 * a + 0.2158037573 * b;
-  let m_ = color.l - 0.1055613458 * a - 0.0638541728 * b;
-  let s_ = color.l - 0.0894841775 * a - 1.291485548 * b;
+  const L = color.l;
+  const a = color.c * cosH;
+  const b = color.c * sinH;
+  let l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  let m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  let s_ = L - 0.0894841775 * a - 1.291485548 * b;
   let l = l_ * l_ * l_;
   let m = m_ * m_ * m_;
   let s = s_ * s_ * s_;
   let r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
   let g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
   let bl = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s;
-  if (r < 0 || r > 1 || g < 0 || g > 1 || bl < 0 || bl > 1) {
-    const c = Math.max(0, Math.min(color.c, maxChromaForUnit(color.l, cosH, sinH) * (1 - 1e-6)));
-    a = c * cosH;
-    b = c * sinH;
-    l_ = color.l + 0.3963377774 * a + 0.2158037573 * b;
-    m_ = color.l - 0.1055613458 * a - 0.0638541728 * b;
-    s_ = color.l - 0.0894841775 * a - 1.291485548 * b;
+  if (r >= 0 && r <= 1 && g >= 0 && g <= 1 && bl >= 0 && bl <= 1) {
+    return { r: linearToSrgb(r), g: linearToSrgb(g), b: linearToSrgb(bl) };
+  }
+  const kL = 0.3963377774 * cosH + 0.2158037573 * sinH;
+  const kM = -0.1055613458 * cosH - 0.0638541728 * sinH;
+  const kS = -0.0894841775 * cosH - 1.291485548 * sinH;
+  let low = 0;
+  let high = color.c;
+  const baseL = L * L * L;
+  let bestR = 4.0767416621 * baseL - 3.3077115913 * baseL + 0.2309699292 * baseL;
+  let bestG = -1.2684380046 * baseL + 2.6097574011 * baseL - 0.3413193965 * baseL;
+  let bestB = -0.0041960863 * baseL - 0.7034186147 * baseL + 1.707614701 * baseL;
+  for (let step = 0; step < 20; step += 1) {
+    const mid = (low + high) * 0.5;
+    l_ = L + mid * kL;
+    m_ = L + mid * kM;
+    s_ = L + mid * kS;
     l = l_ * l_ * l_;
     m = m_ * m_ * m_;
     s = s_ * s_ * s_;
     r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
     g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
     bl = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s;
-    if (r < 0) r = 0;
-    else if (r > 1) r = 1;
-    if (g < 0) g = 0;
-    else if (g > 1) g = 1;
-    if (bl < 0) bl = 0;
-    else if (bl > 1) bl = 1;
+    if (r >= 0 && r <= 1 && g >= 0 && g <= 1 && bl >= 0 && bl <= 1) {
+      bestR = r;
+      bestG = g;
+      bestB = bl;
+      low = mid;
+    } else {
+      high = mid;
+    }
   }
-  return { r: linearToSrgb(r), g: linearToSrgb(g), b: linearToSrgb(bl) };
+  return { r: linearToSrgb(bestR), g: linearToSrgb(bestG), b: linearToSrgb(bestB) };
 }
 
 /** Maps any hue angle to [0, 360). */
