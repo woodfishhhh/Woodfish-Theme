@@ -95,3 +95,10 @@ export type {
 export { cutArea, selectionCaretRect, watchEditableTyping, watchStream } from './textEvents';
 export { placeCaretLayer } from './caretLayer';
 export type { StreamOptions, StreamWatcher, TextEventSink } from './textEvents';
+export {
+  SHARED_EFFECT_LIB,
+  normalizeSquircleView,
+  resolveHostEffectTheme,
+  trackHostStreaming,
+} from './hostAdapter';
+export type { HostEffectThemeOptions, SquircleView, StreamingTrackerOptions } from './hostAdapter';
