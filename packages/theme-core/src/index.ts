@@ -82,6 +82,8 @@ export {
   MIN_COMMENT_CONTRAST,
   MIN_KEYWORD_VARIABLE_HUE_DISTANCE,
   MIN_TOKEN_CONTRAST,
+  MIN_UI_SUBTLE_CONTRAST,
+  MIN_UI_TEXT_CONTRAST,
   paletteContrast,
   paletteHueDistance,
   paletteOklch,

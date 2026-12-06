@@ -2,16 +2,21 @@
 local woodfish = require("woodfish")
 local palette = woodfish.palette()
 local ui = palette.ui
+local candidates = { ui.accentFg, ui.bg, ui.fg, "#000000", "#FFFFFF" }
 
 local function mode(fg, bg)
   return { fg = fg, bg = bg, gui = "bold" }
 end
 
+local function badge(bg)
+  return mode(woodfish.pick_contrast(bg, candidates), bg)
+end
+
 return {
-  normal = { a = mode(ui.accentFg, ui.accent), b = mode(ui.fg, ui.bgWidget), c = mode(ui.fgMuted, ui.bgAlt) },
-  insert = { a = mode(ui.accentFg, ui.success), b = mode(ui.fg, ui.bgWidget), c = mode(ui.fgMuted, ui.bgAlt) },
-  visual = { a = mode(ui.accentFg, ui.accent2), b = mode(ui.fg, ui.bgWidget), c = mode(ui.fgMuted, ui.bgAlt) },
-  replace = { a = mode(ui.accentFg, ui.error), b = mode(ui.fg, ui.bgWidget), c = mode(ui.fgMuted, ui.bgAlt) },
-  command = { a = mode(ui.accentFg, ui.warning), b = mode(ui.fg, ui.bgWidget), c = mode(ui.fgMuted, ui.bgAlt) },
+  normal = { a = badge(ui.accent), b = mode(ui.fg, ui.bgWidget), c = mode(ui.fgMuted, ui.bgAlt) },
+  insert = { a = badge(ui.success), b = mode(ui.fg, ui.bgWidget), c = mode(ui.fgMuted, ui.bgAlt) },
+  visual = { a = badge(ui.accent2), b = mode(ui.fg, ui.bgWidget), c = mode(ui.fgMuted, ui.bgAlt) },
+  replace = { a = badge(ui.error), b = mode(ui.fg, ui.bgWidget), c = mode(ui.fgMuted, ui.bgAlt) },
+  command = { a = badge(ui.warning), b = mode(ui.fg, ui.bgWidget), c = mode(ui.fgMuted, ui.bgAlt) },
   inactive = { a = mode(ui.fgSubtle, ui.bgAlt), b = mode(ui.fgSubtle, ui.bgAlt), c = mode(ui.fgSubtle, ui.bgAlt) },
 }

@@ -1,9 +1,71 @@
-import { WoodfishPalette } from '@woodfish/theme-core';
+import {
+  RgbColor,
+  WoodfishPalette,
+  contrastRatio,
+  linearToSrgb,
+  requireCssColor,
+  srgbToLinear,
+} from '@woodfish/theme-core';
 import { modeScope, selectorOf } from '../selectors';
 import { DshMode, DshSettings, findDshPalette } from '../settings';
 
 function mix(color: string, percent: number, base = 'transparent'): string {
   return `color-mix(in oklab, ${color} ${percent}%, ${base})`;
+}
+
+function rgbToOklab(c: RgbColor): readonly [number, number, number] {
+  const r = srgbToLinear(c.r);
+  const g = srgbToLinear(c.g);
+  const b = srgbToLinear(c.b);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+
+function oklabMixRgb(left: RgbColor, percent: number, right: RgbColor): RgbColor {
+  const [l1, a1, b1] = rgbToOklab(left);
+  const [l2, a2, b2] = rgbToOklab(right);
+  const p = percent / 100;
+  const L = l1 * p + l2 * (1 - p);
+  const a = a1 * p + a2 * (1 - p);
+  const b = b1 * p + b2 * (1 - p);
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+  return {
+    r: linearToSrgb(clamp01(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s)),
+    g: linearToSrgb(clamp01(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s)),
+    b: linearToSrgb(clamp01(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)),
+  };
+}
+
+/**
+ * Keeps `color` untouched when it already meets `minRatio` on `surface`; otherwise blends
+ * toward `fallback` in OKLab by the minimum step required to reach WCAG contrast.
+ */
+function ensureContrastOn(
+  color: string,
+  fallback: string,
+  surface: RgbColor,
+  minRatio = 4.5
+): string {
+  const baseRgb = requireCssColor(color);
+  if (contrastRatio(baseRgb, surface) >= minRatio) {
+    return color;
+  }
+  const fallbackRgb = requireCssColor(fallback);
+  for (let pct = 95; pct >= 5; pct -= 5) {
+    if (contrastRatio(oklabMixRgb(baseRgb, pct, fallbackRgb), surface) >= minRatio) {
+      return mix(color, pct, fallback);
+    }
+  }
+  return fallback;
 }
 
 /**
@@ -18,8 +80,11 @@ export function buildPaletteVariables(palette: WoodfishPalette): Record<string, 
   const raised = (percent: number): string => mix(ui.fg, percent, ui.bg);
   const byMode = (darkValue: string, lightValue: string): string => (dark ? darkValue : lightValue);
   const codeBlock = byMode(raised(3), ui.bgAlt);
-  const floating = byMode(raised(14), mix(ui.fg, 88, ui.bg));
+  const floating = byMode(raised(12), mix(ui.fg, 92, ui.bg));
   const onFloating = byMode(ui.fg, ui.bg);
+  const fgRgb = requireCssColor(ui.fg);
+  const bgRgb = requireCssColor(ui.bg);
+  const floatingRgb = dark ? oklabMixRgb(fgRgb, 12, bgRgb) : oklabMixRgb(fgRgb, 92, bgRgb);
   const layer1 = byMode(raised(4), ui.bgWidget);
   const layer2 = byMode(raised(7), ui.bgWidget);
   const layer3 = byMode(raised(10), ui.bgWidget);
@@ -110,7 +175,7 @@ export function buildPaletteVariables(palette: WoodfishPalette): Record<string, 
     '--dsw-alias-label-secondary': ui.fgMuted,
     '--dsw-alias-label-tertiary': ui.fgSubtle,
     '--dsw-alias-label-caption': ui.fgSubtle,
-    '--dsw-alias-label-dimmed': mix(ui.fg, 30, ui.bg),
+    '--dsw-alias-label-dimmed': ui.fgSubtle,
     '--dsw-alias-label-on-color': ui.accentFg,
     '--dsw-alias-label-shimmer': ink(dark ? 45 : 30),
     '--dsw-alias-menu-icon': ui.fgMuted,
@@ -144,22 +209,26 @@ export function buildPaletteVariables(palette: WoodfishPalette): Record<string, 
     '--dsw-alias-state-idle-primary': ui.fgSubtle,
     '--dsw-alias-state-success-primary': ui.success,
     '--dsw-alias-state-success-secondary': ui.success,
-    '--dsw-alias-state-success-tertiary': mix(ui.success, 20, ui.bg),
+    '--dsw-alias-state-success-tertiary': mix(ui.success, dark ? 14 : 10, ui.bg),
     '--dsw-alias-state-warn-label': ui.warning,
     '--dsw-alias-state-warn-primary': ui.warning,
     '--dsw-alias-state-warn-secondary': ui.warning,
-    '--dsw-alias-state-warn-tertiary': mix(ui.warning, 20, ui.bg),
+    '--dsw-alias-state-warn-tertiary': mix(ui.warning, dark ? 14 : 10, ui.bg),
     '--dsw-alias-toast-bg': floating,
     '--dsw-alias-toast-label': onFloating,
-    '--dsw-alias-toast-action': byMode(ui.info, mix(ui.info, 55, ui.bg)),
+    '--dsw-alias-toast-action': ensureContrastOn(ui.info, onFloating, floatingRgb, 4.5),
     '--dsw-alias-tooltip-bg': floating,
     '--dsw-alias-tooltip-label': onFloating,
     '--dsw-alias-hovercard-bg': floating,
     '--dsw-alias-hovercard-label-primary': onFloating,
-    '--dsw-alias-hovercard-label-secondary': byMode(ui.fgMuted, mix(ui.bg, 82, ui.fg)),
-    '--dsw-alias-hovercard-label-tertiary': byMode(ui.fgSubtle, mix(ui.bg, 64, ui.fg)),
-    '--dsw-alias-hovercard-state-done': ui.accent2,
-    '--dsw-alias-hovercard-state-error': ui.error,
+    '--dsw-alias-hovercard-label-secondary': dark
+      ? ensureContrastOn(ui.fgMuted, onFloating, floatingRgb, 4.5)
+      : mix(ui.bg, 86, ui.fg),
+    '--dsw-alias-hovercard-label-tertiary': dark
+      ? ensureContrastOn(ui.fgSubtle, onFloating, floatingRgb, 3)
+      : mix(ui.bg, 72, ui.fg),
+    '--dsw-alias-hovercard-state-done': ensureContrastOn(ui.accent2, onFloating, floatingRgb, 4.5),
+    '--dsw-alias-hovercard-state-error': ensureContrastOn(ui.error, onFloating, floatingRgb, 4.5),
     // Trajectory view, usage charts and JSON tree
     '--dsw-alias-trajectory-accent': ui.accent,
     '--dsw-alias-chart-messages': ui.info,

@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { contrastRatio, paletteContrast, requireCssColor } from '@woodfish/theme-core';
 import { listWoodfishThemes } from '../services/runtime/themeRegistry';
 
 const root = path.resolve(__dirname, '../..');
@@ -80,4 +81,95 @@ describe('bundled Woodfish themes', () => {
       expect(new Set([keyword, variable, fn]).size).toBe(3);
     }
   });
+
+  it.each(['light', 'black', 'neon'])(
+    'meets WCAG 2.1 contrast thresholds for core UI, diagnostics, focus, selection and forms in %s',
+    (slug) => {
+      const palette = generator.PALETTES.find((entry) => entry.slug === slug);
+      expect(palette).toBeDefined();
+      const theme = generator.buildTheme(palette) as { colors: Record<string, string> };
+      const c = theme.colors;
+      const composite = (fg: string, bg: string) => {
+        const f = requireCssColor(fg);
+        const b = requireCssColor(bg);
+        return {
+          r: f.r * f.alpha + b.r * (1 - f.alpha),
+          g: f.g * f.alpha + b.g * (1 - f.alpha),
+          b: f.b * f.alpha + b.b * (1 - f.alpha),
+        };
+      };
+
+      // Status bar badges, tabs, breadcrumbs, placeholders and diagnostics (>= 4.5:1)
+      expect(
+        paletteContrast(c['statusBarItem.errorForeground'], c['statusBarItem.errorBackground'])
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        paletteContrast(c['statusBarItem.warningForeground'], c['statusBarItem.warningBackground'])
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        paletteContrast(c['tab.inactiveForeground'], c['tab.inactiveBackground'])
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        paletteContrast(c['breadcrumb.foreground'], c['breadcrumb.background'])
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        paletteContrast(c['panelTitle.inactiveForeground'], c['panel.background'])
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        paletteContrast(c['input.placeholderForeground'], c['input.background'])
+      ).toBeGreaterThanOrEqual(4.5);
+      for (const diag of [
+        'editorError.foreground',
+        'editorWarning.foreground',
+        'editorInfo.foreground',
+        'editorHint.foreground',
+      ]) {
+        expect(paletteContrast(c[diag], c['editor.background'])).toBeGreaterThanOrEqual(4.5);
+      }
+
+      // Focus borders, form borders, line numbers (>= 3.0:1)
+      expect(paletteContrast(c.focusBorder, c['editor.background'])).toBeGreaterThanOrEqual(3);
+      expect(paletteContrast(c.focusBorder, c['sideBar.background'])).toBeGreaterThanOrEqual(3);
+      expect(paletteContrast(c['input.border'], c['input.background'])).toBeGreaterThanOrEqual(3);
+      expect(
+        paletteContrast(c['dropdown.border'], c['dropdown.background'])
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        paletteContrast(c['checkbox.border'], c['checkbox.background'])
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        paletteContrast(c['editorLineNumber.foreground'], c['editor.background'])
+      ).toBeGreaterThanOrEqual(3);
+
+      // Selection, find match, folded placeholder and list/suggest match highlights (>= 4.5:1)
+      const editorFg = requireCssColor(c['editor.foreground']);
+      expect(
+        contrastRatio(editorFg, composite(c['editor.selectionBackground'], c['editor.background']))
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(editorFg, composite(c['editor.findMatchBackground'], c['editor.background']))
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(
+          requireCssColor(c['editor.foldPlaceholderForeground']),
+          composite(c['editor.foldBackground'], c['editor.background'])
+        )
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(
+          requireCssColor(c['list.highlightForeground']),
+          composite(c['list.activeSelectionBackground'], c['sideBar.background'])
+        )
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(
+          requireCssColor(c['editorSuggestWidget.highlightForeground']),
+          composite(
+            c['editorSuggestWidget.selectedBackground'],
+            c['editorSuggestWidget.background']
+          )
+        )
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  );
 });

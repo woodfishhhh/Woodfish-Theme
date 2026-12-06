@@ -11,7 +11,7 @@ marker_selected = { fg = "#8839EF", bg = "#8839EF" }
 
 [tabs]
 active = { fg = "#EFF1F5", bg = "#8839EF" }
-inactive = { fg = "#7D7F93", bg = "#E6E9EF" }
+inactive = { fg = "#5E6178", bg = "#E6E9EF" }
 
 [indicator]
 current = { fg = "#4C4F69", bg = "#cccfd7" }

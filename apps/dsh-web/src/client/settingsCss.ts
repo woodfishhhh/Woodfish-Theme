@@ -39,7 +39,7 @@ export const WOODFISH_SETTINGS_UI_CSS = `
 .wf-subtitle {
   margin: 0;
   font-size: 12px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .wf-topbar-actions {
@@ -126,7 +126,7 @@ export const WOODFISH_SETTINGS_UI_CSS = `
 .wf-section-desc {
   margin: 2px 0 0;
   font-size: 12px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .wf-btn {
@@ -359,6 +359,7 @@ export const WOODFISH_SETTINGS_UI_CSS = `
 
 .wf-bg-remove:hover {
   background: var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-label-on-color, #ffffff);
 }
 
 .wf-bg-dropzone[data-dragging="true"] {
@@ -426,7 +427,7 @@ export const WOODFISH_SETTINGS_UI_CSS = `
 
 .wf-effect-desc {
   font-size: 12px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .wf-effect-error {
@@ -473,6 +474,7 @@ export const WOODFISH_SETTINGS_UI_CSS = `
 }
 
 .wf-switch[aria-checked="true"] .wf-switch-thumb {
+  background: var(--dsw-alias-label-on-color, #ffffff);
   transform: translateX(16px);
 }
 
@@ -526,7 +528,7 @@ export const WOODFISH_SETTINGS_UI_CSS = `
 
 .wf-param-desc {
   font-size: 11px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .wf-param-override {
@@ -642,6 +644,23 @@ export const WOODFISH_SETTINGS_UI_CSS = `
 .wf-css-editor:focus {
   outline: none;
   border-color: var(--dsw-alias-state-business-primary);
+  box-shadow: 0 0 0 1px var(--dsw-alias-state-business-primary);
+}
+
+.wf-tab:focus-visible,
+.wf-btn:focus-visible,
+.wf-segment:focus-visible,
+.wf-palette-card:focus-visible,
+.wf-bg-tile:focus-visible,
+.wf-bg-remove:focus-visible,
+.wf-switch:focus-visible,
+.wf-range:focus-visible,
+.wf-select:focus-visible,
+.wf-color-input:focus-visible,
+.wf-color-text:focus-visible,
+.wf-css-editor:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
 }
 
 .wf-css-actions {

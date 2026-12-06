@@ -4,14 +4,14 @@ permission:
   read: [135, 217, 108]
   write: [255, 204, 102]
   exec: [255, 102, 102]
-  no-access: [116, 118, 121]
+  no-access: [118, 120, 123]
 date:
   hour-old: [135, 217, 108]
   day-old: [255, 204, 102]
   older: [154, 154, 152]
 size:
-  none: [116, 118, 121]
+  none: [118, 120, 123]
   small: [223, 191, 255]
   medium: [255, 204, 102]
   large: [255, 102, 102]
-tree-edge: [116, 118, 121]
+tree-edge: [118, 120, 123]

@@ -18,9 +18,9 @@
   <attributes>
     <option name="TEXT"><value><option name="FOREGROUND" value="E8E3FF"/><option name="BACKGROUND" value="0D0B1E"/></value></option>
     <option name="INJECTED_LANGUAGE_FRAGMENT"><value><option name="BACKGROUND" value="0D0B1E"/></value></option>
-    <option name="SEARCH_RESULT_ATTRIBUTES"><value><option name="BACKGROUND" value="6B2A5E"/></value></option>
-    <option name="WRITE_SEARCH_RESULT_ATTRIBUTES"><value><option name="BACKGROUND" value="6B2A5E"/></value></option>
-    <option name="TEXT_SEARCH_RESULT_ATTRIBUTES"><value><option name="BACKGROUND" value="411C41"/></value></option>
+    <option name="SEARCH_RESULT_ATTRIBUTES"><value><option name="BACKGROUND" value="57224C"/></value></option>
+    <option name="WRITE_SEARCH_RESULT_ATTRIBUTES"><value><option name="BACKGROUND" value="57224C"/></value></option>
+    <option name="TEXT_SEARCH_RESULT_ATTRIBUTES"><value><option name="BACKGROUND" value="361837"/></value></option>
     <option name="IDENTIFIER_UNDER_CARET_ATTRIBUTES"><value><option name="BACKGROUND" value="341131"/></value></option>
     <option name="WRITE_IDENTIFIER_UNDER_CARET_ATTRIBUTES"><value><option name="BACKGROUND" value="0B3247"/></value></option>
     <option name="MATCHED_BRACE_ATTRIBUTES"><value><option name="BACKGROUND" value="311030"/></value></option>
@@ -45,8 +45,8 @@
     <option name="BLOCK_TERMINAL_CYAN"><value><option name="FOREGROUND" value="00E5FF"/><option name="BACKGROUND" value="00E5FF"/></value></option>
     <option name="CONSOLE_GRAY_OUTPUT"><value><option name="FOREGROUND" value="D9D4F5"/><option name="BACKGROUND" value="D9D4F5"/></value></option>
     <option name="BLOCK_TERMINAL_WHITE"><value><option name="FOREGROUND" value="D9D4F5"/><option name="BACKGROUND" value="D9D4F5"/></value></option>
-    <option name="CONSOLE_DARKGRAY_OUTPUT"><value><option name="FOREGROUND" value="4A4580"/><option name="BACKGROUND" value="4A4580"/></value></option>
-    <option name="BLOCK_TERMINAL_BLACK_BRIGHT"><value><option name="FOREGROUND" value="4A4580"/><option name="BACKGROUND" value="4A4580"/></value></option>
+    <option name="CONSOLE_DARKGRAY_OUTPUT"><value><option name="FOREGROUND" value="6C6A99"/><option name="BACKGROUND" value="6C6A99"/></value></option>
+    <option name="BLOCK_TERMINAL_BLACK_BRIGHT"><value><option name="FOREGROUND" value="6C6A99"/><option name="BACKGROUND" value="6C6A99"/></value></option>
     <option name="CONSOLE_RED_BRIGHT_OUTPUT"><value><option name="FOREGROUND" value="FF7A93"/><option name="BACKGROUND" value="FF7A93"/></value></option>
     <option name="BLOCK_TERMINAL_RED_BRIGHT"><value><option name="FOREGROUND" value="FF7A93"/><option name="BACKGROUND" value="FF7A93"/></value></option>
     <option name="CONSOLE_GREEN_BRIGHT_OUTPUT"><value><option name="FOREGROUND" value="5CFFD8"/><option name="BACKGROUND" value="5CFFD8"/></value></option>
@@ -67,7 +67,7 @@
     <option name="INLAY_DEFAULT"><value><option name="FOREGROUND" value="A9A3D9"/><option name="BACKGROUND" value="19172D"/></value></option>
     <option name="INLINE_PARAMETER_HINT"><value><option name="FOREGROUND" value="A9A3D9"/><option name="BACKGROUND" value="19172D"/></value></option>
     <option name="INLAY_TEXT_WITHOUT_BACKGROUND"><value><option name="FOREGROUND" value="A9A3D9"/></value></option>
-    <option name="FOLDED_TEXT_ATTRIBUTES"><value><option name="FOREGROUND" value="808080"/><option name="BACKGROUND" value="200E27"/></value></option>
+    <option name="FOLDED_TEXT_ATTRIBUTES"><value><option name="FOREGROUND" value="A9A3D9"/><option name="BACKGROUND" value="200E27"/></value></option>
     <option name="DEFAULT_KEYWORD"><value><option name="FOREGROUND" value="B967FF"/><option name="FONT_TYPE" value="0"/></value></option>
     <option name="DEFAULT_STRING"><value><option name="FOREGROUND" value="B8FF5A"/><option name="FONT_TYPE" value="0"/></value></option>
     <option name="DEFAULT_NUMBER"><value><option name="FOREGROUND" value="FF9E3D"/><option name="FONT_TYPE" value="0"/></value></option>

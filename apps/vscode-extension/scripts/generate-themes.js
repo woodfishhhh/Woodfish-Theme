@@ -16,14 +16,35 @@ const ROOT = path.resolve(__dirname, '..');
 
 const {
   ORIGINAL_PALETTES: PALETTES,
+  contrastRatio,
   paletteContrast: contrast,
   paletteHueDistance: hueDistance,
+  requireCssColor,
   validatePalette: validate,
   withHexAlpha: alpha,
 } = require('@woodfish/theme-core');
 
 // Palette specs, color math and readability rules live in @woodfish/theme-core so every
 // Woodfish app shares them. This script only renders them into VS Code theme files.
+
+function compositeHex(foreground, background) {
+  const fg = requireCssColor(foreground);
+  const bg = requireCssColor(background);
+  return {
+    r: fg.r * fg.alpha + bg.r * (1 - fg.alpha),
+    g: fg.g * fg.alpha + bg.g * (1 - fg.alpha),
+    b: fg.b * fg.alpha + bg.b * (1 - fg.alpha),
+    alpha: 1,
+  };
+}
+
+/** Picks the higher-contrast accent for fuzzy-match highlights over a tinted selection row. */
+function pickHighlightAccent(preferred, fallback, tint, surface) {
+  const row = compositeHex(tint, surface);
+  const preferredRatio = contrastRatio(requireCssColor(preferred), row);
+  const fallbackRatio = contrastRatio(requireCssColor(fallback), row);
+  return preferredRatio >= 4.5 || preferredRatio >= fallbackRatio ? preferred : fallback;
+}
 
 // ---------- theme template ----------
 
@@ -33,6 +54,11 @@ function workbenchColors(p) {
   const light = p.type === 'light';
   const hover = light ? '#00000010' : '#FFFFFF0D';
   const active = light ? '#00000018' : '#FFFFFF14';
+  const listActiveSelection = alpha(u.accent, light ? 0.14 : 0.18);
+  const listFocusBg = alpha(u.accent, light ? 0.14 : 0.16);
+  const suggestSelectedBg = alpha(u.accent, light ? 0.14 : 0.18);
+  const listHighlight = pickHighlightAccent(u.accent2, u.accent, listActiveSelection, u.bgAlt);
+  const suggestHighlight = pickHighlightAccent(u.accent2, u.accent, suggestSelectedBg, u.bgWidget);
   return {
     focusBorder: u.accent,
     foreground: u.fg,
@@ -92,16 +118,16 @@ function workbenchColors(p) {
     'sideBarSectionHeader.border': u.border,
     'sideBarStickyScroll.background': u.bgAlt,
 
-    'list.activeSelectionBackground': alpha(u.accent, light ? 0.18 : 0.24),
+    'list.activeSelectionBackground': listActiveSelection,
     'list.activeSelectionForeground': u.fg,
     'list.inactiveSelectionBackground': alpha(u.accent, light ? 0.1 : 0.14),
     'list.inactiveSelectionForeground': u.fg,
     'list.hoverBackground': hover,
     'list.hoverForeground': u.fg,
     'list.focusOutline': u.accent,
-    'list.focusBackground': alpha(u.accent, 0.16),
-    'list.highlightForeground': u.accent2,
-    'list.focusHighlightForeground': u.accent2,
+    'list.focusBackground': listFocusBg,
+    'list.highlightForeground': listHighlight,
+    'list.focusHighlightForeground': listHighlight,
     'list.errorForeground': u.error,
     'list.warningForeground': u.warning,
     'list.dropBackground': alpha(u.accent, 0.2),
@@ -118,7 +144,7 @@ function workbenchColors(p) {
     'tab.activeBorder': u.bg,
     'tab.activeBorderTop': u.accent,
     'tab.inactiveBackground': u.bgAlt,
-    'tab.inactiveForeground': u.fgSubtle,
+    'tab.inactiveForeground': u.fgMuted,
     'tab.hoverBackground': u.bg,
     'tab.hoverForeground': u.fg,
     'tab.unfocusedActiveForeground': u.fgMuted,
@@ -128,7 +154,7 @@ function workbenchColors(p) {
     'tab.lastPinnedBorder': u.border,
     'tab.modifiedBorder': u.warning,
     'breadcrumb.background': u.bg,
-    'breadcrumb.foreground': u.fgSubtle,
+    'breadcrumb.foreground': u.fgMuted,
     'breadcrumb.focusForeground': u.fg,
     'breadcrumb.activeSelectionForeground': u.accent,
     'breadcrumbPicker.background': u.bgWidget,
@@ -152,6 +178,7 @@ function workbenchColors(p) {
     'editor.rangeHighlightBackground': alpha(u.accent, 0.08),
     'editor.hoverHighlightBackground': alpha(u.accent, 0.12),
     'editor.foldBackground': alpha(u.accent, 0.08),
+    'editor.foldPlaceholderForeground': u.fgMuted,
     'editorLink.activeForeground': u.accent,
     'editorWhitespace.foreground': alpha(u.fgSubtle, 0.5),
     'editorIndentGuide.background1': alpha(u.border, light ? 1 : 0.9),
@@ -197,9 +224,9 @@ function workbenchColors(p) {
     'editorSuggestWidget.background': u.bgWidget,
     'editorSuggestWidget.border': u.border,
     'editorSuggestWidget.foreground': u.fg,
-    'editorSuggestWidget.highlightForeground': u.accent2,
-    'editorSuggestWidget.focusHighlightForeground': u.accent2,
-    'editorSuggestWidget.selectedBackground': alpha(u.accent, light ? 0.16 : 0.22),
+    'editorSuggestWidget.highlightForeground': suggestHighlight,
+    'editorSuggestWidget.focusHighlightForeground': suggestHighlight,
+    'editorSuggestWidget.selectedBackground': suggestSelectedBg,
     'editorSuggestWidget.selectedForeground': u.fg,
     'editorHoverWidget.background': u.bgWidget,
     'editorHoverWidget.foreground': u.fg,
@@ -242,7 +269,7 @@ function workbenchColors(p) {
     'panel.border': u.border,
     'panelTitle.activeForeground': u.fg,
     'panelTitle.activeBorder': u.accent,
-    'panelTitle.inactiveForeground': u.fgSubtle,
+    'panelTitle.inactiveForeground': u.fgMuted,
     'panelSection.border': u.border,
     'panelInput.border': u.border,
     'statusBar.background': u.bgDeep,
@@ -258,7 +285,7 @@ function workbenchColors(p) {
     'statusBarItem.remoteForeground': u.accentFg,
     'statusBarItem.prominentBackground': alpha(u.accent, 0.25),
     'statusBarItem.errorBackground': u.error,
-    'statusBarItem.errorForeground': '#FFFFFF',
+    'statusBarItem.errorForeground': light ? '#FFFFFF' : u.accentFg,
     'statusBarItem.warningBackground': u.warning,
     'statusBarItem.warningForeground': light ? '#FFFFFF' : u.accentFg,
 
@@ -288,8 +315,8 @@ function workbenchColors(p) {
 
     'input.background': light ? '#FFFFFF' : u.bgWidget,
     'input.foreground': u.fg,
-    'input.border': u.border,
-    'input.placeholderForeground': u.fgSubtle,
+    'input.border': u.fgSubtle,
+    'input.placeholderForeground': u.fgMuted,
     'inputOption.activeBorder': u.accent,
     'inputOption.activeBackground': alpha(u.accent, 0.2),
     'inputValidation.errorBackground': u.bgWidget,
@@ -300,10 +327,10 @@ function workbenchColors(p) {
     'inputValidation.infoBorder': u.info,
     'dropdown.background': u.bgWidget,
     'dropdown.foreground': u.fg,
-    'dropdown.border': u.border,
+    'dropdown.border': u.fgSubtle,
     'dropdown.listBackground': u.bgWidget,
     'checkbox.background': u.bgWidget,
-    'checkbox.border': u.border,
+    'checkbox.border': u.fgSubtle,
     'checkbox.foreground': u.fg,
     'button.background': u.accent,
     'button.foreground': u.accentFg,

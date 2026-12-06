@@ -3,7 +3,13 @@ import * as path from 'path';
 import {
   EffectValues,
   ORIGINAL_PALETTES,
+  RgbColor,
   WOODFISH_PALETTES,
+  contrastRatio,
+  linearToSrgb,
+  paletteContrast,
+  requireCssColor,
+  srgbToLinear,
   validatePalette,
 } from '@woodfish/theme-core';
 import {
@@ -343,6 +349,71 @@ describe('buildCodexCss', () => {
     expect(variables['--app-color-editor-added']).toBe(
       `color-mix(in oklab, ${neon.ui.success} 20%, transparent)`
     );
+  });
+
+  it('keeps user messages, accent buttons and muted/subtle text within WCAG contrast across all 15 palettes', () => {
+    const evalOklabMix = (value: string): RgbColor => {
+      const match =
+        /^color-mix\(in oklab,\s*(#[0-9a-fA-F]{6})\s+(\d+(?:\.\d+)?)%,\s*(#[0-9a-fA-F]{6})\)$/.exec(
+          value.trim()
+        );
+      if (!match) {
+        return requireCssColor(value);
+      }
+      const toLab = (c: RgbColor): [number, number, number] => {
+        const r = srgbToLinear(c.r);
+        const g = srgbToLinear(c.g);
+        const b = srgbToLinear(c.b);
+        const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+        const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+        const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+        return [
+          0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+          1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+          0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+        ];
+      };
+      const [l1, a1, b1] = toLab(requireCssColor(match[1]));
+      const [l2, a2, b2] = toLab(requireCssColor(match[3]));
+      const p = Number(match[2]) / 100;
+      const L = l1 * p + l2 * (1 - p);
+      const a = a1 * p + a2 * (1 - p);
+      const b = b1 * p + b2 * (1 - p);
+      const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+      const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+      const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+      const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+      return {
+        r: linearToSrgb(clamp01(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s)),
+        g: linearToSrgb(clamp01(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s)),
+        b: linearToSrgb(clamp01(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)),
+      };
+    };
+
+    for (const palette of WOODFISH_PALETTES) {
+      const vars = buildPaletteVariables(palette);
+      expect(
+        contrastRatio(
+          requireCssColor(vars['--color-text-user-message']),
+          evalOklabMix(vars['--color-background-user-message'])
+        )
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        paletteContrast(vars['--app-color-text-on-accent'], vars['--app-color-accent-blue'])
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        paletteContrast(
+          vars['--app-color-text-foreground-secondary'],
+          vars['--app-color-background-elevated-primary']
+        )
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        paletteContrast(
+          vars['--app-color-text-foreground-tertiary'],
+          vars['--app-color-background-elevated-primary']
+        )
+      ).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it('tints the translucent window chrome only for modes with a palette', () => {

@@ -136,6 +136,7 @@ export const SETTINGS_PANEL_CSS = `
   transition: transform 0.2s ease;
 }
 [data-woodfish-codex-settings] .woodfish-settings-switch[aria-checked="true"] .woodfish-settings-switch-thumb {
+  background-color: var(--app-color-text-on-accent, var(--color-control-thumb-on-accent, #ffffff));
   transform: translateX(14px);
 }
 [data-woodfish-codex-settings] .woodfish-settings-footnote {
@@ -179,7 +180,7 @@ export const SETTINGS_PANEL_CSS = `
   font-size: 14px;
   line-height: 20px;
   color: #ffffff;
-  background-color: rgb(0 0 0 / 45%);
+  background-color: rgb(0 0 0 / 68%);
   opacity: 0;
   cursor: pointer;
   transition: opacity 0.15s ease;
@@ -257,8 +258,17 @@ export const SETTINGS_PANEL_CSS = `
 }
 [data-woodfish-codex-settings] .woodfish-background-primary {
   border-color: transparent;
-  color: var(--color-text-on-accent, #ffffff);
+  color: var(--app-color-text-on-accent, var(--color-text-on-accent, #ffffff));
   background-color: var(--color-chart-blue, var(--color-ring, #339cff));
+}
+[data-woodfish-codex-settings] .woodfish-background-button:focus-visible,
+[data-woodfish-codex-settings] .woodfish-background-remove:focus-visible,
+[data-woodfish-codex-settings] .woodfish-effect-toggle:focus-visible,
+[data-woodfish-codex-settings] .woodfish-effect-segment:focus-visible,
+[data-woodfish-codex-settings] .woodfish-effect-select:focus-visible,
+[data-woodfish-codex-settings] .woodfish-effect-color input[type="color"]:focus-visible {
+  outline: 2px solid var(--app-color-border-focus, var(--color-ring, #339cff));
+  outline-offset: 2px;
 }
 [data-woodfish-codex-settings] .woodfish-effects-card {
   margin-top: 12px;

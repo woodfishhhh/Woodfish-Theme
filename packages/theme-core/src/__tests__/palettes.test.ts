@@ -1,4 +1,6 @@
 import {
+  MIN_UI_SUBTLE_CONTRAST,
+  MIN_UI_TEXT_CONTRAST,
   ORIGINAL_PALETTES,
   PORTED_PALETTES,
   WOODFISH_PALETTES,
@@ -93,6 +95,20 @@ describe('ported palettes', () => {
     }
   });
 
+  it('guarantees WCAG text contrast on derived UI text levels across all 15 palettes', () => {
+    for (const palette of WOODFISH_PALETTES) {
+      const { ui } = palette;
+      for (const surface of [ui.bg, ui.bgAlt, ui.bgDeep, ui.bgWidget]) {
+        expect(paletteContrast(ui.fg, surface)).toBeGreaterThanOrEqual(MIN_UI_TEXT_CONTRAST);
+        expect(paletteContrast(ui.fgMuted, surface)).toBeGreaterThanOrEqual(MIN_UI_TEXT_CONTRAST);
+        expect(paletteContrast(ui.fgSubtle, surface)).toBeGreaterThanOrEqual(
+          MIN_UI_SUBTLE_CONTRAST
+        );
+      }
+      expect(paletteContrast(ui.accentFg, ui.accent)).toBeGreaterThanOrEqual(MIN_UI_TEXT_CONTRAST);
+    }
+  });
+
   it('lists every palette once', () => {
     const slugs = WOODFISH_PALETTES.map((palette) => palette.slug);
     expect(slugs).toEqual([
@@ -123,9 +139,38 @@ describe('validatePalette', () => {
     return { ...base, tokens: { ...base.tokens, ...tokens } };
   }
 
+  function withUi(ui: Partial<WoodfishPalette['ui']>): WoodfishPalette {
+    return { ...base, ui: { ...base.ui, ...ui } };
+  }
+
   it('reports tokens without enough contrast', () => {
     const problems = validatePalette(withTokens({ string: '#111111' }));
     expect(problems.some((problem) => problem.startsWith('string #111111 contrast'))).toBe(true);
+  });
+
+  it('reports low-contrast UI text, subtle, diagnostic, button, overlay and ANSI colors', () => {
+    expect(
+      validatePalette(withUi({ fgMuted: '#222222' })).some((p) => p.startsWith('ui.fgMuted/bg'))
+    ).toBe(true);
+    expect(
+      validatePalette(withUi({ fgSubtle: '#222222' })).some((p) => p.startsWith('ui.fgSubtle/bg'))
+    ).toBe(true);
+    expect(
+      validatePalette(withUi({ accentFg: '#FFFFFF' })).some((p) =>
+        p.startsWith('ui.accentFg/accent')
+      )
+    ).toBe(true);
+    expect(
+      validatePalette(withUi({ error: '#330000' })).some((p) => p.startsWith('ui.error/bg'))
+    ).toBe(true);
+    expect(
+      validatePalette(withUi({ selection: '#CCCCCC' })).some((p) => p.startsWith('ui.fg/selection'))
+    ).toBe(true);
+    const ansiBad = [...base.ansi];
+    ansiBad[8] = '#181818';
+    expect(
+      validatePalette({ ...base, ansi: ansiBad }).some((p) => p.startsWith('ansi[8]/bgAlt'))
+    ).toBe(true);
   });
 
   it('reports keyword and variable hues that are too close', () => {

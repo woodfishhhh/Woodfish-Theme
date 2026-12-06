@@ -128,6 +128,24 @@ function contrast(left, right) {
   return (high + 0.05) / (low + 0.05);
 }
 
+/**
+ * Starts at `baseAmount` (matching Codex's ink step) and moves toward `fg` only when
+ * needed so derived muted/subtle text reaches `minRatio` across every UI surface.
+ */
+function mixWithMinContrast(fg, baseAmount, bg, surfaces, minRatio) {
+  const initial = mix(fg, baseAmount, bg);
+  if (surfaces.every((surface) => contrast(initial, surface) >= minRatio)) {
+    return initial;
+  }
+  for (let pct = Math.ceil(baseAmount * 100); pct <= 100; pct += 1) {
+    const candidate = mix(fg, pct / 100, bg);
+    if (surfaces.every((surface) => contrast(candidate, surface) >= minRatio)) {
+      return candidate;
+    }
+  }
+  return fg;
+}
+
 /** Keeps translucent colors as #RRGGBBAA and normalizes the rest to #RRGGBB. */
 function normalize(value) {
   const color = parseColor(value);
@@ -253,16 +271,20 @@ function uiRoles(theme, meta, source) {
     .filter((value) => parseColor(value) && parseColor(value).a > 0)
     .map((value) => over(value, bg))
     .find((value) => contrast(value, bg) < 1.6);
+  const bgAlt = over(pick(c, ['sideBar.background']) || bg, bg);
+  const bgWidget = widget || (source.type === 'light' ? '#FFFFFF' : mix(fg, 0.08, bg));
+  const surfaces = [bg, bgAlt, bgDeep, bgWidget];
   const ui = {
     bg,
-    bgAlt: over(pick(c, ['sideBar.background']) || bg, bg),
+    bgAlt,
     bgDeep,
-    bgWidget: widget || (source.type === 'light' ? '#FFFFFF' : mix(fg, 0.08, bg)),
+    bgWidget,
     border: border || mix(fg, 0.12, bg),
     fg,
-    // Codex's secondary and tertiary text levels (71% and 50% ink).
-    fgMuted: mix(fg, 0.7, bg),
-    fgSubtle: mix(fg, 0.48, bg),
+    // Codex's secondary and tertiary text levels (70% and 48% ink), lifted only when a
+    // surface would otherwise fall under WCAG contrast (4.5:1 muted, 3.0:1 subtle).
+    fgMuted: mixWithMinContrast(fg, 0.7, bg, surfaces, 4.5),
+    fgSubtle: mixWithMinContrast(fg, 0.48, bg, surfaces, 3.0),
     lineHighlight: normalize(pick(c, ['editor.lineHighlightBackground'])) || mix(fg, 0.05, bg),
     selection: normalize(pick(c, ['editor.selectionBackground'])) || mix(accent, 0.3, bg),
     selectionInactive:

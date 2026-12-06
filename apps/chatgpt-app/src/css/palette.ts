@@ -43,7 +43,7 @@ export function buildPaletteVariables(palette: WoodfishPalette): Record<string, 
   const raised = (percent: number): string => mix(ui.fg, percent, ui.bg);
   const byMode = (darkValue: string, lightValue: string): string => (dark ? darkValue : lightValue);
   const selection = mix(ui.accent, dark ? 34 : 24);
-  const userMessage = mix(ui.accent, dark ? 22 : 10, ui.bgWidget);
+  const userMessage = mix(ui.accent, dark ? 12 : 10, ui.bgWidget);
 
   return {
     // Codex's chrome theme; its other variables are derived on top of these
@@ -77,9 +77,9 @@ export function buildPaletteVariables(palette: WoodfishPalette): Record<string, 
     '--app-color-text-accent': ui.accent,
     '--app-color-text-on-accent': ui.accentFg,
     '--app-color-text-unread-badge': ui.accentFg,
-    '--app-color-background-accent': mix(ui.accent, dark ? 22 : 12, ui.bg),
-    '--app-color-background-accent-hover': mix(ui.accent, dark ? 26 : 14, ui.bg),
-    '--app-color-background-accent-active': mix(ui.accent, dark ? 30 : 17, ui.bg),
+    '--app-color-background-accent': mix(ui.accent, dark ? 14 : 6, ui.bg),
+    '--app-color-background-accent-hover': mix(ui.accent, dark ? 18 : 9, ui.bg),
+    '--app-color-background-accent-active': mix(ui.accent, dark ? 22 : 12, ui.bg),
     '--app-color-border-focus': ui.accent,
     '--color-background-composer-primary': ui.accent,
     '--color-text-composer-primary': ui.accentFg,

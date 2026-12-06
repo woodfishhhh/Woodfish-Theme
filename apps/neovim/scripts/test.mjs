@@ -67,17 +67,53 @@ fs.rmSync(scratch, { recursive: true, force: true });
 const init = fs.readFileSync(path.join(ROOT, 'lua', 'woodfish', 'init.lua'), 'utf8');
 for (const needle of [
   'DiagnosticError',
+  'DiagnosticFloatingError',
+  'LspInlayHint',
+  'TelescopeSelection',
+  'BlinkCmpMenuSelection',
   '@lsp.type.function',
   'apply_languages(palette.language)',
   'terminal_color_',
   'vim.o.background = palette.type',
   'vim.g.colors_name = "woodfish-" .. palette.slug',
   'set("TelescopeNormal", surface({ fg = ui.fg, bg = ui.bgWidget }, transparent))',
+  'set("TabLine", { fg = ui.fgMuted, bg = background(ui.bgAlt, transparent) })',
+  'set("DiffText", { fg = ui.fg, bg = ui.selection, bold = true })',
+  'M.pick_contrast = pick_contrast',
 ]) {
   assert.ok(init.includes(needle), `init.lua lacks ${needle}`);
 }
 assert.ok(!init.includes('nvim_create_autocmd("FileType"'), 'language colors must not depend on autocommands');
 assert.ok(!init.includes('surface({ fg = ui.fg, bg = ui.bgWidget }, false)'), 'TelescopeNormal must honor transparent option');
+
+// WCAG contrast parity for Neovim's pick_contrast logic across all 15 palettes.
+const lum = (hexColor) => {
+  const ch = (i) => {
+    const v = parseInt(hexColor.slice(i, i + 2), 16) / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * ch(1) + 0.7152 * ch(3) + 0.0722 * ch(5);
+};
+const cr = (a, b) => {
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+const pickContrast = (bg, candidates) => {
+  if (cr(candidates[0], bg) >= 4.5) return candidates[0];
+  return candidates.reduce((best, cur) => (cr(cur, bg) > cr(best, bg) ? cur : best), candidates[0]);
+};
+for (const palette of palettes) {
+  const { ui, host } = palette;
+  const searchBg = host['editor.findMatchBackground'] || ui.findMatch;
+  const searchFg = pickContrast(searchBg, [ui.fg, ui.bg, '#000000', '#FFFFFF']);
+  assert.ok(cr(searchFg, searchBg) >= 4.5, `${palette.slug}: Search contrast < 4.5`);
+  const badgeCandidates = [ui.accentFg, ui.bg, ui.fg, '#000000', '#FFFFFF'];
+  for (const bg of [ui.accent, ui.accent2, ui.success, ui.error, ui.warning]) {
+    const fg = pickContrast(bg, badgeCandidates);
+    assert.ok(cr(fg, bg) >= 4.5, `${palette.slug}: badge fg ${fg} on ${bg} contrast < 4.5`);
+  }
+  assert.ok(cr(ui.fgMuted, ui.bgAlt) >= 4.5, `${palette.slug}: TabLine contrast < 4.5`);
+}
 
 // Samples: 100+ lines each, and the comparison samples are not the statistics samples.
 const linesOf = (file) => fs.readFileSync(file, 'utf8').trimEnd().split('\n');

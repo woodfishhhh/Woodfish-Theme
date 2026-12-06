@@ -8,6 +8,16 @@
 > 从 4.x 开始，Woodfish Theme 进入 integrated runtime 时代，主路径是内置 workbench 注入。
 > 旧版本 (3.x 及更早) 的记录保留历史事实，其中出现的 Custom CSS / 外部 Loader 相关描述仅代表当时实现。
 
+## [Unreleased]
+
+### 改进与修复 / Improvements & Fixes
+
+- **全主题 WCAG 2.1 无障碍对比度校准与回归门禁**：校准原创配色（Woodfish Light / Black / Neon）中的低对比度次级文本（`fgSubtle`）、告警/成功状态色、终端 ANSI 色板与搜索高亮背景，在保留原有色相风格的前提下使正文、次级文本、诊断色、按钮、选区、搜索匹配与终端输出均满足 WCAG 2.1 对比度要求；`port-palettes` 推导的 `fgMuted` / `fgSubtle` 现会在任意界面底色低于 4.5:1 / 3.0:1 时自动向主前景色最小步长提亮/加深，不改动上游主题原始 JSON 文件；`@woodfish/theme-core` 的 `validatePalette` 与各端单元测试同步升级为完整 WCAG 回归门禁。
+- **VS Code 主题生成对比度修复**：修复暗色原创主题下 `statusBarItem.errorForeground` 硬编码 `#FFFFFF` 导致亮红底色对比度不足（2.97:1–3.21:1 → 6.03:1–6.20:1）的问题；将非激活标签、面包屑、面板非激活标题与输入框占位符切换为 `fgMuted`（>= 4.5:1），表单控件边框（`input.border` / `dropdown.border` / `checkbox.border`）提升至 >= 3.0:1，补齐 `editor.foldPlaceholderForeground`（同步修复 VS Code 与 JetBrains 折叠代码占位符可读性），并按选中行底色自动择优匹配列表/补全高亮强调色。
+- **Neovim 搜索匹配、状态栏与插件高亮对比度修复**：新增纯 Lua WCAG 对比度择优器 `pick_contrast`，修复 `Search` 此前以 `ui.bg` 作为前景色绘制在 `findMatch` 上导致 15 套主题搜索高亮几乎不可见（1.34:1–3.21:1 → >= 4.5:1）的问题，同步保障 `IncSearch` / `CurSearch` / `PmenuSel` / `Telescope*Title` / `lualine` 模式徽标 >= 4.5:1；将 `TabLine` 提升为 `fgMuted`、`DiffText` 改为 `ui.fg` 加粗，并补齐 `LspInlayHint`、`TelescopeSelection`、`TelescopeMatching`、`BlinkCmpMenuSelection` 与 `DiagnosticFloating*` 高亮组。
+- **Codex 与 `dsh-web` 浮层、控件与键盘焦点态修复**：修复 `dsh-web` 浅色模式下深色浮层（toast / hovercard）直接使用深色状态文字（1.12:1–2.30:1）及 `--dsw-alias-label-dimmed` 对比度过低的问题；修复 Codex 与 `dsh-web` 开关开启态白色滑块在亮黄/亮青强调色上对比度不足（1.49:1–2.52:1 → 跟随 `accentFg`）、微调 Codex 用户气泡与强调底色混合比例，并为两端设置面板中缺失的按钮、切换项、下拉框与颜色控件补齐统一的 `:focus-visible` 键盘焦点环。
+- **English Summary**: Calibrated WCAG 2.1 contrast across original palettes (Light/Black/Neon) and derived muted/subtle text in all 12 ported palettes without modifying upstream theme JSONs; fixed VS Code `statusBarItem.errorForeground`, inactive tab/breadcrumb/panel/placeholder text, form borders, `editor.foldPlaceholderForeground`, and list/suggest highlight contrast; fixed Neovim invisible `Search` highlights, `IncSearch`/`CurSearch`/Telescope/`lualine` badge contrast, `TabLine`/`DiffText`, and missing inlay/picker/diagnostic-float groups; fixed `dsh-web` light-mode dark hovercard/toast state contrast, dimmed labels, Codex/dsh switch-thumb & primary-button contrast on bright accents, and missing `:focus-visible` outlines across settings controls; expanded automated WCAG contrast regression tests across theme-core and host adapters.
+
 ## [8.4.1] - 2026-12-06
 
 ### 修复 / Fixes
