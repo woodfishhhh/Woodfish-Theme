@@ -4,11 +4,11 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { DSH_PLUGIN_NAME } from '@woodfish/dsh-web';
+import { loadDefaultBackground } from '../codex/backgrounds';
 import { WoodfishPaths } from '../paths';
 
 declare const __WOODFISH_DSH_PLUGIN_FILES__: Record<string, string> | undefined;
 declare const __WOODFISH_DSH_PLUGIN_CAIYUN_PATH__: string | undefined;
-declare const __WOODFISH_DEFAULT_BACKGROUND__: string | undefined;
 
 export const DSH_PROFILES = ['web', 'desktop'] as const;
 export type DshProfileName = string;
@@ -247,14 +247,8 @@ function listFilesRecursive(dir: string, base = dir): string[] {
 function readBundledPluginFiles(): { files: Record<string, string | Buffer> } {
   if (typeof __WOODFISH_DSH_PLUGIN_FILES__ === 'object' && __WOODFISH_DSH_PLUGIN_FILES__ !== null) {
     const files: Record<string, string | Buffer> = { ...__WOODFISH_DSH_PLUGIN_FILES__ };
-    if (
-      typeof __WOODFISH_DSH_PLUGIN_CAIYUN_PATH__ === 'string' &&
-      typeof __WOODFISH_DEFAULT_BACKGROUND__ === 'string'
-    ) {
-      files[__WOODFISH_DSH_PLUGIN_CAIYUN_PATH__] = Buffer.from(
-        __WOODFISH_DEFAULT_BACKGROUND__,
-        'base64'
-      );
+    if (typeof __WOODFISH_DSH_PLUGIN_CAIYUN_PATH__ === 'string') {
+      files[__WOODFISH_DSH_PLUGIN_CAIYUN_PATH__] = loadDefaultBackground();
     }
     return { files };
   }

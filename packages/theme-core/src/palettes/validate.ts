@@ -22,6 +22,34 @@ const SIMILAR_ROLE_PAIRS: ReadonlyArray<readonly [PaletteTokenRole, PaletteToken
 const SURFACE_ROLES = ['bg', 'bgAlt', 'bgDeep', 'bgWidget'] as const;
 const DIAGNOSTIC_ROLES = ['error', 'warning', 'info', 'success'] as const;
 
+interface ColorEntry {
+  rgb: RgbaColor;
+  lum: number;
+  oklch?: OklchColor;
+}
+
+const COLOR_CACHE_MAX = 512;
+const colorCache = new Map<string, ColorEntry>();
+
+function colorInfo(color: string): ColorEntry {
+  let entry = colorCache.get(color);
+  if (entry) return entry;
+  const rgb = requireCssColor(color);
+  entry = { rgb, lum: relativeLuminance(rgb) };
+  if (colorCache.size >= COLOR_CACHE_MAX) colorCache.clear();
+  colorCache.set(color, entry);
+  return entry;
+}
+
+function colorOklch(color: string): OklchColor {
+  const entry = colorInfo(color);
+  if (!entry.oklch) {
+    const o = rgbToOklch(entry.rgb);
+    entry.oklch = { l: o.l, c: o.c, h: normalizeHue(o.h) };
+  }
+  return entry.oklch;
+}
+
 function compositeOver(fg: RgbaColor, bg: RgbColor): RgbColor {
   const a = fg.alpha;
   const inv = 1 - a;
@@ -34,63 +62,39 @@ function lumRatio(a: number, b: number): number {
 
 /** OKLCH of a palette color with the hue normalized to [0, 360). */
 export function paletteOklch(color: string): OklchColor {
-  const oklch = rgbToOklch(requireCssColor(color));
-  return { l: oklch.l, c: oklch.c, h: normalizeHue(oklch.h) };
+  return { ...colorOklch(color) };
 }
 
 /** WCAG 2.x contrast ratio between two palette colors (composites translucent `left` over `right`). */
 export function paletteContrast(left: string, right: string): number {
-  const rightRgb = requireCssColor(right);
-  const leftRgb = requireCssColor(left);
-  return contrastRatio(leftRgb.alpha < 1 ? compositeOver(leftRgb, rightRgb) : leftRgb, rightRgb);
+  const r = colorInfo(right);
+  const l = colorInfo(left);
+  return l.rgb.alpha < 1
+    ? contrastRatio(compositeOver(l.rgb, r.rgb), r.rgb)
+    : lumRatio(l.lum, r.lum);
 }
 
 export function paletteHueDistance(left: string, right: string): number {
-  return hueDistance(paletteOklch(left).h, paletteOklch(right).h);
+  return hueDistance(colorOklch(left).h, colorOklch(right).h);
 }
 
 /** Checks readability rules every original Woodfish palette must satisfy. */
 export function validatePalette(palette: WoodfishPalette): string[] {
   const problems: string[] = [];
   const { ui, tokens } = palette;
-  const lumCache = new Map<string, number>();
-  const rgbCache = new Map<string, RgbaColor>();
-  const getRgb = (c: string): RgbaColor => {
-    let v = rgbCache.get(c);
-    if (!v) {
-      v = requireCssColor(c);
-      rgbCache.set(c, v);
-    }
-    return v;
-  };
-  const getLum = (c: string): number => {
-    let v = lumCache.get(c);
-    if (v === undefined) {
-      v = relativeLuminance(getRgb(c));
-      lumCache.set(c, v);
-    }
-    return v;
-  };
   const check = (label: string, fg: string, bg: string, min: number): void => {
-    const fgRgb = getRgb(fg);
-    const ratio =
-      fgRgb.alpha < 1
-        ? contrastRatio(compositeOver(fgRgb, getRgb(bg)), getRgb(bg))
-        : lumRatio(getLum(fg), getLum(bg));
-    if (ratio < min) {
-      problems.push(`${label} ${fg} on ${bg} contrast ${ratio.toFixed(2)} < ${min}`);
-    }
+    const ratio = paletteContrast(fg, bg);
+    if (ratio < min) problems.push(`${label} ${fg} on ${bg} contrast ${ratio.toFixed(2)} < ${min}`);
   };
 
-  const bgLum = getLum(ui.bg);
-  const bgRgb = getRgb(ui.bg);
+  const bgInfo = colorInfo(ui.bg);
   for (const [role, color] of Object.entries(tokens) as Array<[PaletteTokenRole, string]>) {
     const min = role === 'comment' ? MIN_COMMENT_CONTRAST : MIN_TOKEN_CONTRAST;
-    const cRgb = getRgb(color);
+    const c = colorInfo(color);
     const ratio =
-      cRgb.alpha < 1
-        ? contrastRatio(compositeOver(cRgb, bgRgb), bgRgb)
-        : lumRatio(getLum(color), bgLum);
+      c.rgb.alpha < 1
+        ? contrastRatio(compositeOver(c.rgb, bgInfo.rgb), bgInfo.rgb)
+        : lumRatio(c.lum, bgInfo.lum);
     if (ratio < min) problems.push(`${role} ${color} contrast ${ratio.toFixed(2)} < ${min}`);
   }
 
@@ -107,10 +111,12 @@ export function validatePalette(palette: WoodfishPalette): string[] {
     check(`ui.${role}/bgAlt`, ui[role], ui.bgAlt, MIN_UI_TEXT_CONTRAST);
     check(`ui.${role}/bgWidget`, ui[role], ui.bgWidget, MIN_UI_TEXT_CONTRAST);
   }
-  const fgLum = getLum(ui.fg);
+  const fgLum = colorInfo(ui.fg).lum;
   for (const overlay of ['selection', 'findMatch'] as const) {
-    const surface = compositeOver(getRgb(ui[overlay]), bgRgb);
-    const ratio = lumRatio(fgLum, relativeLuminance(surface));
+    const ratio = lumRatio(
+      fgLum,
+      relativeLuminance(compositeOver(colorInfo(ui[overlay]).rgb, bgInfo.rgb))
+    );
     if (ratio < MIN_UI_TEXT_CONTRAST) {
       problems.push(
         `ui.fg/${overlay} ${ui.fg} on ${ui[overlay]} contrast ${ratio.toFixed(2)} < ${MIN_UI_TEXT_CONTRAST}`
@@ -126,27 +132,17 @@ export function validatePalette(palette: WoodfishPalette): string[] {
     );
   }
 
-  const oklchCache = new Map<string, OklchColor>();
-  const getOklch = (c: string): OklchColor => {
-    let v = oklchCache.get(c);
-    if (!v) {
-      const o = rgbToOklch(getRgb(c));
-      v = { l: o.l, c: o.c, h: normalizeHue(o.h) };
-      oklchCache.set(c, v);
-    }
-    return v;
-  };
-  const kwOklch = getOklch(tokens.keyword);
-  const varOklch = getOklch(tokens.variable);
-  const kvDist = hueDistance(kwOklch.h, varOklch.h);
-  if (varOklch.c >= NEUTRAL_CHROMA_THRESHOLD && kvDist < MIN_KEYWORD_VARIABLE_HUE_DISTANCE) {
+  const kw = colorOklch(tokens.keyword);
+  const vr = colorOklch(tokens.variable);
+  const kvDist = hueDistance(kw.h, vr.h);
+  if (vr.c >= NEUTRAL_CHROMA_THRESHOLD && kvDist < MIN_KEYWORD_VARIABLE_HUE_DISTANCE) {
     problems.push(
       `keyword/variable hue distance ${kvDist.toFixed(1)}° < ${MIN_KEYWORD_VARIABLE_HUE_DISTANCE}°`
     );
   }
   for (const [left, right] of SIMILAR_ROLE_PAIRS) {
-    const lo = getOklch(tokens[left]);
-    const ro = getOklch(tokens[right]);
+    const lo = colorOklch(tokens[left]);
+    const ro = colorOklch(tokens[right]);
     const dist = hueDistance(lo.h, ro.h);
     const dL = Math.abs(lo.l - ro.l);
     if (dist < 25 && dL < 0.08) {

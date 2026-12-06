@@ -163,8 +163,7 @@ async function buildCli(contents, dshPlugin) {
       js: '#!/usr/bin/env node\n/* Woodfish desktop CLI. Bundles smol-toml (BSD-3-Clause), see THIRD_PARTY_NOTICES.md. */',
     },
     legalComments: 'eof',
-    minifyWhitespace: true,
-    minifySyntax: true,
+    minify: true,
     logLevel: 'warning',
   });
   console.log('✓ out/woodfish.js');

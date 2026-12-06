@@ -181,6 +181,8 @@ function prepareStatsSamples(captures) {
 
 export async function themeTargets(highlighter, slug, captures, parsedTheme = null) {
   const theme = await loadTheme(highlighter, slug, parsedTheme);
+  const internal = highlighter.getInternalContext();
+  const { colorMap } = internal.setTheme(theme.name);
   const counts = new Map();
   const colorCache = new Map();
   const hexOf = (raw) => {
@@ -189,21 +191,23 @@ export async function themeTargets(highlighter, slug, captures, parsedTheme = nu
     if (v === undefined) colorCache.set(k, (v = opaqueHex(k, theme.background)));
     return v;
   };
-  for (const { sample, text, lines, lineKeys } of prepareStatsSamples(captures)) {
-    const tokens = highlighter.codeToTokensBase(text, { lang: sample.shiki, theme: theme.name });
-    if (tokens.length !== lines.length) {
-      throw new Error(`${sample.key}: ${lines.length} lines, Shiki ${tokens.length}`);
-    }
+  const resolvedColors = colorMap.map((c) => (c ? hexOf(c) : hexOf(theme.foreground)));
+  for (const { sample, lines, lineKeys } of prepareStatsSamples(captures)) {
+    const grammar = highlighter.getLanguage(sample.shiki);
+    let ruleStack = null;
     for (let row = 0; row < lines.length; row++) {
+      const line = lines[row];
       const keys = lineKeys[row];
-      const rowTokens = tokens[row];
-      let col = 0;
-      for (let t = 0; t < rowTokens.length; t++) {
-        const tok = rowTokens[t];
-        const color = hexOf(tok.color);
-        const st = Math.max(0, tok.fontStyle ?? 0);
-        const end = col + tok.content.length;
-        for (; col < end; col++) {
+      const res = grammar.tokenizeLine2(line, ruleStack);
+      ruleStack = res.ruleStack;
+      const toks = res.tokens;
+      for (let t = 0; t < toks.length; t += 2) {
+        const start = toks[t];
+        const end = t + 2 < toks.length ? toks[t + 2] : line.length;
+        const meta = toks[t + 1];
+        const color = resolvedColors[(meta & 0x01ff8000) >>> 15] ?? hexOf(theme.foreground);
+        const st = (meta & 0x00007800) >>> 11;
+        for (let col = start; col < end; col++) {
           const key = keys[col];
           if (key === null) continue;
           let g = counts.get(key);
@@ -212,8 +216,6 @@ export async function themeTargets(highlighter, slug, captures, parsedTheme = nu
           g.style.set(st, (g.style.get(st) ?? 0) + 1);
         }
       }
-      if (col !== keys.length)
-        throw new Error(`${sample.key}:${row + 1}: Shiki tokens do not cover the line`);
     }
   }
   const language = {};

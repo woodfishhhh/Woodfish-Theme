@@ -185,8 +185,7 @@ const ESBUILD_COMMON = {
   conditions: ['source'],
   charset: 'utf8',
   legalComments: 'none',
-  minifyWhitespace: true,
-  minifySyntax: true,
+  minify: true,
   logLevel: 'warning',
 };
 
