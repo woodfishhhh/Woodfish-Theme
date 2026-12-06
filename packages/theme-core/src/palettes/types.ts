@@ -2,7 +2,6 @@ import { CursorParams } from '../effects/params';
 
 export type PaletteTone = 'light' | 'dark';
 
-/** Semantic surface and state colors, independent of any host's widget names. */
 export interface PaletteUiColors {
   bg: string;
   bgAlt: string;
@@ -25,7 +24,6 @@ export interface PaletteUiColors {
   success: string;
 }
 
-/** Syntax roles used for code and code blocks. */
 export interface PaletteTokenColors {
   keyword: string;
   storage: string;
@@ -52,14 +50,6 @@ export interface PaletteTokenColors {
 
 export type PaletteTokenRole = keyof PaletteTokenColors;
 
-/**
- * Accent gradients and cursor defaults that runtime effects take from the palette.
- *
- * The field names come from the VS Code extension's `theme.meta.json` format, which is
- * generated from these specs. Read them by role: `activityBadge*` is the small accent
- * pill (badges, counters) and `tabBorder*` the active-item underline. A second host maps
- * them to its own elements; rename only together with the generated meta files.
- */
 export interface PaletteEffectMeta {
   activityBadgeGradient: string;
   activityBadgeTextColor?: string;
@@ -81,4 +71,99 @@ export interface WoodfishPalette {
   /** 16 terminal colors: 8 normal followed by 8 bright. */
   ansi: string[];
   meta: PaletteEffectMeta;
+}
+
+export const PALETTE_UI_KEYS: readonly (keyof PaletteUiColors)[] = [
+  'bg',
+  'bgAlt',
+  'bgDeep',
+  'bgWidget',
+  'border',
+  'fg',
+  'fgMuted',
+  'fgSubtle',
+  'lineHighlight',
+  'selection',
+  'selectionInactive',
+  'findMatch',
+  'accent',
+  'accentFg',
+  'accent2',
+  'error',
+  'warning',
+  'info',
+  'success',
+];
+
+export const PALETTE_TOKEN_KEYS: readonly PaletteTokenRole[] = [
+  'keyword',
+  'storage',
+  'function',
+  'type',
+  'string',
+  'number',
+  'parameter',
+  'variable',
+  'property',
+  'decorator',
+  'operator',
+  'punctuation',
+  'comment',
+  'tag',
+  'attribute',
+  'regexp',
+  'escape',
+  'namespace',
+  'macro',
+  'self',
+  'invalid',
+];
+
+function mapKeys<K extends string>(keys: readonly K[], values: string): Record<K, string> {
+  const parts = values.split(' ');
+  const out = {} as Record<K, string>;
+  for (let i = 0; i < keys.length; i += 1) {
+    out[keys[i]] = parts[i];
+  }
+  return out;
+}
+
+/** Compact tuple for cursorDefaults: [duration, space-separated stops, borderRadius, glowBlur, glowOpacity]. */
+export type CompactCursorDefaults = readonly [number, string, number, number, number];
+
+/** Builds a `WoodfishPalette` from compact space-separated UI, token and ANSI color rows. */
+export function definePalette(
+  slug: string,
+  label: string,
+  type: PaletteTone,
+  ui: string,
+  tokens: string,
+  ansi: string,
+  meta: PaletteEffectMeta,
+  cursor?: CompactCursorDefaults
+): WoodfishPalette {
+  const resolvedMeta: PaletteEffectMeta = cursor
+    ? {
+        ...meta,
+        runtime: {
+          ...meta.runtime,
+          cursorDefaults: {
+            animationDuration: cursor[0],
+            gradientStops: cursor[1].split(' '),
+            borderRadius: cursor[2],
+            glowBlur: cursor[3],
+            glowOpacity: cursor[4],
+          },
+        },
+      }
+    : meta;
+  return {
+    slug,
+    label,
+    type,
+    ui: mapKeys(PALETTE_UI_KEYS, ui),
+    tokens: mapKeys(PALETTE_TOKEN_KEYS, tokens),
+    ansi: ansi.split(' '),
+    meta: resolvedMeta,
+  };
 }

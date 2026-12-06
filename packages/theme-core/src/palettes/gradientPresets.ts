@@ -1,190 +1,92 @@
-import { GradientPreset, matchGradientPreset } from '../gradient/presets';
+import { GradientPreset, PresetGradient, matchGradientPreset } from '../gradient/presets';
 
-/*
- * Hand-tuned gradients of the built-in themes. Woodfish Dark is the original hand-written
- * Bearded tuning (syntax-highlighting.css up to 5.x); the other themes follow its rules:
- * start at the token color, turn along the hue circle toward a more vivid end, 45°, and a
- * soft rainbow at 135° for the editor foreground.
- */
+const makeGradient = (angle: number, stops: string): PresetGradient =>
+  Object.freeze({ angle, stops: Object.freeze(stops.split(' ')) });
 
-const TOKEN_ANGLE = 45;
-const FOREGROUND_ANGLE = 135;
+const PASTEL_RAINBOW = makeGradient(
+  135,
+  '#ffc1e0 #ffd5c6 #fff6c5 #e0ffc1 #bdffff #c3e1ff #d7c4ff #ffc0ff #ffc8e5'
+);
+const LIGHT_RAINBOW = makeGradient(
+  135,
+  '#a3214f #a8430f #806400 #3f7a12 #0a7a66 #16639f #5a3fb8 #8f2c9a #a3214f'
+);
 
-function tuned(...stops: string[]): { angle: number; stops: readonly string[] } {
-  return Object.freeze({ angle: TOKEN_ANGLE, stops: Object.freeze(stops) });
+function buildPreset(
+  slug: string,
+  background: string,
+  foreground: string,
+  pairs: readonly (readonly [string, string])[],
+  fgRainbow: PresetGradient = PASTEL_RAINBOW
+): GradientPreset {
+  const tokens: Record<string, PresetGradient> = { [foreground]: fgRainbow };
+  for (const [key, stops] of pairs) tokens[key] = makeGradient(45, stops);
+  return { slug, background, foreground, tokens };
 }
 
-function rainbow(...stops: string[]): { angle: number; stops: readonly string[] } {
-  return Object.freeze({ angle: FOREGROUND_ANGLE, stops: Object.freeze(stops) });
-}
-
-const DARK: GradientPreset = {
-  slug: 'dark',
-  background: '#1C2433',
-  foreground: '#D0D7E4',
-  tokens: {
-    // HTML attributes, keywords
-    '#EACD61': tuned('#eacd61', '#ea618e'),
-    // HTML tags, functions
-    '#69C3FF': tuned('#00d4ff', '#1a94ff'),
-    // strings
-    '#3CEC85': tuned('#00ff04', '#00ff99'),
-    // declarations: int, double, let…
-    '#B78AFF': tuned('#b78aff', '#f644ff'),
-    // variables and functions
-    '#FF955C': tuned('#ff9900', '#eaff00'),
-    '#22ECDB': tuned('#22ecdb', '#00bbff'),
-    // primitive and built-in types
-    '#FF738A': tuned('#ff738a', '#ff7349'),
-    '#D0D7E4': rainbow(
-      '#ffc1e0',
-      '#ffd5c6',
-      '#fff6c5',
-      '#e0ffc1',
-      '#bdffff',
-      '#c3e1ff',
-      '#d7c4ff',
-      '#ffc0ff',
-      '#ffc8e5'
-    ),
-  },
-};
-
-/** The Woodfish Dark foreground rainbow, shared by the dark themes. */
-const PASTEL_RAINBOW = DARK.tokens['#D0D7E4'];
-
-const DRACULA: GradientPreset = {
-  slug: 'dracula',
-  background: '#282A36',
-  foreground: '#F8F8F2',
-  tokens: {
-    // keywords, storage, tags, operators: the pink → purple accent pair
-    '#FF79C6': tuned('#ff79c6', '#cc6dff'),
-    // functions, decorators, attributes
-    '#50FA7B': tuned('#50fa7b', '#00ffb3'),
-    // types, namespaces
-    '#8BE9FD': tuned('#8be9fd', '#3daeff'),
-    // strings
-    '#F1FA8C': tuned('#f1fa8c', '#b4ff5c'),
-    // numbers, `this`
-    '#BD93F9': tuned('#bd93f9', '#f650ff'),
-    // parameters
-    '#FFB86C': tuned('#ffb86c', '#ffe14d'),
-    // variables, properties
-    '#F8F8F2': PASTEL_RAINBOW,
-  },
-};
-
-const BLACK: GradientPreset = {
-  slug: 'black',
-  background: '#000000',
-  foreground: '#E6E6E6',
-  tokens: {
-    // keywords, tags
-    '#EA618E': tuned('#ea618e', '#ff8a4c'),
-    // parameters, attributes: the Woodfish yellow → pink pair
-    '#EACD61': DARK.tokens['#EACD61'],
-    '#B78AFF': DARK.tokens['#B78AFF'],
-    '#22ECDB': DARK.tokens['#22ECDB'],
-    '#3CEC85': DARK.tokens['#3CEC85'],
-    // functions
-    '#61AFEA': tuned('#00d4ff', '#1a94ff'),
-    // numbers
-    '#FF9E64': tuned('#ff9900', '#eaff00'),
-    // properties
-    '#D9C9A3': tuned('#d9c9a3', '#ffbf73'),
-    // decorators, macros
-    '#C79BFF': tuned('#c79bff', '#ff7ae0'),
-    // operators
-    '#F28AAA': tuned('#f28aaa', '#ff9f7a'),
-    // namespaces
-    '#7EE0D4': tuned('#7ee0d4', '#5cb8ff'),
-    '#E6E6E6': PASTEL_RAINBOW,
-  },
-};
-
-const NEON: GradientPreset = {
-  slug: 'neon',
-  background: '#0D0B1E',
-  foreground: '#E8E3FF',
-  tokens: {
-    // keywords, tags: hot pink into a sunset orange
-    '#FF2E97': tuned('#ff2e97', '#ff6a3d'),
-    // storage, `this`
-    '#B967FF': tuned('#b967ff', '#ff3df2'),
-    // functions
-    '#00E5FF': tuned('#00e5ff', '#7b70ff'),
-    // types, regexps
-    '#01FFC3': tuned('#01ffc3', '#00f0ff'),
-    // strings
-    '#B8FF5A': tuned('#b8ff5a', '#28ff9a'),
-    // numbers, escapes
-    '#FF9E3D': tuned('#ff9e3d', '#ffe63d'),
-    // parameters, attributes: yellow into pink, like Woodfish Dark keywords
-    '#FFE66D': tuned('#ffe66d', '#ff5ca8'),
-    // properties
-    '#8EC5FF': tuned('#8ec5ff', '#b07dff'),
-    // decorators, operators, macros
-    '#FF6AD5': tuned('#ff6ad5', '#ff5470'),
-    // namespaces
-    '#7DF9FF': tuned('#7df9ff', '#4dafff'),
-    '#E8E3FF': PASTEL_RAINBOW,
-  },
-};
-
-/*
- * On a light background the same rules run the other way: the end turns along the hue
- * circle and gets deeper and more saturated, never lighter, and the foreground rainbow
- * is a row of dark jewel tones.
- */
-const LIGHT: GradientPreset = {
-  slug: 'light',
-  background: '#FBFAF7',
-  foreground: '#24292F',
-  tokens: {
-    // keywords, tags
-    '#B4235A': tuned('#b4235a', '#c43a12'),
-    // storage, `this`
-    '#7B3FC4': tuned('#7b3fc4', '#b0249e'),
-    // functions
-    '#1F5FBF': tuned('#1f5fbf', '#5b3fd6'),
-    // types, regexps
-    '#0B7568': tuned('#0b7568', '#0a6aa8'),
-    // strings
-    '#3B7A1C': tuned('#3b7a1c', '#0b7a4a'),
-    // numbers, escapes
-    '#A04F00': tuned('#a04f00', '#c0331a'),
-    // parameters, attributes
-    '#8A6200': tuned('#8a6200', '#6a7400'),
-    // variables
-    '#2B3A67': tuned('#2b3a67', '#3b2a8a'),
-    // properties
-    '#0A6A8A': tuned('#0a6a8a', '#1f4fc4'),
-    // decorators, macros
-    '#9B2F94': tuned('#9b2f94', '#c0265a'),
-    // namespaces
-    '#5F4BB6': tuned('#5f4bb6', '#8f2fb8'),
-    '#24292F': rainbow(
-      '#a3214f',
-      '#a8430f',
-      '#806400',
-      '#3f7a12',
-      '#0a7a66',
-      '#16639f',
-      '#5a3fb8',
-      '#8f2c9a',
-      '#a3214f'
-    ),
-  },
-};
-
-/** Hand-tuned gradients of every built-in theme. */
+/** Hand-tuned gradients of every built-in theme (Woodfish Dark keeps the 5.x Bearded tuning). */
 export const GRADIENT_PRESETS: readonly GradientPreset[] = /* @__PURE__ */ Object.freeze([
-  DARK,
-  DRACULA,
-  BLACK,
-  NEON,
-  LIGHT,
+  buildPreset('dark', '#1C2433', '#D0D7E4', [
+    ['#EACD61', '#eacd61 #ea618e'],
+    ['#69C3FF', '#00d4ff #1a94ff'],
+    ['#3CEC85', '#00ff04 #00ff99'],
+    ['#B78AFF', '#b78aff #f644ff'],
+    ['#FF955C', '#ff9900 #eaff00'],
+    ['#22ECDB', '#22ecdb #00bbff'],
+    ['#FF738A', '#ff738a #ff7349'],
+  ]),
+  buildPreset('dracula', '#282A36', '#F8F8F2', [
+    ['#FF79C6', '#ff79c6 #cc6dff'],
+    ['#50FA7B', '#50fa7b #00ffb3'],
+    ['#8BE9FD', '#8be9fd #3daeff'],
+    ['#F1FA8C', '#f1fa8c #b4ff5c'],
+    ['#BD93F9', '#bd93f9 #f650ff'],
+    ['#FFB86C', '#ffb86c #ffe14d'],
+  ]),
+  buildPreset('black', '#000000', '#E6E6E6', [
+    ['#EA618E', '#ea618e #ff8a4c'],
+    ['#EACD61', '#eacd61 #ea618e'],
+    ['#B78AFF', '#b78aff #f644ff'],
+    ['#22ECDB', '#22ecdb #00bbff'],
+    ['#3CEC85', '#00ff04 #00ff99'],
+    ['#61AFEA', '#00d4ff #1a94ff'],
+    ['#FF9E64', '#ff9900 #eaff00'],
+    ['#D9C9A3', '#d9c9a3 #ffbf73'],
+    ['#C79BFF', '#c79bff #ff7ae0'],
+    ['#F28AAA', '#f28aaa #ff9f7a'],
+    ['#7EE0D4', '#7ee0d4 #5cb8ff'],
+  ]),
+  buildPreset('neon', '#0D0B1E', '#E8E3FF', [
+    ['#FF2E97', '#ff2e97 #ff6a3d'],
+    ['#B967FF', '#b967ff #ff3df2'],
+    ['#00E5FF', '#00e5ff #7b70ff'],
+    ['#01FFC3', '#01ffc3 #00f0ff'],
+    ['#B8FF5A', '#b8ff5a #28ff9a'],
+    ['#FF9E3D', '#ff9e3d #ffe63d'],
+    ['#FFE66D', '#ffe66d #ff5ca8'],
+    ['#8EC5FF', '#8ec5ff #b07dff'],
+    ['#FF6AD5', '#ff6ad5 #ff5470'],
+    ['#7DF9FF', '#7df9ff #4dafff'],
+  ]),
+  buildPreset(
+    'light',
+    '#FBFAF7',
+    '#24292F',
+    [
+      ['#B4235A', '#b4235a #c43a12'],
+      ['#7B3FC4', '#7b3fc4 #b0249e'],
+      ['#1F5FBF', '#1f5fbf #5b3fd6'],
+      ['#0B7568', '#0b7568 #0a6aa8'],
+      ['#3B7A1C', '#3b7a1c #0b7a4a'],
+      ['#A04F00', '#a04f00 #c0331a'],
+      ['#8A6200', '#8a6200 #6a7400'],
+      ['#2B3A67', '#2b3a67 #3b2a8a'],
+      ['#0A6A8A', '#0a6a8a #1f4fc4'],
+      ['#9B2F94', '#9b2f94 #c0265a'],
+      ['#5F4BB6', '#5f4bb6 #8f2fb8'],
+    ],
+    LIGHT_RAINBOW
+  ),
 ]);
 
 /** The preset of a palette slug, or `null` for themes without one. */

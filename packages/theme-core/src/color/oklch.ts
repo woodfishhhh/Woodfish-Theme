@@ -1,12 +1,24 @@
 import { OklchColor, RgbColor } from './types';
 
+const DEG_TO_RAD = Math.PI / 180;
+const RAD_TO_DEG = 180 / Math.PI;
+const INV_GAMMA = 1 / 2.4;
+
+const SRGB_LUT = new Float64Array(256);
+for (let i = 0; i < 256; i += 1) {
+  const c = i / 255;
+  SRGB_LUT[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
 export function srgbToLinear(value: number): number {
+  const idx = value | 0;
+  if (idx === value && idx >= 0 && idx <= 255) return SRGB_LUT[idx];
   const channel = value / 255;
   return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
 }
 
 export function linearToSrgb(value: number): number {
-  const channel = value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055;
+  const channel = value <= 0.0031308 ? 12.92 * value : 1.055 * value ** INV_GAMMA - 0.055;
   return channel * 255;
 }
 
@@ -15,65 +27,195 @@ export function rgbToOklch(color: RgbColor): OklchColor {
   const red = srgbToLinear(color.r);
   const green = srgbToLinear(color.g);
   const blue = srgbToLinear(color.b);
-  const lightRoot = Math.cbrt(0.4122214708 * red + 0.5363325363 * green + 0.0514459929 * blue);
-  const mediumRoot = Math.cbrt(0.2119034982 * red + 0.6806995451 * green + 0.1073969566 * blue);
-  const shortRoot = Math.cbrt(0.0883024619 * red + 0.2817188376 * green + 0.6299787005 * blue);
-  const lightness = 0.2104542553 * lightRoot + 0.793617785 * mediumRoot - 0.0040720468 * shortRoot;
-  const a = 1.9779984951 * lightRoot - 2.428592205 * mediumRoot + 0.4505937099 * shortRoot;
-  const b = 0.0259040371 * lightRoot + 0.7827717662 * mediumRoot - 0.808675766 * shortRoot;
-
+  const l = Math.cbrt(0.4122214708 * red + 0.5363325363 * green + 0.0514459929 * blue);
+  const m = Math.cbrt(0.2119034982 * red + 0.6806995451 * green + 0.1073969566 * blue);
+  const s = Math.cbrt(0.0883024619 * red + 0.2817188376 * green + 0.6299787005 * blue);
+  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const b = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
   return {
-    l: lightness,
+    l: 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
     c: Math.hypot(a, b),
-    h: (Math.atan2(b, a) * 180) / Math.PI,
+    h: Math.atan2(b, a) * RAD_TO_DEG,
   };
 }
 
 /** Converts OKLCH to sRGB without clamping; check {@link isInSrgbGamut} or use {@link gamutMapOklch}. */
 export function oklchToRgb(color: OklchColor): RgbColor {
-  const hue = (color.h * Math.PI) / 180;
-  const a = color.c * Math.cos(hue);
-  const b = color.c * Math.sin(hue);
-  const lightRoot = color.l + 0.3963377774 * a + 0.2158037573 * b;
-  const mediumRoot = color.l - 0.1055613458 * a - 0.0638541728 * b;
-  const shortRoot = color.l - 0.0894841775 * a - 1.291485548 * b;
-  const light = lightRoot ** 3;
-  const medium = mediumRoot ** 3;
-  const short = shortRoot ** 3;
-
+  const rad = color.h * DEG_TO_RAD;
+  const a = color.c * Math.cos(rad);
+  const b = color.c * Math.sin(rad);
+  const l_ = color.l + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = color.l - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = color.l - 0.0894841775 * a - 1.291485548 * b;
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s = s_ * s_ * s_;
   return {
-    r: linearToSrgb(4.0767416621 * light - 3.3077115913 * medium + 0.2309699292 * short),
-    g: linearToSrgb(-1.2684380046 * light + 2.6097574011 * medium - 0.3413193965 * short),
-    b: linearToSrgb(-0.0041960863 * light - 0.7034186147 * medium + 1.707614701 * short),
+    r: linearToSrgb(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+    g: linearToSrgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+    b: linearToSrgb(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s),
   };
 }
 
 export function isInSrgbGamut(color: RgbColor): boolean {
-  return [color.r, color.g, color.b].every(
-    (channel) => Number.isFinite(channel) && channel >= 0 && channel <= 255
-  );
+  const { r, g, b } = color;
+  return r >= 0 && r <= 255 && g >= 0 && g <= 255 && b >= 0 && b <= 255;
 }
 
-/** Keeps lightness and hue, and bisects chroma down until the color fits in sRGB. */
-export function gamutMapOklch(color: OklchColor): RgbColor {
-  const direct = oklchToRgb(color);
-  if (isInSrgbGamut(direct)) {
-    return direct;
+/** Analytic max saturation S = C/L in sRGB for unit direction (a, b) (Ottosson). */
+export function computeMaxSaturation(a: number, b: number): number {
+  let k0: number, k1: number, k2: number, k3: number, k4: number;
+  let wl: number, wm: number, ws: number;
+  if (-1.88170328 * a - 0.80936493 * b > 1) {
+    k0 = 1.19086277;
+    k1 = 1.76576728;
+    k2 = 0.59662641;
+    k3 = 0.75515197;
+    k4 = 0.56771245;
+    wl = 4.0767416621;
+    wm = -3.3077115913;
+    ws = 0.2309699292;
+  } else if (1.81444104 * a - 1.19445276 * b > 1) {
+    k0 = 0.73956515;
+    k1 = -0.45954404;
+    k2 = 0.08285427;
+    k3 = 0.1254107;
+    k4 = 0.14503204;
+    wl = -1.2684380046;
+    wm = 2.6097574011;
+    ws = -0.3413193965;
+  } else {
+    k0 = 1.35733652;
+    k1 = -0.00915799;
+    k2 = -1.1513021;
+    k3 = -0.50559606;
+    k4 = 0.00692167;
+    wl = -0.0041960863;
+    wm = -0.7034186147;
+    ws = 1.707614701;
   }
+  const S = k0 + k1 * a + k2 * b + k3 * a * a + k4 * a * b;
+  const kL = 0.3963377774 * a + 0.2158037573 * b;
+  const kM = -0.1055613458 * a - 0.0638541728 * b;
+  const kS = -0.0894841775 * a - 1.291485548 * b;
+  const l_ = 1 + S * kL;
+  const m_ = 1 + S * kM;
+  const s_ = 1 + S * kS;
+  const f = wl * l_ * l_ * l_ + wm * m_ * m_ * m_ + ws * s_ * s_ * s_;
+  const f1 = 3 * (wl * kL * l_ * l_ + wm * kM * m_ * m_ + ws * kS * s_ * s_);
+  const f2 = 6 * (wl * kL * kL * l_ + wm * kM * kM * m_ + ws * kS * kS * s_);
+  return S - (f * f1) / (f1 * f1 - 0.5 * f * f2);
+}
 
-  let minimumChroma = 0;
-  let maximumChroma = color.c;
-  for (let iteration = 0; iteration < 20; iteration += 1) {
-    const candidateChroma = (minimumChroma + maximumChroma) / 2;
-    const candidate = oklchToRgb({ ...color, c: candidateChroma });
-    if (isInSrgbGamut(candidate)) {
-      minimumChroma = candidateChroma;
+/** Analytic sRGB gamut cusp (L, C) for unit direction (a, b). */
+export function findCuspUnit(a: number, b: number): { l: number; c: number } {
+  const S = computeMaxSaturation(a, b);
+  const Sa = S * a;
+  const Sb = S * b;
+  const l_ = 1 + 0.3963377774 * Sa + 0.2158037573 * Sb;
+  const m_ = 1 - 0.1055613458 * Sa - 0.0638541728 * Sb;
+  const s_ = 1 - 0.0894841775 * Sa - 1.291485548 * Sb;
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s = s_ * s_ * s_;
+  const r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+  const g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+  const bl = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s;
+  const L = Math.cbrt(1 / (r > g ? (r > bl ? r : bl) : g > bl ? g : bl));
+  return { l: L, c: L * S };
+}
+
+/** Exact max in-gamut chroma at lightness `L` along unit direction `(a, b)`. */
+export function maxChromaForUnit(L: number, a: number, b: number): number {
+  if (L <= 0 || L >= 1) return 0;
+  const S = computeMaxSaturation(a, b);
+  const kL = 0.3963377774 * a + 0.2158037573 * b;
+  const kM = -0.1055613458 * a - 0.0638541728 * b;
+  const kS = -0.0894841775 * a - 1.291485548 * b;
+  const cl_ = 1 + S * kL;
+  const cm_ = 1 + S * kM;
+  const cs_ = 1 + S * kS;
+  const cl = cl_ * cl_ * cl_;
+  const cm = cm_ * cm_ * cm_;
+  const cs = cs_ * cs_ * cs_;
+  const cr = 4.0767416621 * cl - 3.3077115913 * cm + 0.2309699292 * cs;
+  const cg = -1.2684380046 * cl + 2.6097574011 * cm - 0.3413193965 * cs;
+  const cb = -0.0041960863 * cl - 0.7034186147 * cm + 1.707614701 * cs;
+  const cuspL = Math.cbrt(1 / (cr > cg ? (cr > cb ? cr : cb) : cg > cb ? cg : cb));
+  if (L <= cuspL) return S * L;
+  let C = (cuspL * S * (1 - L)) / (1 - cuspL);
+  for (let i = 0; i < 2; i += 1) {
+    const l_ = L + C * kL;
+    const m_ = L + C * kM;
+    const s_ = L + C * kS;
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+    const ldt = 3 * kL * l_ * l_;
+    const mdt = 3 * kM * m_ * m_;
+    const sdt = 3 * kS * s_ * s_;
+    const ldt2 = 6 * kL * kL * l_;
+    const mdt2 = 6 * kM * kM * m_;
+    const sdt2 = 6 * kS * kS * s_;
+    const r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s - 1;
+    const g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s - 1;
+    const bl = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s - 1;
+    let f: number, f1: number, f2: number;
+    if (r >= g && r >= bl) {
+      f = r;
+      f1 = 4.0767416621 * ldt - 3.3077115913 * mdt + 0.2309699292 * sdt;
+      f2 = 4.0767416621 * ldt2 - 3.3077115913 * mdt2 + 0.2309699292 * sdt2;
+    } else if (g >= bl) {
+      f = g;
+      f1 = -1.2684380046 * ldt + 2.6097574011 * mdt - 0.3413193965 * sdt;
+      f2 = -1.2684380046 * ldt2 + 2.6097574011 * mdt2 - 0.3413193965 * sdt2;
     } else {
-      maximumChroma = candidateChroma;
+      f = bl;
+      f1 = -0.0041960863 * ldt - 0.7034186147 * mdt + 1.707614701 * sdt;
+      f2 = -0.0041960863 * ldt2 - 0.7034186147 * mdt2 + 1.707614701 * sdt2;
     }
+    C -= (f * f1) / (f1 * f1 - 0.5 * f * f2);
   }
+  return C > 0 ? C : 0;
+}
 
-  return oklchToRgb({ ...color, c: minimumChroma });
+/** Keeps lightness and hue, clamping chroma onto the exact sRGB gamut boundary. */
+export function gamutMapOklch(color: OklchColor): RgbColor {
+  const rad = color.h * DEG_TO_RAD;
+  const cosH = Math.cos(rad);
+  const sinH = Math.sin(rad);
+  let a = color.c * cosH;
+  let b = color.c * sinH;
+  let l_ = color.l + 0.3963377774 * a + 0.2158037573 * b;
+  let m_ = color.l - 0.1055613458 * a - 0.0638541728 * b;
+  let s_ = color.l - 0.0894841775 * a - 1.291485548 * b;
+  let l = l_ * l_ * l_;
+  let m = m_ * m_ * m_;
+  let s = s_ * s_ * s_;
+  let r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+  let g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+  let bl = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s;
+  if (r < 0 || r > 1 || g < 0 || g > 1 || bl < 0 || bl > 1) {
+    const c = Math.max(0, Math.min(color.c, maxChromaForUnit(color.l, cosH, sinH) * (1 - 1e-6)));
+    a = c * cosH;
+    b = c * sinH;
+    l_ = color.l + 0.3963377774 * a + 0.2158037573 * b;
+    m_ = color.l - 0.1055613458 * a - 0.0638541728 * b;
+    s_ = color.l - 0.0894841775 * a - 1.291485548 * b;
+    l = l_ * l_ * l_;
+    m = m_ * m_ * m_;
+    s = s_ * s_ * s_;
+    r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    bl = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s;
+    if (r < 0) r = 0;
+    else if (r > 1) r = 1;
+    if (g < 0) g = 0;
+    else if (g > 1) g = 1;
+    if (bl < 0) bl = 0;
+    else if (bl > 1) bl = 1;
+  }
+  return { r: linearToSrgb(r), g: linearToSrgb(g), b: linearToSrgb(bl) };
 }
 
 /** Maps any hue angle to [0, 360). */

@@ -1,19 +1,14 @@
-import { contrastRatio } from '../color/contrast';
+import { contrastRatio, relativeLuminance } from '../color/contrast';
 import { hueDistance, normalizeHue, rgbToOklch } from '../color/oklch';
 import { requireCssColor } from '../color/parse';
 import { OklchColor, RgbColor, RgbaColor } from '../color/types';
 import { NEUTRAL_CHROMA_THRESHOLD } from '../gradient/tokenGradient';
 import { PaletteTokenRole, WoodfishPalette } from './types';
 
-/** WCAG 2.1 AA contrast floor for normal text and syntax tokens. */
 export const MIN_TOKEN_CONTRAST = 4.5;
-/** WCAG 2.1 contrast floor for quieter comments, line numbers and non-text UI indicators. */
 export const MIN_COMMENT_CONTRAST = 3;
-/** WCAG 2.1 AA contrast floor for primary, muted, diagnostic and button UI text. */
 export const MIN_UI_TEXT_CONTRAST = 4.5;
-/** WCAG 2.1 contrast floor for subtle labels, focus indicators and muted terminal hints. */
 export const MIN_UI_SUBTLE_CONTRAST = 3;
-/** Keyword and variable must be told apart by hue (issue #6). */
 export const MIN_KEYWORD_VARIABLE_HUE_DISTANCE = 40;
 
 const SIMILAR_ROLE_PAIRS: ReadonlyArray<readonly [PaletteTokenRole, PaletteTokenRole]> = [
@@ -27,129 +22,135 @@ const SIMILAR_ROLE_PAIRS: ReadonlyArray<readonly [PaletteTokenRole, PaletteToken
 const SURFACE_ROLES = ['bg', 'bgAlt', 'bgDeep', 'bgWidget'] as const;
 const DIAGNOSTIC_ROLES = ['error', 'warning', 'info', 'success'] as const;
 
-/** Composites `foreground` over an opaque `background` in sRGB. */
-function compositeOver(foreground: RgbaColor, background: RgbColor): RgbColor {
-  const alpha = foreground.alpha;
-  return {
-    r: foreground.r * alpha + background.r * (1 - alpha),
-    g: foreground.g * alpha + background.g * (1 - alpha),
-    b: foreground.b * alpha + background.b * (1 - alpha),
-  };
+function compositeOver(fg: RgbaColor, bg: RgbColor): RgbColor {
+  const a = fg.alpha;
+  const inv = 1 - a;
+  return { r: fg.r * a + bg.r * inv, g: fg.g * a + bg.g * inv, b: fg.b * a + bg.b * inv };
+}
+
+function lumRatio(a: number, b: number): number {
+  return a > b ? (a + 0.05) / (b + 0.05) : (b + 0.05) / (a + 0.05);
 }
 
 /** OKLCH of a palette color with the hue normalized to [0, 360). */
 export function paletteOklch(color: string): OklchColor {
   const oklch = rgbToOklch(requireCssColor(color));
-  return { ...oklch, h: normalizeHue(oklch.h) };
+  return { l: oklch.l, c: oklch.c, h: normalizeHue(oklch.h) };
 }
 
-/**
- * WCAG 2.x contrast ratio between two palette colors.
- * When `left` carries alpha, it is composited over `right` first.
- */
+/** WCAG 2.x contrast ratio between two palette colors (composites translucent `left` over `right`). */
 export function paletteContrast(left: string, right: string): number {
   const rightRgb = requireCssColor(right);
   const leftRgb = requireCssColor(left);
-  const resolvedLeft = leftRgb.alpha < 1 ? compositeOver(leftRgb, rightRgb) : leftRgb;
-  return contrastRatio(resolvedLeft, rightRgb);
+  return contrastRatio(leftRgb.alpha < 1 ? compositeOver(leftRgb, rightRgb) : leftRgb, rightRgb);
 }
 
 export function paletteHueDistance(left: string, right: string): number {
   return hueDistance(paletteOklch(left).h, paletteOklch(right).h);
 }
 
-function checkContrast(
-  problems: string[],
-  label: string,
-  foreground: string,
-  background: string,
-  minimum: number
-): void {
-  const ratio = paletteContrast(foreground, background);
-  if (ratio < minimum) {
-    problems.push(
-      `${label} ${foreground} on ${background} contrast ${ratio.toFixed(2)} < ${minimum}`
-    );
-  }
-}
-
-function checkUiReadability(palette: WoodfishPalette, problems: string[]): void {
-  const { ui } = palette;
-  for (const surface of SURFACE_ROLES) {
-    checkContrast(problems, `ui.fg/${surface}`, ui.fg, ui[surface], MIN_UI_TEXT_CONTRAST);
-    checkContrast(problems, `ui.fgMuted/${surface}`, ui.fgMuted, ui[surface], MIN_UI_TEXT_CONTRAST);
-    checkContrast(
-      problems,
-      `ui.fgSubtle/${surface}`,
-      ui.fgSubtle,
-      ui[surface],
-      MIN_UI_SUBTLE_CONTRAST
-    );
-  }
-  checkContrast(problems, 'ui.accentFg/accent', ui.accentFg, ui.accent, MIN_UI_TEXT_CONTRAST);
-  checkContrast(problems, 'ui.accent/bg', ui.accent, ui.bg, MIN_UI_SUBTLE_CONTRAST);
-  checkContrast(problems, 'ui.accent/bgAlt', ui.accent, ui.bgAlt, MIN_UI_SUBTLE_CONTRAST);
-  for (const role of DIAGNOSTIC_ROLES) {
-    for (const surface of ['bg', 'bgAlt', 'bgWidget'] as const) {
-      checkContrast(problems, `ui.${role}/${surface}`, ui[role], ui[surface], MIN_UI_TEXT_CONTRAST);
+/** Checks readability rules every original Woodfish palette must satisfy. */
+export function validatePalette(palette: WoodfishPalette): string[] {
+  const problems: string[] = [];
+  const { ui, tokens } = palette;
+  const lumCache = new Map<string, number>();
+  const rgbCache = new Map<string, RgbaColor>();
+  const getRgb = (c: string): RgbaColor => {
+    let v = rgbCache.get(c);
+    if (!v) {
+      v = requireCssColor(c);
+      rgbCache.set(c, v);
     }
+    return v;
+  };
+  const getLum = (c: string): number => {
+    let v = lumCache.get(c);
+    if (v === undefined) {
+      v = relativeLuminance(getRgb(c));
+      lumCache.set(c, v);
+    }
+    return v;
+  };
+  const check = (label: string, fg: string, bg: string, min: number): void => {
+    const fgRgb = getRgb(fg);
+    const ratio =
+      fgRgb.alpha < 1
+        ? contrastRatio(compositeOver(fgRgb, getRgb(bg)), getRgb(bg))
+        : lumRatio(getLum(fg), getLum(bg));
+    if (ratio < min) {
+      problems.push(`${label} ${fg} on ${bg} contrast ${ratio.toFixed(2)} < ${min}`);
+    }
+  };
+
+  const bgLum = getLum(ui.bg);
+  const bgRgb = getRgb(ui.bg);
+  for (const [role, color] of Object.entries(tokens) as Array<[PaletteTokenRole, string]>) {
+    const min = role === 'comment' ? MIN_COMMENT_CONTRAST : MIN_TOKEN_CONTRAST;
+    const cRgb = getRgb(color);
+    const ratio =
+      cRgb.alpha < 1
+        ? contrastRatio(compositeOver(cRgb, bgRgb), bgRgb)
+        : lumRatio(getLum(color), bgLum);
+    if (ratio < min) problems.push(`${role} ${color} contrast ${ratio.toFixed(2)} < ${min}`);
   }
-  const baseBg = requireCssColor(ui.bg);
-  const fgRgb = requireCssColor(ui.fg);
+
+  for (const surface of SURFACE_ROLES) {
+    check(`ui.fg/${surface}`, ui.fg, ui[surface], MIN_UI_TEXT_CONTRAST);
+    check(`ui.fgMuted/${surface}`, ui.fgMuted, ui[surface], MIN_UI_TEXT_CONTRAST);
+    check(`ui.fgSubtle/${surface}`, ui.fgSubtle, ui[surface], MIN_UI_SUBTLE_CONTRAST);
+  }
+  check('ui.accentFg/accent', ui.accentFg, ui.accent, MIN_UI_TEXT_CONTRAST);
+  check('ui.accent/bg', ui.accent, ui.bg, MIN_UI_SUBTLE_CONTRAST);
+  check('ui.accent/bgAlt', ui.accent, ui.bgAlt, MIN_UI_SUBTLE_CONTRAST);
+  for (const role of DIAGNOSTIC_ROLES) {
+    check(`ui.${role}/bg`, ui[role], ui.bg, MIN_UI_TEXT_CONTRAST);
+    check(`ui.${role}/bgAlt`, ui[role], ui.bgAlt, MIN_UI_TEXT_CONTRAST);
+    check(`ui.${role}/bgWidget`, ui[role], ui.bgWidget, MIN_UI_TEXT_CONTRAST);
+  }
+  const fgLum = getLum(ui.fg);
   for (const overlay of ['selection', 'findMatch'] as const) {
-    const surface = compositeOver(requireCssColor(ui[overlay]), baseBg);
-    const ratio = contrastRatio(fgRgb, surface);
+    const surface = compositeOver(getRgb(ui[overlay]), bgRgb);
+    const ratio = lumRatio(fgLum, relativeLuminance(surface));
     if (ratio < MIN_UI_TEXT_CONTRAST) {
       problems.push(
         `ui.fg/${overlay} ${ui.fg} on ${ui[overlay]} contrast ${ratio.toFixed(2)} < ${MIN_UI_TEXT_CONTRAST}`
       );
     }
   }
-  palette.ansi.forEach((color, index) => {
-    if (index === 0) {
-      return;
-    }
-    const minimum = index === 8 ? MIN_UI_SUBTLE_CONTRAST : MIN_UI_TEXT_CONTRAST;
-    checkContrast(problems, `ansi[${index}]/bgAlt`, color, ui.bgAlt, minimum);
-  });
-}
-
-/**
- * Checks readability rules every original Woodfish palette must satisfy.
- * Returns human-readable problems; an empty list means the palette passes.
- */
-export function validatePalette(palette: WoodfishPalette): string[] {
-  const problems: string[] = [];
-  const background = palette.ui.bg;
-  const tokenEntries = Object.entries(palette.tokens) as Array<[PaletteTokenRole, string]>;
-  for (const [role, color] of tokenEntries) {
-    const minimum = role === 'comment' ? MIN_COMMENT_CONTRAST : MIN_TOKEN_CONTRAST;
-    const ratio = paletteContrast(color, background);
-    if (ratio < minimum) {
-      problems.push(`${role} ${color} contrast ${ratio.toFixed(2)} < ${minimum}`);
-    }
+  for (let i = 1; i < palette.ansi.length; i += 1) {
+    check(
+      `ansi[${i}]/bgAlt`,
+      palette.ansi[i],
+      ui.bgAlt,
+      i === 8 ? MIN_UI_SUBTLE_CONTRAST : MIN_UI_TEXT_CONTRAST
+    );
   }
 
-  checkUiReadability(palette, problems);
-
-  const { keyword, variable } = palette.tokens;
-  const variableIsNeutral = paletteOklch(variable).c < NEUTRAL_CHROMA_THRESHOLD;
-  const keywordVariableDistance = paletteHueDistance(keyword, variable);
-  if (!variableIsNeutral && keywordVariableDistance < MIN_KEYWORD_VARIABLE_HUE_DISTANCE) {
+  const oklchCache = new Map<string, OklchColor>();
+  const getOklch = (c: string): OklchColor => {
+    let v = oklchCache.get(c);
+    if (!v) {
+      const o = rgbToOklch(getRgb(c));
+      v = { l: o.l, c: o.c, h: normalizeHue(o.h) };
+      oklchCache.set(c, v);
+    }
+    return v;
+  };
+  const kwOklch = getOklch(tokens.keyword);
+  const varOklch = getOklch(tokens.variable);
+  const kvDist = hueDistance(kwOklch.h, varOklch.h);
+  if (varOklch.c >= NEUTRAL_CHROMA_THRESHOLD && kvDist < MIN_KEYWORD_VARIABLE_HUE_DISTANCE) {
     problems.push(
-      `keyword/variable hue distance ${keywordVariableDistance.toFixed(1)}° < ${MIN_KEYWORD_VARIABLE_HUE_DISTANCE}°`
+      `keyword/variable hue distance ${kvDist.toFixed(1)}° < ${MIN_KEYWORD_VARIABLE_HUE_DISTANCE}°`
     );
   }
-
   for (const [left, right] of SIMILAR_ROLE_PAIRS) {
-    const distance = paletteHueDistance(palette.tokens[left], palette.tokens[right]);
-    const lightness = Math.abs(
-      paletteOklch(palette.tokens[left]).l - paletteOklch(palette.tokens[right]).l
-    );
-    if (distance < 25 && lightness < 0.08) {
-      problems.push(
-        `${left}/${right} too similar (hue ${distance.toFixed(1)}°, ΔL ${lightness.toFixed(3)})`
-      );
+    const lo = getOklch(tokens[left]);
+    const ro = getOklch(tokens[right]);
+    const dist = hueDistance(lo.h, ro.h);
+    const dL = Math.abs(lo.l - ro.l);
+    if (dist < 25 && dL < 0.08) {
+      problems.push(`${left}/${right} too similar (hue ${dist.toFixed(1)}°, ΔL ${dL.toFixed(3)})`);
     }
   }
   return problems;
