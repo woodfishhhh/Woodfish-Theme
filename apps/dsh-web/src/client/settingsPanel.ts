@@ -28,76 +28,91 @@ import { DshThemePreference } from './dshClientTypes';
 import { WoodfishClientRuntime } from './runtime';
 
 type SectionTab = 'all' | 'theme' | 'background' | 'effects' | 'css';
+type Child = React.ReactNode;
 
 const h = React.createElement;
 const SEGMENT_LIMIT = 4;
 const THUMB_EDGE = 240;
-
-const TABS: ReadonlyArray<{ id: SectionTab; label: string }> = [
-  { id: 'all', label: '全部' },
-  { id: 'theme', label: '主题' },
-  { id: 'background', label: '背景' },
-  { id: 'effects', label: '效果参数' },
-  { id: 'css', label: '自定义 CSS' },
+const TABS: ReadonlyArray<readonly [SectionTab, string]> = [
+  ['all', '全部'],
+  ['theme', '主题'],
+  ['background', '背景'],
+  ['effects', '效果参数'],
+  ['css', '自定义 CSS'],
 ];
-
-const APPEARANCES: ReadonlyArray<{ id: DshThemePreference; label: string }> = [
-  { id: 'light', label: '浅色' },
-  { id: 'dark', label: '深色' },
-  { id: 'system', label: '跟随系统' },
+const APPEARANCES: ReadonlyArray<readonly [DshThemePreference, string]> = [
+  ['light', '浅色'],
+  ['dark', '深色'],
+  ['system', '跟随系统'],
 ];
+const DEFAULT_EXPANDED = ['squircle-corners', 'code-gradient', 'rainbow-text', 'glass'];
 
-const DEFAULT_EXPANDED_EFFECTS = ['squircle-corners', 'code-gradient', 'rainbow-text', 'glass'];
+const div = (className: string, ...children: Child[]): React.ReactElement =>
+  h('div', { className }, ...children);
+const btn = (
+  label: string,
+  onClick: () => void,
+  extra: Record<string, unknown> = {}
+): React.ReactElement =>
+  h('button', { type: 'button', className: 'wf-btn', onClick, ...extra }, label);
+
+const sectionHead = (title: string, desc: string, ...actions: Child[]): React.ReactElement =>
+  div(
+    'wf-section-head',
+    h(
+      'div',
+      null,
+      h('h3', { className: 'wf-section-title' }, title),
+      h('p', { className: 'wf-section-desc' }, desc)
+    ),
+    ...actions
+  );
 
 function formatParamValue(
   spec: EffectParamSpec,
   value: number | boolean | string | undefined
 ): string {
-  if (typeof value !== 'number') {
-    return String(value ?? '');
-  }
+  if (typeof value !== 'number') return String(value ?? '');
   const step = spec.step ?? 1;
   const decimals = step >= 1 ? 0 : Math.min(3, String(step).split('.')[1]?.length ?? 2);
-  const unit = spec.unit === 'deg' ? '°' : (spec.unit ?? '');
-  return `${value.toFixed(decimals)}${unit}`;
+  return `${value.toFixed(decimals)}${spec.unit === 'deg' ? '°' : (spec.unit ?? '')}`;
 }
 
 function toHexColor(value: string): string {
-  if (/^#[0-9a-f]{6}$/i.test(value)) {
-    return value;
-  }
+  if (/^#[0-9a-f]{6}$/i.test(value)) return value;
   const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(value);
   return short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : '#ffffff';
 }
 
-interface ColorParamControlProps {
+function ColorParamControl(props: {
   effectId: string;
   paramKey: string;
   label: string;
   value: string;
   onChange: (next: string, immediate: boolean) => void;
-}
-
-function ColorParamControl(props: ColorParamControlProps): React.ReactElement {
+}): React.ReactElement {
   const { effectId, paramKey, label, value, onChange } = props;
   const stateRef = React.useRef<ColorControlState>(createColorControlState(value));
   const [state, setState] = React.useState<ColorControlState>(() => stateRef.current);
-
-  const commitState = (next: ColorControlState): void => {
+  const commit = (next: ColorControlState): void => {
     stateRef.current = next;
     setState(next);
+  };
+  const apply = (t: {
+    state: ColorControlState;
+    emit?: { value: string; immediate: boolean } | null;
+  }): void => {
+    commit(t.state);
+    if (t.emit) onChange(t.emit.value, t.emit.immediate);
   };
 
   React.useEffect(() => {
     const synced = syncColorControlValue(stateRef.current, value);
-    if (synced !== stateRef.current) {
-      commitState(synced);
-    }
+    if (synced !== stateRef.current) commit(synced);
   }, [value]);
 
-  return h(
-    'div',
-    { className: 'wf-color-wrap' },
+  return div(
+    'wf-color-wrap',
     h('input', {
       type: 'color',
       className: 'wf-color-input',
@@ -105,51 +120,25 @@ function ColorParamControl(props: ColorParamControlProps): React.ReactElement {
       'aria-label': label,
       'data-woodfish-effect-id': effectId,
       'data-woodfish-effect-param': paramKey,
-      onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-        const transition = pickColorControl(event.target.value);
-        commitState(transition.state);
-        if (transition.emit) {
-          onChange(transition.emit.value, transition.emit.immediate);
-        }
-      },
+      onChange: (e: React.ChangeEvent<HTMLInputElement>) => apply(pickColorControl(e.target.value)),
     }),
     h('input', {
       type: 'text',
       className: 'wf-color-text',
       value: state.draft,
       'aria-label': `${label} 色值`,
-      onFocus: () => {
-        commitState(focusColorControl(stateRef.current, value));
+      onFocus: () => commit(focusColorControl(stateRef.current, value)),
+      onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+        apply(inputColorControl(stateRef.current, e.target.value, value)),
+      onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
+        const t = keyDownColorControl(stateRef.current, e.key, value);
+        if (!t) return;
+        e.preventDefault();
+        e.stopPropagation();
+        apply(t);
+        if (t.blur) e.currentTarget.blur();
       },
-      onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-        const transition = inputColorControl(stateRef.current, event.target.value, value);
-        commitState(transition.state);
-        if (transition.emit) {
-          onChange(transition.emit.value, transition.emit.immediate);
-        }
-      },
-      onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => {
-        const transition = keyDownColorControl(stateRef.current, event.key, value);
-        if (!transition) {
-          return;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        commitState(transition.state);
-        if (transition.emit) {
-          onChange(transition.emit.value, transition.emit.immediate);
-        }
-        if (transition.blur) {
-          event.currentTarget.blur();
-        }
-      },
-      onBlur: () => {
-        const transition = blurColorControl(stateRef.current, value);
-        commitState(transition.state);
-        if (transition.emit) {
-          onChange(transition.emit.value, transition.emit.immediate);
-        }
-      },
+      onBlur: () => apply(blurColorControl(stateRef.current, value)),
     })
   );
 }
@@ -158,7 +147,7 @@ function renderSwitch(
   checked: boolean,
   label: string,
   onToggle: () => void,
-  extraProps: Record<string, unknown> = {}
+  extra: Record<string, unknown> = {}
 ): React.ReactElement {
   return h(
     'button',
@@ -169,7 +158,7 @@ function renderSwitch(
       'aria-checked': String(checked),
       'aria-label': label,
       onClick: onToggle,
-      ...extraProps,
+      ...extra,
     },
     h('span', { className: 'wf-switch-thumb', 'aria-hidden': 'true' })
   );
@@ -182,112 +171,77 @@ function renderParamControl(
   value: number | boolean | string | undefined,
   onChange: (next: number | boolean | string, immediate: boolean) => void
 ): React.ReactElement {
-  const dataProps = {
-    'data-woodfish-effect-id': effectId,
-    'data-woodfish-effect-param': key,
-  };
-
+  const data = { 'data-woodfish-effect-id': effectId, 'data-woodfish-effect-param': key };
   if (spec.type === 'boolean') {
     const checked = value === true;
-    return renderSwitch(checked, spec.label, () => onChange(!checked, true), dataProps);
+    return renderSwitch(checked, spec.label, () => onChange(!checked, true), data);
   }
-
   if (spec.type === 'number') {
-    const numeric = typeof value === 'number' ? value : Number(spec.default);
-    return h(
-      'div',
-      { className: 'wf-slider-wrap' },
+    const num = typeof value === 'number' ? value : Number(spec.default);
+    return div(
+      'wf-slider-wrap',
       h('input', {
         type: 'range',
         className: 'wf-range',
         min: spec.min,
         max: spec.max,
         step: spec.step ?? 'any',
-        value: numeric,
+        value: num,
         'aria-label': spec.label,
-        onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-          onChange(Number(event.target.value), false);
-        },
-        ...dataProps,
+        onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+          onChange(Number(e.target.value), false),
+        ...data,
       }),
       h(
         'span',
-        {
-          className: 'wf-value-badge',
-          'data-woodfish-effect-output': key,
-        },
-        formatParamValue(spec, numeric)
+        { className: 'wf-value-badge', 'data-woodfish-effect-output': key },
+        formatParamValue(spec, num)
       )
     );
   }
-
   if (spec.type === 'color') {
-    const textValue = typeof value === 'string' ? value : String(spec.default);
     return h(ColorParamControl, {
       effectId,
       paramKey: key,
       label: spec.label,
-      value: textValue,
-      onChange: (next: string, immediate: boolean) => onChange(next, immediate),
+      value: typeof value === 'string' ? value : String(spec.default),
+      onChange,
     });
   }
-
   const options = spec.options ?? [];
   const current = typeof value === 'string' ? value : String(spec.default);
   if (options.length <= SEGMENT_LIMIT) {
     return h(
       'div',
-      {
-        className: 'wf-segments',
-        role: 'radiogroup',
-        'aria-label': spec.label,
-        ...dataProps,
-      },
-      ...options.map((option) =>
+      { className: 'wf-segments', role: 'radiogroup', 'aria-label': spec.label, ...data },
+      ...options.map((opt) =>
         h(
           'button',
           {
-            key: option.value,
+            key: opt.value,
             type: 'button',
             role: 'radio',
             className: 'wf-segment',
-            'aria-checked': String(option.value === current),
-            'data-value': option.value,
-            onClick: () => onChange(option.value, true),
+            'aria-checked': String(opt.value === current),
+            'data-value': opt.value,
+            onClick: () => onChange(opt.value, true),
           },
-          option.label
+          opt.label
         )
       )
     );
   }
-
   return h(
     'select',
     {
       className: 'wf-select',
       value: current,
       'aria-label': spec.label,
-      onChange: (event: React.ChangeEvent<HTMLSelectElement>) => {
-        onChange(event.target.value, true);
-      },
-      ...dataProps,
+      onChange: (e: React.ChangeEvent<HTMLSelectElement>) => onChange(e.target.value, true),
+      ...data,
     },
-    ...options.map((option) =>
-      h('option', { key: option.value, value: option.value }, option.label)
-    )
+    ...options.map((opt) => h('option', { key: opt.value, value: opt.value }, opt.label))
   );
-}
-
-function needsStackedRow(spec: EffectParamSpec): boolean {
-  if (spec.type !== 'select') {
-    return false;
-  }
-  const options = spec.options ?? [];
-  if (options.length > SEGMENT_LIMIT) {
-    return false;
-  }
-  const totalChars = options.reduce((sum, option) => sum + option.label.length, 0);
-  return totalChars > 14 || options.length >= 3;
 }
 
 function renderParamRows(
@@ -295,25 +249,27 @@ function renderParamRows(
   runtime: WoodfishClientRuntime
 ): React.ReactElement[] {
   return Object.entries(effect.manifest.params).map(([key, spec]) => {
-    const overridden = effect.overrides.includes(key);
-    const stacked = needsStackedRow(spec);
+    const opts = spec.type === 'select' ? (spec.options ?? []) : [];
+    const stacked =
+      spec.type === 'select' &&
+      opts.length <= SEGMENT_LIMIT &&
+      (opts.length >= 3 || opts.reduce((s, o) => s + o.label.length, 0) > 14);
     return h(
       'div',
       { key, className: stacked ? 'wf-param-row wf-param-stacked' : 'wf-param-row' },
-      h(
-        'div',
-        { className: 'wf-param-label-wrap' },
-        h(
-          'div',
-          { className: 'wf-param-label' },
+      div(
+        'wf-param-label-wrap',
+        div(
+          'wf-param-label',
           spec.label,
-          overridden ? h('span', { className: 'wf-param-override' }, 'user.css 覆盖') : null
+          effect.overrides.includes(key)
+            ? h('span', { className: 'wf-param-override' }, 'user.css 覆盖')
+            : null
         ),
-        spec.description ? h('div', { className: 'wf-param-desc' }, spec.description) : null
+        spec.description ? div('wf-param-desc', spec.description) : null
       ),
-      h(
-        'div',
-        { className: 'wf-param-control' },
+      div(
+        'wf-param-control',
         renderParamControl(effect.id, key, spec, effect.values[key], (next, immediate) => {
           runtime.setEffectParam(effect.id, { [key]: next }, immediate);
         })
@@ -329,19 +285,14 @@ function renderPaletteCard(
   onSelect: (slug: string | null) => void
 ): React.ReactElement {
   const slug = palette?.slug ?? null;
-  const active = selectedSlug === slug;
-  const bg = palette ? palette.ui.bg : mode === 'dark' ? '#151517' : '#ffffff';
-  const sidebar = palette ? palette.ui.bgAlt : mode === 'dark' ? '#1c1d20' : '#f3f4f6';
+  const dark = mode === 'dark';
+  const bg = palette ? palette.ui.bg : dark ? '#151517' : '#ffffff';
+  const sidebar = palette ? palette.ui.bgAlt : dark ? '#1c1d20' : '#f3f4f6';
   const accent = palette ? palette.ui.accent : '#4176e6';
-  const keyword = palette ? palette.tokens.keyword : mode === 'dark' ? '#93c5fd' : '#2563eb';
-  const fn = palette ? palette.tokens.function : mode === 'dark' ? '#c4b5fd' : '#7c3aed';
-  const str = palette ? palette.tokens.string : mode === 'dark' ? '#86efac' : '#16a34a';
-  const label = palette ? palette.label : mode === 'dark' ? 'dsh 原生深色' : 'dsh 原生浅色';
-  const dataAttr =
-    mode === 'dark'
-      ? { 'data-woodfish-palette-dark': slug ?? 'default' }
-      : { 'data-woodfish-palette-light': slug ?? 'default' };
-
+  const kw = palette ? palette.tokens.keyword : dark ? '#93c5fd' : '#2563eb';
+  const fn = palette ? palette.tokens.function : dark ? '#c4b5fd' : '#7c3aed';
+  const str = palette ? palette.tokens.string : dark ? '#86efac' : '#16a34a';
+  const label = palette ? palette.label : dark ? 'dsh 原生深色' : 'dsh 原生浅色';
   return h(
     'button',
     {
@@ -349,9 +300,9 @@ function renderPaletteCard(
       type: 'button',
       role: 'radio',
       className: 'wf-palette-card',
-      'aria-checked': String(active),
+      'aria-checked': String(selectedSlug === slug),
       onClick: () => onSelect(slug),
-      ...dataAttr,
+      [dark ? 'data-woodfish-palette-dark' : 'data-woodfish-palette-light']: slug ?? 'default',
     },
     h(
       'div',
@@ -360,16 +311,14 @@ function renderPaletteCard(
         style: { background: `linear-gradient(90deg, ${sidebar} 0 28%, ${bg} 28% 100%)` },
         'aria-hidden': 'true',
       },
-      h(
-        'div',
-        { className: 'wf-palette-bars' },
+      div(
+        'wf-palette-bars',
         h('span', { className: 'wf-palette-dot', style: { background: accent } }),
-        h('span', { className: 'wf-palette-bar', style: { background: keyword } }),
+        h('span', { className: 'wf-palette-bar', style: { background: kw } }),
         h('span', { className: 'wf-palette-bar', style: { background: fn } })
       ),
-      h(
-        'div',
-        { className: 'wf-palette-bars' },
+      div(
+        'wf-palette-bars',
         h('span', { className: 'wf-palette-bar', style: { background: str } }),
         h('span', { className: 'wf-palette-bar', style: { background: accent } })
       )
@@ -378,7 +327,6 @@ function renderPaletteCard(
   );
 }
 
-/** Crisp 16x16 icon rendered in dsh's Settings navigation rail for the Woodfish tab. */
 export function WoodfishNavIcon(): React.ReactElement {
   return h(
     'svg',
@@ -402,10 +350,6 @@ export function WoodfishNavIcon(): React.ReactElement {
   );
 }
 
-/**
- * Factory creating the Settings section React component bound to one live Woodfish runtime
- * and background API client.
- */
 export function createWoodfishSettingsSection(
   runtime: WoodfishClientRuntime,
   backgrounds: DshBackgroundClient
@@ -417,30 +361,24 @@ export function createWoodfishSettingsSection(
     const snap = React.useSyncExternalStore(runtime.subscribe, runtime.getSnapshot);
     const [activeTab, setActiveTab] = React.useState<SectionTab>('all');
     const [expanded, setExpanded] = React.useState<ReadonlySet<string>>(
-      () => new Set(DEFAULT_EXPANDED_EFFECTS)
+      () => new Set(DEFAULT_EXPANDED)
     );
     const [entries, setEntries] = React.useState<readonly DshBackgroundEntry[]>([]);
     const [thumbs, setThumbs] = React.useState<Readonly<Record<string, string>>>({});
-    const [bgStatus, setBgStatus] = React.useState<string>('');
-    const [uploading, setUploading] = React.useState<boolean>(false);
-    const [dragging, setDragging] = React.useState<boolean>(false);
-    const [cssDraft, setCssDraft] = React.useState<string>(() => snap.settings.userCss);
+    const [bgStatus, setBgStatus] = React.useState('');
+    const [uploading, setUploading] = React.useState(false);
+    const [dragging, setDragging] = React.useState(false);
+    const [cssDraft, setCssDraft] = React.useState(() => snap.settings.userCss);
     const fileInputRef = React.useRef<HTMLInputElement | null>(null);
     const thumbUrlsRef = React.useRef<Map<string, string>>(new Map());
 
-    React.useEffect(() => {
-      setCssDraft(snap.settings.userCss);
-    }, [snap.settings.userCss]);
+    React.useEffect(() => setCssDraft(snap.settings.userCss), [snap.settings.userCss]);
 
     React.useEffect(() => {
       let alive = true;
       void backgrounds
         .list()
-        .then((list) => {
-          if (alive) {
-            setEntries(list);
-          }
-        })
+        .then((list) => alive && setEntries(list))
         .catch(() => undefined);
       return (): void => {
         alive = false;
@@ -449,18 +387,13 @@ export function createWoodfishSettingsSection(
 
     React.useEffect(() => {
       let alive = true;
-      const needed = [DSH_DEFAULT_BACKGROUND_ID, ...entries.map((entry) => entry.id)];
-      for (const id of needed) {
-        if (thumbUrlsRef.current.has(id)) {
-          continue;
-        }
+      for (const id of [DSH_DEFAULT_BACKGROUND_ID, ...entries.map((e) => e.id)]) {
+        if (thumbUrlsRef.current.has(id)) continue;
         void backgrounds
           .load(id)
           .then((blob) => resizeBackgroundImage(blob, THUMB_EDGE, 0.8).catch(() => blob))
           .then((thumb) => {
-            if (!alive) {
-              return;
-            }
+            if (!alive) return;
             const url = URL.createObjectURL(thumb);
             thumbUrlsRef.current.set(id, url);
             setThumbs((prev) => ({ ...prev, [id]: url }));
@@ -475,9 +408,7 @@ export function createWoodfishSettingsSection(
     React.useEffect(() => {
       const urls = thumbUrlsRef.current;
       return (): void => {
-        for (const url of urls.values()) {
-          URL.revokeObjectURL(url);
-        }
+        for (const url of urls.values()) URL.revokeObjectURL(url);
         urls.clear();
       };
     }, []);
@@ -487,22 +418,21 @@ export function createWoodfishSettingsSection(
       setBgStatus('正在处理并上传图片……');
       try {
         const saved = await backgrounds.upload(file);
-        const list = await backgrounds.list().catch(() => [saved]);
-        setEntries(list);
+        setEntries(await backgrounds.list().catch(() => [saved]));
         runtime.setBackgroundImage(saved.id);
         setBgStatus(`已上传并应用：${saved.name}`);
-      } catch (error) {
+      } catch (err) {
         setBgStatus(
-          error instanceof BackgroundImageError
-            ? error.message
-            : `上传失败：${error instanceof Error ? error.message : String(error)}`
+          err instanceof BackgroundImageError
+            ? err.message
+            : `上传失败：${err instanceof Error ? err.message : String(err)}`
         );
       } finally {
         setUploading(false);
       }
     }, []);
 
-    const handleRemoveBackground = React.useCallback(
+    const handleRemoveBg = React.useCallback(
       async (id: string) => {
         setUploading(true);
         try {
@@ -513,12 +443,11 @@ export function createWoodfishSettingsSection(
             URL.revokeObjectURL(oldUrl);
             thumbUrlsRef.current.delete(id);
           }
-          if (snap.settings.backgroundImage === id) {
+          if (snap.settings.backgroundImage === id)
             runtime.setBackgroundImage(DSH_DEFAULT_BACKGROUND_ID);
-          }
           setBgStatus('已删除自定义背景图');
-        } catch (error) {
-          setBgStatus(`删除失败：${error instanceof Error ? error.message : String(error)}`);
+        } catch (err) {
+          setBgStatus(`删除失败：${err instanceof Error ? err.message : String(err)}`);
         } finally {
           setUploading(false);
         }
@@ -526,23 +455,9 @@ export function createWoodfishSettingsSection(
       [snap.settings.backgroundImage]
     );
 
-    const toggleExpanded = (id: string): void => {
-      setExpanded((prev) => {
-        const next = new Set(prev);
-        if (next.has(id)) {
-          next.delete(id);
-        } else {
-          next.add(id);
-        }
-        return next;
-      });
-    };
-
-    const backgroundEffect = snap.effects.find((effect) => effect.id === 'background') ?? null;
-    const otherEffects = snap.effects.filter((effect) => effect.id !== 'background');
-    const allExpanded =
-      otherEffects.length > 0 && otherEffects.every((effect) => expanded.has(effect.id));
-
+    const bgEffect = snap.effects.find((e) => e.id === 'background') ?? null;
+    const otherEffects = snap.effects.filter((e) => e.id !== 'background');
+    const allExpanded = otherEffects.length > 0 && otherEffects.every((e) => expanded.has(e.id));
     const saveText =
       snap.saveState === 'saving'
         ? '正在保存…'
@@ -551,20 +466,52 @@ export function createWoodfishSettingsSection(
           : snap.saveState === 'error'
             ? (snap.saveError ?? '保存失败')
             : '实时同步';
+    const show = (sec: Exclude<SectionTab, 'all'>): boolean =>
+      activeTab === 'all' || activeTab === sec;
 
-    const show = (section: Exclude<SectionTab, 'all'>): boolean =>
-      activeTab === 'all' || activeTab === section;
+    const paletteGrid = (mode: DshMode, list: WoodfishPalette[]): React.ReactElement =>
+      h(
+        'div',
+        {
+          className: 'wf-palette-grid',
+          role: 'radiogroup',
+          'aria-label': mode === 'dark' ? '深色外观主题' : '浅色外观主题',
+        },
+        renderPaletteCard(mode, snap.settings.palette[mode], null, (slug) =>
+          runtime.setPalette(mode, slug)
+        ),
+        ...list.map((p) =>
+          renderPaletteCard(mode, snap.settings.palette[mode], p, (slug) =>
+            runtime.setPalette(mode, slug)
+          )
+        )
+      );
+
+    const bgTile = (id: string, label: string, bgImage?: string): React.ReactElement =>
+      h(
+        'button',
+        {
+          type: 'button',
+          role: 'radio',
+          className: 'wf-bg-tile',
+          'aria-checked': String(snap.settings.backgroundImage === id),
+          'data-woodfish-background': id,
+          onClick: () => runtime.setBackgroundImage(id),
+        },
+        h('span', {
+          className: 'wf-bg-thumb',
+          style: bgImage ? { backgroundImage: bgImage } : undefined,
+        }),
+        h('span', { className: 'wf-bg-label', title: label }, label)
+      );
 
     return h(
       'div',
       { className: 'wf-root', 'data-woodfish-settings-root': 'true' },
-      // Top header
-      h(
-        'div',
-        { className: 'wf-topbar' },
-        h(
-          'div',
-          { className: 'wf-title-wrap' },
+      div(
+        'wf-topbar',
+        div(
+          'wf-title-wrap',
           h('h2', { className: 'wf-title' }, 'Woodfish 主题与视觉效果'),
           h(
             'p',
@@ -572,9 +519,8 @@ export function createWoodfishSettingsSection(
             '全量侵入式主题与效果面板：所有修改即时生效并原生持久保存。'
           )
         ),
-        h(
-          'div',
-          { className: 'wf-topbar-actions' },
+        div(
+          'wf-topbar-actions',
           h(
             'span',
             {
@@ -586,131 +532,63 @@ export function createWoodfishSettingsSection(
             saveText
           ),
           snap.saveState === 'error'
-            ? h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'wf-btn',
-                  'data-woodfish-retry-save': 'true',
-                  onClick: () => runtime.retryPersist(),
-                },
-                '重试保存'
-              )
+            ? btn('重试保存', () => runtime.retryPersist(), { 'data-woodfish-retry-save': 'true' })
             : null,
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'wf-btn',
-              'data-woodfish-reset-all': 'true',
-              onClick: () => runtime.resetAll(),
-            },
-            '全部恢复默认'
-          )
+          btn('全部恢复默认', () => runtime.resetAll(), { 'data-woodfish-reset-all': 'true' })
         )
       ),
-
-      // Category tabs
       h(
         'div',
         { className: 'wf-tabs', role: 'tablist', 'aria-label': 'Woodfish 设置分区' },
-        ...TABS.map((tab) =>
+        ...TABS.map(([id, label]) =>
           h(
             'button',
             {
-              key: tab.id,
+              key: id,
               type: 'button',
               role: 'tab',
               className: 'wf-tab',
-              'aria-selected': String(activeTab === tab.id),
-              'data-woodfish-tab': tab.id,
-              onClick: () => setActiveTab(tab.id),
+              'aria-selected': String(activeTab === id),
+              'data-woodfish-tab': id,
+              onClick: () => setActiveTab(id),
             },
-            tab.label
+            label
           )
         )
       ),
-
-      // Section 1: Theme palettes
       show('theme')
         ? h(
             'section',
             { className: 'wf-section', 'data-woodfish-section': 'theme' },
-            h(
-              'div',
-              { className: 'wf-section-head' },
+            sectionHead(
+              '主题配色',
+              '为深色与浅色外观分别选择 Woodfish 主题（涵盖全部 15 套配色、代码高亮、Diff 与侧栏终端）。',
               h(
                 'div',
-                null,
-                h('h3', { className: 'wf-section-title' }, '主题配色'),
-                h(
-                  'p',
-                  { className: 'wf-section-desc' },
-                  '为深色与浅色外观分别选择 Woodfish 主题（涵盖全部 15 套配色、代码高亮、Diff 与侧栏终端）。'
-                )
-              ),
-              h(
-                'div',
-                {
-                  className: 'wf-segments',
-                  role: 'radiogroup',
-                  'aria-label': 'dsh 外观模式',
-                },
-                ...APPEARANCES.map((mode) =>
+                { className: 'wf-segments', role: 'radiogroup', 'aria-label': 'dsh 外观模式' },
+                ...APPEARANCES.map(([id, label]) =>
                   h(
                     'button',
                     {
-                      key: mode.id,
+                      key: id,
                       type: 'button',
                       role: 'radio',
                       className: 'wf-segment',
-                      'aria-checked': String(snap.appearance === mode.id),
-                      'data-woodfish-appearance': mode.id,
-                      onClick: () => runtime.setAppearance(mode.id),
+                      'aria-checked': String(snap.appearance === id),
+                      'data-woodfish-appearance': id,
+                      onClick: () => runtime.setAppearance(id),
                     },
-                    mode.label
+                    label
                   )
                 )
               )
             ),
-            h('div', { className: 'wf-group-label' }, `深色外观主题（${darkPalettes.length} 套）`),
-            h(
-              'div',
-              {
-                className: 'wf-palette-grid',
-                role: 'radiogroup',
-                'aria-label': '深色外观主题',
-              },
-              renderPaletteCard('dark', snap.settings.palette.dark, null, (slug) =>
-                runtime.setPalette('dark', slug)
-              ),
-              ...darkPalettes.map((palette) =>
-                renderPaletteCard('dark', snap.settings.palette.dark, palette, (slug) =>
-                  runtime.setPalette('dark', slug)
-                )
-              )
-            ),
-            h('div', { className: 'wf-group-label' }, `浅色外观主题（${lightPalettes.length} 套）`),
-            h(
-              'div',
-              {
-                className: 'wf-palette-grid',
-                role: 'radiogroup',
-                'aria-label': '浅色外观主题',
-              },
-              renderPaletteCard('light', snap.settings.palette.light, null, (slug) =>
-                runtime.setPalette('light', slug)
-              ),
-              ...lightPalettes.map((palette) =>
-                renderPaletteCard('light', snap.settings.palette.light, palette, (slug) =>
-                  runtime.setPalette('light', slug)
-                )
-              )
-            )
+            div('wf-group-label', `深色外观主题（${darkPalettes.length} 套）`),
+            paletteGrid('dark', darkPalettes),
+            div('wf-group-label', `浅色外观主题（${lightPalettes.length} 套）`),
+            paletteGrid('light', lightPalettes)
           )
         : null,
-
-      // Section 2: Window background & custom image upload + all 7 background params
       show('background')
         ? h(
             'section',
@@ -718,56 +596,36 @@ export function createWoodfishSettingsSection(
               className: 'wf-section wf-bg-dropzone',
               'data-woodfish-section': 'background',
               'data-dragging': String(dragging),
-              onDragOver: (event: React.DragEvent) => {
-                event.preventDefault();
+              onDragOver: (e: React.DragEvent) => {
+                e.preventDefault();
                 setDragging(true);
               },
               onDragLeave: () => setDragging(false),
-              onDrop: (event: React.DragEvent) => {
-                event.preventDefault();
+              onDrop: (e: React.DragEvent) => {
+                e.preventDefault();
                 setDragging(false);
-                const file = event.dataTransfer?.files?.[0];
-                if (file) {
-                  void handleUpload(file);
-                }
+                const file = e.dataTransfer?.files?.[0];
+                if (file) void handleUpload(file);
               },
             },
-            h(
-              'div',
-              { className: 'wf-section-head' },
-              h(
-                'div',
-                null,
-                h('h3', { className: 'wf-section-title' }, '窗口背景与毛玻璃'),
-                h(
-                  'p',
-                  { className: 'wf-section-desc' },
-                  '选择预设《彩云》、彩云渐变或上传本地图片（支持拖放，持久保存在本机 dsh 目录）；下方滑块实时调节全部背景参数。'
-                )
-              ),
-              h(
-                'div',
-                { className: 'wf-effect-actions' },
-                backgroundEffect
-                  ? h(
-                      'button',
-                      {
-                        type: 'button',
-                        className: 'wf-btn',
-                        'data-woodfish-effect-reset': 'background',
-                        onClick: () => runtime.resetEffect('background'),
-                      },
-                      '恢复背景默认'
-                    )
+            sectionHead(
+              '窗口背景与毛玻璃',
+              '选择预设《彩云》、彩云渐变或上传本地图片（支持拖放，持久保存在本机 dsh 目录）；下方滑块实时调节全部背景参数。',
+              div(
+                'wf-effect-actions',
+                bgEffect
+                  ? btn('恢复背景默认', () => runtime.resetEffect('background'), {
+                      'data-woodfish-effect-reset': 'background',
+                    })
                   : null,
-                backgroundEffect
+                bgEffect
                   ? renderSwitch(
-                      backgroundEffect.values.enabled,
+                      bgEffect.values.enabled,
                       '窗口背景',
                       () =>
                         runtime.setEffectParam(
                           'background',
-                          { enabled: !backgroundEffect.values.enabled },
+                          { enabled: !bgEffect.values.enabled },
                           true
                         ),
                       { 'data-woodfish-effect-switch': 'background' }
@@ -778,68 +636,26 @@ export function createWoodfishSettingsSection(
             h(
               'div',
               { className: 'wf-bg-grid', role: 'radiogroup', 'aria-label': '背景图片' },
-              // Preset 《彩云》
-              h(
-                'button',
-                {
-                  type: 'button',
-                  role: 'radio',
-                  className: 'wf-bg-tile',
-                  'aria-checked': String(
-                    snap.settings.backgroundImage === DSH_DEFAULT_BACKGROUND_ID
-                  ),
-                  'data-woodfish-background': DSH_DEFAULT_BACKGROUND_ID,
-                  onClick: () => runtime.setBackgroundImage(DSH_DEFAULT_BACKGROUND_ID),
-                },
-                h('span', {
-                  className: 'wf-bg-thumb',
-                  style: thumbs[DSH_DEFAULT_BACKGROUND_ID]
-                    ? { backgroundImage: `url("${thumbs[DSH_DEFAULT_BACKGROUND_ID]}")` }
-                    : undefined,
-                }),
-                h('span', { className: 'wf-bg-label' }, '彩云（预设）')
+              bgTile(
+                DSH_DEFAULT_BACKGROUND_ID,
+                '彩云（预设）',
+                thumbs[DSH_DEFAULT_BACKGROUND_ID]
+                  ? `url("${thumbs[DSH_DEFAULT_BACKGROUND_ID]}")`
+                  : undefined
               ),
-              // Gradient fill
-              h(
-                'button',
-                {
-                  type: 'button',
-                  role: 'radio',
-                  className: 'wf-bg-tile',
-                  'aria-checked': String(
-                    snap.settings.backgroundImage === DSH_GRADIENT_BACKGROUND_ID
-                  ),
-                  'data-woodfish-background': DSH_GRADIENT_BACKGROUND_ID,
-                  onClick: () => runtime.setBackgroundImage(DSH_GRADIENT_BACKGROUND_ID),
-                },
-                h('span', {
-                  className: 'wf-bg-thumb',
-                  style: { backgroundImage: buildBackgroundFillImage(DEFAULT_BACKGROUND.fill) },
-                }),
-                h('span', { className: 'wf-bg-label' }, '彩云渐变')
+              bgTile(
+                DSH_GRADIENT_BACKGROUND_ID,
+                '彩云渐变',
+                buildBackgroundFillImage(DEFAULT_BACKGROUND.fill)
               ),
-              // Uploaded pictures
               ...entries.map((entry) =>
                 h(
                   'div',
                   { key: entry.id, className: 'wf-bg-tile-wrap' },
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      role: 'radio',
-                      className: 'wf-bg-tile',
-                      'aria-checked': String(snap.settings.backgroundImage === entry.id),
-                      'data-woodfish-background': entry.id,
-                      onClick: () => runtime.setBackgroundImage(entry.id),
-                    },
-                    h('span', {
-                      className: 'wf-bg-thumb',
-                      style: thumbs[entry.id]
-                        ? { backgroundImage: `url("${thumbs[entry.id]}")` }
-                        : undefined,
-                    }),
-                    h('span', { className: 'wf-bg-label', title: entry.name }, entry.name)
+                  bgTile(
+                    entry.id,
+                    entry.name,
+                    thumbs[entry.id] ? `url("${thumbs[entry.id]}")` : undefined
                   ),
                   h(
                     'button',
@@ -849,15 +665,12 @@ export function createWoodfishSettingsSection(
                       'aria-label': `删除 ${entry.name}`,
                       'data-woodfish-background-remove': entry.id,
                       disabled: uploading,
-                      onClick: () => {
-                        void handleRemoveBackground(entry.id);
-                      },
+                      onClick: () => void handleRemoveBg(entry.id),
                     },
                     '×'
                   )
                 )
               ),
-              // Upload tile
               h(
                 'button',
                 {
@@ -877,12 +690,10 @@ export function createWoodfishSettingsSection(
               accept: 'image/jpeg,image/png,image/webp',
               hidden: true,
               'data-woodfish-background-file': 'true',
-              onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-                const file = event.target.files?.[0];
-                event.target.value = '';
-                if (file) {
-                  void handleUpload(file);
-                }
+              onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void handleUpload(file);
               },
             }),
             bgStatus
@@ -892,75 +703,34 @@ export function createWoodfishSettingsSection(
                   bgStatus
                 )
               : null,
-            backgroundEffect
-              ? h(
-                  'div',
-                  { className: 'wf-effect-body' },
-                  ...renderParamRows(backgroundEffect, runtime)
-                )
-              : null
+            bgEffect ? div('wf-effect-body', ...renderParamRows(bgEffect, runtime)) : null
           )
         : null,
-
-      // Section 3: All effects dynamically rendered from effect.json manifests
       show('effects')
         ? h(
             'section',
             { className: 'wf-section', 'data-woodfish-section': 'effects' },
-            h(
-              'div',
-              { className: 'wf-section-head' },
-              h(
-                'div',
-                null,
-                h(
-                  'h3',
-                  { className: 'wf-section-title' },
-                  `视觉与动效参数（${otherEffects.length} 项）`
+            sectionHead(
+              `视觉与动效参数（${otherEffects.length} 项）`,
+              '每项效果均按其 effect.json 参数定义完整生成独立开关与全部可调控件，拖动即实时生效。',
+              div(
+                'wf-effect-actions',
+                btn(
+                  allExpanded ? '全部收起' : '展开全部参数',
+                  () =>
+                    setExpanded(allExpanded ? new Set() : new Set(otherEffects.map((e) => e.id))),
+                  { 'data-woodfish-expand-all': 'true' }
                 ),
-                h(
-                  'p',
-                  { className: 'wf-section-desc' },
-                  '每项效果均按其 effect.json 参数定义完整生成独立开关与全部可调控件，拖动即实时生效。'
-                )
-              ),
-              h(
-                'div',
-                { className: 'wf-effect-actions' },
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'wf-btn',
-                    'data-woodfish-expand-all': 'true',
-                    onClick: () => {
-                      if (allExpanded) {
-                        setExpanded(new Set());
-                      } else {
-                        setExpanded(new Set(otherEffects.map((effect) => effect.id)));
-                      }
-                    },
-                  },
-                  allExpanded ? '全部收起' : '展开全部参数'
-                ),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'wf-btn',
-                    'data-woodfish-effects-reset-all': 'true',
-                    onClick: () => runtime.resetAllEffects(),
-                  },
-                  '重置全部效果'
-                )
+                btn('重置全部效果', () => runtime.resetAllEffects(), {
+                  'data-woodfish-effects-reset-all': 'true',
+                })
               )
             ),
-            h(
-              'div',
-              { className: 'wf-effect-list' },
+            div(
+              'wf-effect-list',
               ...otherEffects.map((effect) => {
-                const paramCount = Object.keys(effect.manifest.params).length;
-                const isOpen = expanded.has(effect.id);
+                const count = Object.keys(effect.manifest.params).length;
+                const open = expanded.has(effect.id);
                 return h(
                   'div',
                   {
@@ -969,39 +739,36 @@ export function createWoodfishSettingsSection(
                     'data-woodfish-effect': effect.id,
                     'data-state': effect.state,
                   },
-                  h(
-                    'div',
-                    { className: 'wf-effect-head' },
-                    h(
-                      'div',
-                      { className: 'wf-effect-info' },
-                      h(
-                        'div',
-                        { className: 'wf-effect-title-row' },
+                  div(
+                    'wf-effect-head',
+                    div(
+                      'wf-effect-info',
+                      div(
+                        'wf-effect-title-row',
                         h('span', { className: 'wf-effect-name' }, effect.manifest.name),
                         h('span', { className: 'wf-effect-id' }, effect.id)
                       ),
                       effect.manifest.description
-                        ? h('div', { className: 'wf-effect-desc' }, effect.manifest.description)
+                        ? div('wf-effect-desc', effect.manifest.description)
                         : null,
-                      effect.error
-                        ? h('div', { className: 'wf-effect-error' }, `加载失败：${effect.error}`)
-                        : null
+                      effect.error ? div('wf-effect-error', `加载失败：${effect.error}`) : null
                     ),
-                    h(
-                      'div',
-                      { className: 'wf-effect-actions' },
-                      paramCount > 0
-                        ? h(
-                            'button',
+                    div(
+                      'wf-effect-actions',
+                      count > 0
+                        ? btn(
+                            open ? `收起参数（${count}）` : `参数（${count}）`,
+                            () =>
+                              setExpanded((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(effect.id)) next.delete(effect.id);
+                                else next.add(effect.id);
+                                return next;
+                              }),
                             {
-                              type: 'button',
-                              className: 'wf-btn',
-                              'aria-expanded': String(isOpen),
+                              'aria-expanded': String(open),
                               'data-woodfish-effect-toggle': effect.id,
-                              onClick: () => toggleExpanded(effect.id),
-                            },
-                            isOpen ? `收起参数（${paramCount}）` : `参数（${paramCount}）`
+                            }
                           )
                         : null,
                       renderSwitch(
@@ -1017,32 +784,21 @@ export function createWoodfishSettingsSection(
                       )
                     )
                   ),
-                  isOpen && paramCount > 0
+                  open && count > 0
                     ? h(
                         'div',
-                        {
-                          className: 'wf-effect-body',
-                          'data-woodfish-effect-body': effect.id,
-                        },
+                        { className: 'wf-effect-body', 'data-woodfish-effect-body': effect.id },
                         ...renderParamRows(effect, runtime),
-                        h(
-                          'div',
-                          { className: 'wf-effect-footer' },
+                        div(
+                          'wf-effect-footer',
                           h(
                             'span',
                             { className: 'wf-param-desc' },
                             `CSS 变量前缀：--woodfish-${effect.id}-*`
                           ),
-                          h(
-                            'button',
-                            {
-                              type: 'button',
-                              className: 'wf-btn',
-                              'data-woodfish-effect-reset': effect.id,
-                              onClick: () => runtime.resetEffect(effect.id),
-                            },
-                            '恢复此效果默认'
-                          )
+                          btn('恢复此效果默认', () => runtime.resetEffect(effect.id), {
+                            'data-woodfish-effect-reset': effect.id,
+                          })
                         )
                       )
                     : null
@@ -1051,25 +807,13 @@ export function createWoodfishSettingsSection(
             )
           )
         : null,
-
-      // Section 4: Custom CSS (user.css)
       show('css')
         ? h(
             'section',
             { className: 'wf-section', 'data-woodfish-section': 'css' },
-            h(
-              'div',
-              { className: 'wf-section-head' },
-              h(
-                'div',
-                null,
-                h('h3', { className: 'wf-section-title' }, '自定义 CSS（user.css）'),
-                h(
-                  'p',
-                  { className: 'wf-section-desc' },
-                  '挂载在页面最末、优先级最高，可直接覆盖任何 --woodfish-<效果>-<参数> 变量或 dsh 界面样式。'
-                )
-              )
+            sectionHead(
+              '自定义 CSS（user.css）',
+              '挂载在页面最末、优先级最高，可直接覆盖任何 --woodfish-<效果>-<参数> 变量或 dsh 界面样式。'
             ),
             h('textarea', {
               className: 'wf-css-editor',
@@ -1079,42 +823,28 @@ export function createWoodfishSettingsSection(
                 ':root {\n  --woodfish-caret-trail-color: #ff4d4f;\n  --woodfish-squircle-corners-scale: 1.9;\n}',
               'aria-label': '自定义 CSS',
               'data-woodfish-user-css-input': 'true',
-              onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => {
-                const next = event.target.value;
-                setCssDraft(next);
-                runtime.setUserCss(next, false);
+              onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+                setCssDraft(e.target.value);
+                runtime.setUserCss(e.target.value, false);
               },
             }),
-            h(
-              'div',
-              { className: 'wf-css-actions' },
+            div(
+              'wf-css-actions',
               h('span', { className: 'wf-param-desc' }, '输入后自动实时生效并持久保存。'),
-              h(
-                'div',
-                { className: 'wf-effect-actions' },
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'wf-btn',
-                    'data-woodfish-user-css-clear': 'true',
-                    onClick: () => {
-                      setCssDraft('');
-                      runtime.setUserCss('', true);
-                    },
+              div(
+                'wf-effect-actions',
+                btn(
+                  '清空 CSS',
+                  () => {
+                    setCssDraft('');
+                    runtime.setUserCss('', true);
                   },
-                  '清空 CSS'
+                  { 'data-woodfish-user-css-clear': 'true' }
                 ),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'wf-btn wf-btn-primary',
-                    'data-woodfish-user-css-apply': 'true',
-                    onClick: () => runtime.setUserCss(cssDraft, true),
-                  },
-                  '立即保存'
-                )
+                btn('立即保存', () => runtime.setUserCss(cssDraft, true), {
+                  className: 'wf-btn wf-btn-primary',
+                  'data-woodfish-user-css-apply': 'true',
+                })
               )
             )
           )

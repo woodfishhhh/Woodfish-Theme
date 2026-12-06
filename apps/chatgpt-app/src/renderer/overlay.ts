@@ -7,7 +7,6 @@ import {
   patchEffectValues,
 } from '@woodfish/theme-core';
 import {
-  startNativeCorners,
   EffectSource,
   EffectStatus,
   GradientContext,
@@ -22,6 +21,7 @@ import {
   createStyleManager,
   installController,
   resizeBackgroundImage,
+  startNativeCorners,
   startTextGradientEngine,
   uninstallController,
 } from '@woodfish/renderer-runtime';
@@ -63,47 +63,35 @@ import { DIFF_TOKEN_SELECTOR, isDiffToken, mapDiffColor, startDiffDecorator } fr
 import { CodexEffects, startCodexEffects } from './effects';
 import { startSettingsPanel } from './settingsPanel';
 
-/** How many elements each selector group matches right now. */
 export type SelectorReport = Record<CodexSelectorGroup, number>;
 
 export interface CodexOverlayController extends PageController {
   source: CodexOverlaySource;
-  /** Bundle identity; see CODEX_BUILD_ID. */
   build: string;
-  /**
-   * Applies new settings (and effects, when given) in place. Accepts untrusted input. A new
-   * `reload` value restarts every effect.
-   */
   update: (settings: unknown, effects?: unknown, reload?: unknown, userCss?: unknown) => void;
-  /** A copy of the settings in effect. */
   settings: () => CodexSettings;
-  /** Every effect with its state, values and error, for `woodfish codex effects`. */
   effects: () => EffectStatus[];
-  /** Selector hit counts, for `woodfish codex doctor`. */
   probe: () => SelectorReport;
-  /** Groups that should always be on screen but are missing (selector drift). */
   degraded: () => string[];
-  /** The watcher's answer to a background picture request. */
   backgroundReply: (nonce: string, reply: unknown) => void;
-  /** Scales a picture for `woodfish codex background set` (base64 in, WebP base64 out). */
   resizeBackground: (base64: string, type: string) => Promise<string>;
   dispose: () => void;
 }
 
-/** Text colors Codex derives from its theme; used when no token palette is on screen. */
 const ACCENT_VARIABLES = ['--app-color-text-accent', '--app-color-border-focus'];
-const DEGRADED_CHECK_DELAY_MS = 4000;
-/** Codex may still be starting (or showing its login screen) at the first check. */
-const DEGRADED_RECHECK_MS = 5000;
-const DEGRADED_MAX_CHECKS = 12;
-/** Sliders fire on every pixel; changes are saved once the hand rests. */
-const SAVE_DELAY_MS = 300;
+const PANEL_FOOTNOTE: Readonly<Record<CodexOverlaySource, string>> = {
+  cdp: '由 Woodfish 注入提供：主题和背景图片存在 %APPDATA%\\Woodfish\\codex.json，效果参数存在各效果文件夹的 params.json，所有 Codex 窗口同步。',
+  userscript:
+    '由 Woodfish 的 Codex++ 用户脚本提供，改动保存在本机的 Codex 中；效果文件改了之后需要重新运行 woodfish codex install-userscript。',
+};
+
+type Loose = Record<string, unknown>;
 
 function probeSelectors(): SelectorReport {
   const report = {} as SelectorReport;
-  for (const [group, definition] of Object.entries(CODEX_SELECTORS)) {
+  for (const [group, def] of Object.entries(CODEX_SELECTORS)) {
     report[group as CodexSelectorGroup] = document.querySelectorAll(
-      definition.selectors.join(', ')
+      def.selectors.join(', ')
     ).length;
   }
   return report;
@@ -111,58 +99,15 @@ function probeSelectors(): SelectorReport {
 
 function missingAlwaysPresentGroups(report: SelectorReport): string[] {
   return Object.entries(CODEX_SELECTORS)
-    .filter(
-      ([group, definition]) => definition.alwaysPresent && report[group as CodexSelectorGroup] === 0
-    )
-    .map(([group]) => group);
+    .filter(([g, d]) => d.alwaysPresent && report[g as CodexSelectorGroup] === 0)
+    .map(([g]) => g);
 }
 
 function themeSignature(helpers: { tokenPaletteSignature: () => string }): string {
   const style = getComputedStyle(document.documentElement);
-  return [
-    document.documentElement.getAttribute('data-theme') ?? '',
-    style.getPropertyValue('--app-color-text-accent'),
-    style.getPropertyValue('--app-color-background-surface'),
-    style.getPropertyValue('--color-codex-syntax-keyword'),
-    helpers.tokenPaletteSignature(),
-  ].join('|');
+  return `${document.documentElement.getAttribute('data-theme') ?? ''}|${style.getPropertyValue('--app-color-text-accent')}|${style.getPropertyValue('--app-color-background-surface')}|${style.getPropertyValue('--color-codex-syntax-keyword')}|${helpers.tokenPaletteSignature()}`;
 }
 
-function startEngine(
-  tokenSelector: string,
-  rootSelector: string,
-  view: CodexCoreView,
-  extra: {
-    observeDocument?: boolean;
-    acceptToken?: (token: HTMLElement) => boolean;
-    mapColor?: (cssColor: string) => string;
-    gradientContext?: () => GradientContext;
-  } = {}
-): TextGradientEngine {
-  return startTextGradientEngine({
-    tokenSelector,
-    rootSelector,
-    observeDocument: extra.observeDocument,
-    acceptToken: extra.acceptToken,
-    mapColor: extra.mapColor,
-    gradientContext: extra.gradientContext,
-    params: {
-      hueShift: view.codeGradient.hueShift,
-      lightnessDelta: view.codeGradient.lightnessDelta,
-      neutralChroma: view.codeGradient.neutralChroma,
-    },
-    accentVariables: ACCENT_VARIABLES,
-    themeAttributes: ['data-theme', 'class'],
-    themeSignature,
-  });
-}
-
-/** Code inside the composer is the user's own draft; never repaint it. */
-function outsideComposer(token: HTMLElement): boolean {
-  return token.closest('[data-codex-composer-root], [contenteditable="true"]') === null;
-}
-
-/** Reads the panel changes a Codex++ user script kept in localStorage. */
 export function readStoredPatch(): unknown {
   try {
     const raw = globalThis.localStorage?.getItem(CODEX_USERSCRIPT_STORAGE_KEY);
@@ -172,23 +117,14 @@ export function readStoredPatch(): unknown {
   }
 }
 
-type Loose = Record<string, unknown>;
-
-/** Merges two settings patches; effect values merge per effect, resets accumulate. */
 export function mergePatches(base: unknown, patch: CodexSettingsPatch): CodexSettingsPatch {
   const merged: CodexSettingsPatch =
     base !== null && typeof base === 'object' ? { ...(base as CodexSettingsPatch) } : {};
-  if (patch.palette) {
-    merged.palette = { ...merged.palette, ...patch.palette };
-  }
-  if (patch.backgroundImage !== undefined) {
-    merged.backgroundImage = patch.backgroundImage;
-  }
+  if (patch.palette) merged.palette = { ...merged.palette, ...patch.palette };
+  if (patch.backgroundImage !== undefined) merged.backgroundImage = patch.backgroundImage;
   for (const id of patch.reset ?? []) {
     merged.reset = [...new Set([...(merged.reset ?? []), id])];
-    if (merged.effects) {
-      delete merged.effects[id];
-    }
+    if (merged.effects) delete merged.effects[id];
   }
   for (const [id, values] of Object.entries(patch.effects ?? {})) {
     merged.effects = { ...merged.effects, [id]: { ...merged.effects?.[id], ...values } };
@@ -196,24 +132,15 @@ export function mergePatches(base: unknown, patch: CodexSettingsPatch): CodexSet
   return merged;
 }
 
-/**
- * Applies a stored user-script patch to the baked-in effects (a user script has no watcher
- * to write the effect folders, so its panel changes live in localStorage).
- */
 export function applyStoredEffects(effects: unknown, patch: unknown): unknown {
-  if (!Array.isArray(effects) || patch === null || typeof patch !== 'object') {
-    return effects;
-  }
+  if (!Array.isArray(effects) || patch === null || typeof patch !== 'object') return effects;
   const stored = patch as CodexSettingsPatch;
   return effects.map((entry: unknown) => {
     const source = entry as EffectSource;
-    if (!source || typeof source.id !== 'string' || !source.manifest) {
-      return entry;
-    }
-    let values = source.values;
-    if (stored.reset?.includes(source.id)) {
-      values = defaultEffectValues(source.manifest);
-    }
+    if (!source || typeof source.id !== 'string' || !source.manifest) return entry;
+    const values = stored.reset?.includes(source.id)
+      ? defaultEffectValues(source.manifest)
+      : source.values;
     const change = stored.effects?.[source.id];
     return change
       ? { ...source, values: patchEffectValues(source.manifest, values, change) }
@@ -222,31 +149,22 @@ export function applyStoredEffects(effects: unknown, patch: unknown): unknown {
 }
 
 function binding(name: string): ((payload: string) => void) | null {
-  const candidate = (globalThis as unknown as Loose)[name];
-  return typeof candidate === 'function' ? (candidate as (payload: string) => void) : null;
+  const fn = (globalThis as unknown as Loose)[name];
+  return typeof fn === 'function' ? (fn as (payload: string) => void) : null;
 }
 
-/** Normalizes the injected effects list (untrusted page data) into sources. */
 function readEffects(input: unknown): EffectSource[] | null {
-  if (!Array.isArray(input)) {
-    return null;
-  }
+  if (!Array.isArray(input)) return null;
   return input.filter(
-    (entry): entry is EffectSource =>
-      entry !== null &&
-      typeof entry === 'object' &&
-      typeof (entry as EffectSource).id === 'string' &&
-      typeof (entry as EffectSource).hash === 'string' &&
-      typeof (entry as EffectSource).manifest === 'object' &&
-      typeof (entry as EffectSource).values === 'object'
+    (e): e is EffectSource =>
+      e !== null &&
+      typeof e === 'object' &&
+      typeof (e as EffectSource).id === 'string' &&
+      typeof (e as EffectSource).hash === 'string' &&
+      typeof (e as EffectSource).manifest === 'object' &&
+      typeof (e as EffectSource).values === 'object'
   );
 }
-
-const PANEL_FOOTNOTE: Readonly<Record<CodexOverlaySource, string>> = {
-  cdp: '由 Woodfish 注入提供：主题和背景图片存在 %APPDATA%\\Woodfish\\codex.json，效果参数存在各效果文件夹的 params.json，所有 Codex 窗口同步。',
-  userscript:
-    '由 Woodfish 的 Codex++ 用户脚本提供，改动保存在本机的 Codex 中；效果文件改了之后需要重新运行 woodfish codex install-userscript。',
-};
 
 function createStyles(source: CodexOverlaySource): StyleManager {
   const head = (): ParentNode => document.head ?? document.documentElement;
@@ -259,17 +177,6 @@ function createStyles(source: CodexOverlaySource): StyleManager {
     : createStyleManager({ idPrefix: CODEX_STYLE_ID_PREFIX, container: head });
 }
 
-/** True for Ctrl+Alt+R (the 「刷新效果」 shortcut), on any keyboard layout. */
-function isReloadShortcut(event: KeyboardEvent): boolean {
-  return (
-    event.ctrlKey && event.altKey && !event.shiftKey && !event.metaKey && event.code === 'KeyR'
-  );
-}
-
-/**
- * Starts the Woodfish overlay in the Codex main window and publishes its controller.
- * Must run after `document.body` exists.
- */
 export function startCodexOverlay(
   input: unknown,
   source: CodexOverlaySource,
@@ -279,20 +186,19 @@ export function startCodexOverlay(
 ): CodexOverlayController {
   let settings = normalizeCodexSettings(input);
   const styles = createStyles(source);
-  let codeEngine: TextGradientEngine | null = null;
-  let diffEngine: TextGradientEngine | null = null;
   const ownership: Readonly<Record<string, string>> =
     source === 'userscript' ? { [CODEX_PLUS_NODE_ATTRIBUTE]: 'woodfish' } : {};
   const diffs = startDiffDecorator(ownership);
   const backgrounds = createBackgroundStore(source);
   const backgroundLayer = createBackgroundLayer(styles);
-  /** Values of the core effects (null: off or missing), filled by the effect host. */
   const core: Record<'code-gradient' | 'background' | 'squircle-corners', EffectValues | null> = {
     'squircle-corners': null,
     'code-gradient': null,
     background: null,
   };
-  let view = composeCodexCoreView(settings, core);
+  let view: CodexCoreView = composeCodexCoreView(settings, core);
+  let codeEngine: TextGradientEngine | null = null;
+  let diffEngine: TextGradientEngine | null = null;
   let stopCorners: (() => void) | undefined;
   let lastCodeParamsKey = '';
   let lastCodeThemeKey = '';
@@ -303,26 +209,19 @@ export function startCodexOverlay(
   let disposed = false;
   let saveTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
   let pendingPatch: CodexSettingsPatch = {};
-  // Assigned right below; they only call back after the controller exists.
   let panel: ReturnType<typeof startSettingsPanel> | null = null;
   let effects: CodexEffects | null = null;
+  let currentUserCss = typeof userCssInput === 'string' ? userCssInput : '';
+  const effectMeta = new Map<string, { hash: string; manifest: string; error?: string }>();
 
-  /** The Woodfish palette of the appearance mode Codex is in, if one is selected. */
-  function activePalette(): WoodfishPalette | null {
-    const mode = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
-    const slug = settings.palette[mode];
+  const activePalette = (): WoodfishPalette | null => {
+    const slug =
+      settings.palette[
+        document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark'
+      ];
     return slug ? findCodexPalette(slug) : null;
-  }
+  };
 
-  /** Diffs take the palette of the appearance mode Codex is in, if one is selected. */
-  function diffColor(cssColor: string): string {
-    return mapDiffColor(cssColor, activePalette());
-  }
-
-  /**
-   * A Woodfish palette brings its hand-tuned gradients; with Codex's own theme every color
-   * is derived, readable against the surface Codex actually draws.
-   */
   function gradientContext(): GradientContext {
     const palette = activePalette();
     if (palette) {
@@ -340,136 +239,111 @@ export function startCodexOverlay(
     };
   }
 
-  /** Loads the picture the layer should show; a missing saved picture falls back to 《彩云》. */
-  function applyBackgroundImage(): void {
-    const background = view.background;
-    // shortcut: the blurred copy is sized for the window at the time it is made; a later
-    // resize keeps it slightly off until the picture or blur changes.
-    const softKey = `${background.blur}|${background.saturate}|${background.size}`;
-    const soften = (picture: Blob): Promise<Blob> =>
-      blurBackgroundImage(picture, background, {
-        width: window.innerWidth,
-        height: window.innerHeight,
-      });
-    const request =
-      !background.enabled || background.image === CODEX_GRADIENT_BACKGROUND_ID
-        ? backgroundLayer.show(null, () => Promise.reject(new Error('none')), soften)
-        : backgroundLayer.show(
-            `${background.image}|${softKey}`,
-            () =>
-              backgrounds
-                .get(background.image)
-                .catch(() => backgrounds.get(CODEX_DEFAULT_BACKGROUND_ID)),
-            soften
-          );
-    request.catch(() => undefined);
-  }
-
-  function applyStyles(): void {
+  function applyCore(): void {
+    view = composeCodexCoreView(settings, core);
     styles.upsert(
       'settings',
       view.squircleCorners.enabled ? SMOOTH_SETTINGS_PANEL_CSS : SETTINGS_PANEL_CSS
     );
-    const wantNativeCorners = view.squircleCorners.enabled && view.squircleCorners.scanHardcoded;
-    if (wantNativeCorners && !stopCorners) stopCorners = startNativeCorners();
-    if (!wantNativeCorners && stopCorners) {
+    const wantCorners = view.squircleCorners.enabled && view.squircleCorners.scanHardcoded;
+    if (wantCorners && !stopCorners) stopCorners = startNativeCorners();
+    else if (!wantCorners && stopCorners) {
       stopCorners();
       stopCorners = undefined;
     }
     const css = buildCodexCss(view);
-    for (const name of CODEX_STYLE_NAMES) {
-      styles.upsert(name, css[name]);
-    }
+    for (const name of CODEX_STYLE_NAMES) styles.upsert(name, css[name]);
     diffs.setCss(buildDiffCss(view));
-  }
 
-  function applyEngines(): void {
+    const bg = view.background;
+    const soften = (pic: Blob): Promise<Blob> =>
+      blurBackgroundImage(pic, bg, { width: window.innerWidth, height: window.innerHeight });
+    const bgReq =
+      !bg.enabled || bg.image === CODEX_GRADIENT_BACKGROUND_ID
+        ? backgroundLayer.show(null, () => Promise.reject(new Error('none')), soften)
+        : backgroundLayer.show(
+            `${bg.image}|${bg.blur}|${bg.saturate}|${bg.size}`,
+            () =>
+              backgrounds.get(bg.image).catch(() => backgrounds.get(CODEX_DEFAULT_BACKGROUND_ID)),
+            soften
+          );
+    bgReq.catch(() => undefined);
+
     const wantCode = view.codeGradient.enabled || view.codeGlow.enabled;
-    const codeParamsKey = `${view.codeGradient.hueShift}|${view.codeGradient.lightnessDelta}|${view.codeGradient.neutralChroma}`;
-    const codeThemeKey = `${settings.palette.dark ?? ''}|${settings.palette.light ?? ''}`;
+    const paramsKey = `${view.codeGradient.hueShift}|${view.codeGradient.lightnessDelta}|${view.codeGradient.neutralChroma}`;
+    const themeKey = `${settings.palette.dark ?? ''}|${settings.palette.light ?? ''}`;
     if (wantCode && !codeEngine) {
-      codeEngine = startEngine(CODE_TOKEN_SELECTOR, CODE_ROOT_SELECTOR, view, {
-        acceptToken: outsideComposer,
+      const common = {
+        params: {
+          hueShift: view.codeGradient.hueShift,
+          lightnessDelta: view.codeGradient.lightnessDelta,
+          neutralChroma: view.codeGradient.neutralChroma,
+        },
         gradientContext,
+        accentVariables: ACCENT_VARIABLES,
+        themeAttributes: ['data-theme', 'class'] as const,
+        themeSignature,
+      };
+      codeEngine = startTextGradientEngine({
+        ...common,
+        tokenSelector: CODE_TOKEN_SELECTOR,
+        rootSelector: CODE_ROOT_SELECTOR,
+        acceptToken: (t) =>
+          t.closest('[data-codex-composer-root], [contenteditable="true"]') === null,
       });
-      diffEngine = startEngine(
-        DIFF_TOKEN_SELECTOR,
-        CODEX_SELECTORS.diff.selectors.join(', '),
-        view,
-        {
-          observeDocument: false,
-          acceptToken: isDiffToken,
-          mapColor: diffColor,
-          gradientContext,
-        }
-      );
+      diffEngine = startTextGradientEngine({
+        ...common,
+        tokenSelector: DIFF_TOKEN_SELECTOR,
+        rootSelector: CODEX_SELECTORS.diff.selectors.join(', '),
+        observeDocument: false,
+        acceptToken: isDiffToken,
+        mapColor: (c) => mapDiffColor(c, activePalette()),
+      });
       diffs.setEngine(diffEngine);
-      lastCodeParamsKey = codeParamsKey;
-      lastCodeThemeKey = codeThemeKey;
+      lastCodeParamsKey = paramsKey;
+      lastCodeThemeKey = themeKey;
     } else if (wantCode && codeEngine) {
-      if (codeParamsKey !== lastCodeParamsKey) {
-        lastCodeParamsKey = codeParamsKey;
-        lastCodeThemeKey = codeThemeKey;
+      if (paramsKey !== lastCodeParamsKey) {
+        lastCodeParamsKey = paramsKey;
+        lastCodeThemeKey = themeKey;
         codeEngine.update(view.codeGradient);
         diffEngine?.update(view.codeGradient);
-      } else if (codeThemeKey !== lastCodeThemeKey) {
-        lastCodeThemeKey = codeThemeKey;
+      } else if (themeKey !== lastCodeThemeKey) {
+        lastCodeThemeKey = themeKey;
         codeEngine.refresh();
         diffEngine?.refresh();
       }
     } else if (!wantCode && codeEngine) {
       codeEngine.dispose();
-      codeEngine = null;
       diffEngine?.dispose();
-      diffEngine = null;
+      codeEngine = diffEngine = null;
       diffs.setEngine(null);
-      lastCodeParamsKey = '';
-      lastCodeThemeKey = '';
+      lastCodeParamsKey = lastCodeThemeKey = '';
     }
-    if (!codeEngine) {
-      clearTextGradientMarks();
-    }
-  }
-
-  /** Recomputes everything the core draws (palette, code gradient, background). */
-  function applyCore(): void {
-    view = composeCodexCoreView(settings, core);
-    applyStyles();
-    applyBackgroundImage();
-    applyEngines();
-  }
-
-  let currentUserCss = typeof userCssInput === 'string' ? userCssInput : '';
-  const effectMeta = new Map<string, { hash: string; manifest: string; error?: string }>();
-
-  function hasPendingDraft(): boolean {
-    return saveTimer !== null || Object.keys(pendingPatch).length > 0;
+    if (!codeEngine) clearTextGradientMarks();
   }
 
   function effectsListChanged(list: readonly EffectSource[]): boolean {
     const current = effects?.host.status() ?? [];
-    if (list.length !== effectMeta.size || list.length !== current.length) {
-      return true;
-    }
-    const byId = new Map(current.map((status) => [status.id, status]));
-    for (const source of list) {
-      const meta = effectMeta.get(source.id);
-      const status = byId.get(source.id);
+    if (list.length !== effectMeta.size || list.length !== current.length) return true;
+    const byId = new Map(current.map((s) => [s.id, s]));
+    for (const s of list) {
+      const meta = effectMeta.get(s.id);
+      const st = byId.get(s.id);
       if (
         !meta ||
-        !status ||
-        meta.hash !== source.hash ||
-        meta.error !== source.error ||
-        meta.manifest !== JSON.stringify(source.manifest)
+        !st ||
+        meta.hash !== s.hash ||
+        meta.error !== s.error ||
+        meta.manifest !== JSON.stringify(s.manifest)
       ) {
         return true;
       }
-      const nextValues = normalizeEffectValues(source.manifest, source.values);
-      const prevValues = status.values;
-      const keys = Object.keys(nextValues);
+      const nextVals = normalizeEffectValues(s.manifest, s.values);
+      const keys = Object.keys(nextVals);
       if (
-        keys.length !== Object.keys(prevValues).length ||
-        keys.some((key) => nextValues[key] !== prevValues[key])
+        keys.length !== Object.keys(st.values).length ||
+        keys.some((k) => nextVals[k] !== st.values[k])
       ) {
         return true;
       }
@@ -478,32 +352,16 @@ export function startCodexOverlay(
   }
 
   function applyEffects(list: EffectSource[]): void {
-    if (!effects) {
-      return;
-    }
+    if (!effects) return;
     effectMeta.clear();
-    for (const entry of list) {
-      effectMeta.set(entry.id, {
-        hash: entry.hash,
-        manifest: JSON.stringify(entry.manifest),
-        error: entry.error,
-      });
-    }
+    for (const e of list)
+      effectMeta.set(e.id, { hash: e.hash, manifest: JSON.stringify(e.manifest), error: e.error });
     applyingEffects = true;
     try {
       effects.host.apply(list);
     } finally {
       applyingEffects = false;
     }
-  }
-
-  /** Saves a change: the watcher writes the files (CDP); a user script keeps localStorage. */
-  function persist(patch: CodexSettingsPatch): void {
-    pendingPatch = mergePatches(pendingPatch, patch);
-    if (saveTimer !== null) {
-      globalThis.clearTimeout(saveTimer);
-    }
-    saveTimer = globalThis.setTimeout(flushSave, SAVE_DELAY_MS);
   }
 
   function flushSave(): void {
@@ -513,47 +371,24 @@ export function startCodexOverlay(
     }
     const patch = pendingPatch;
     pendingPatch = {};
-    if (Object.keys(patch).length === 0) {
-      return;
-    }
-    if (source === 'cdp') {
-      binding(CODEX_SETTINGS_BINDING)?.(JSON.stringify(patch));
-      return;
-    }
+    if (!Object.keys(patch).length) return;
+    if (source === 'cdp') return void binding(CODEX_SETTINGS_BINDING)?.(JSON.stringify(patch));
     try {
       globalThis.localStorage?.setItem(
         CODEX_USERSCRIPT_STORAGE_KEY,
         JSON.stringify(mergePatches(readStoredPatch(), patch))
       );
     } catch {
-      // Storage unavailable: the change still applies until Codex reloads.
+      // Storage unavailable.
     }
   }
 
-  function changeSettings(patch: CodexSettingsPatch): void {
-    settings = applyCodexSettingsPatch(settings, patch);
-    applyCore();
-    effects?.host.themeChanged();
-    persist(patch);
+  function persist(patch: CodexSettingsPatch): void {
+    pendingPatch = mergePatches(pendingPatch, patch);
+    if (saveTimer !== null) globalThis.clearTimeout(saveTimer);
+    saveTimer = globalThis.setTimeout(flushSave, 300);
   }
 
-  function changeEffect(id: string, values: Loose): void {
-    effects?.host.preview(id, values);
-    persist({ effects: { [id]: values } });
-    panel?.refresh();
-  }
-
-  function resetEffects(id: string | null): void {
-    const statuses = effects?.host.status() ?? [];
-    const ids = id === null ? statuses.map((status) => status.id) : [id];
-    for (const target of statuses.filter((status) => ids.includes(status.id))) {
-      effects?.host.preview(target.id, defaultEffectValues(target.manifest));
-    }
-    persist({ reset: ids });
-    panel?.refresh();
-  }
-
-  /** Asks the watcher for `action` (only a CDP injection has one); false when it is not there. */
   function ask(action: 'reload' | 'open-user-css' | 'reset-user-css'): boolean {
     const call = binding(CODEX_RELOAD_BINDING);
     if (!call) {
@@ -572,80 +407,61 @@ export function startCodexOverlay(
         }
       : null;
 
-  /** The user's user.css (effects folder): a string replaces it, anything else keeps it. */
-  function applyUserCss(css: unknown): void {
-    if (typeof css === 'string') {
-      effects?.host.setUserCss(css);
-    }
-  }
-
-  function onKeyDown(event: KeyboardEvent): void {
-    if (isReloadShortcut(event)) {
-      event.preventDefault();
-      event.stopPropagation();
+  const onKeyDown = (e: KeyboardEvent): void => {
+    if (e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey && e.code === 'KeyR') {
+      e.preventDefault();
+      e.stopPropagation();
       reload?.();
     }
-  }
+  };
 
-  /** Marks missing groups; re-checks for a while, since the first check can be too early. */
   function markDegraded(): void {
     degradedTimer = null;
     degradedChecks += 1;
     const missing = missingAlwaysPresentGroups(probeSelectors());
-    if (missing.length === 0) {
+    if (!missing.length) {
       delete document.documentElement.dataset[CODEX_DATASET.degraded];
       return;
     }
     document.documentElement.dataset[CODEX_DATASET.degraded] = missing.join(',');
-    if (degradedChecks < DEGRADED_MAX_CHECKS) {
-      degradedTimer = globalThis.setTimeout(markDegraded, DEGRADED_RECHECK_MS);
-    }
+    if (degradedChecks < 12) degradedTimer = globalThis.setTimeout(markDegraded, 5000);
   }
 
   const controller: CodexOverlayController = {
     version: CODEX_ADAPTER_VERSION,
     source,
     build: CODEX_BUILD_ID,
-    update: (next: unknown, nextEffects?: unknown, reload?: unknown, userCss?: unknown): void => {
-      if (disposed) {
-        return;
-      }
-      const draft = hasPendingDraft();
-      const incomingSettings = normalizeCodexSettings(next);
-      const nextSettings = draft
-        ? applyCodexSettingsPatch(incomingSettings, pendingPatch)
-        : incomingSettings;
+    update(next, nextEffects, reloadVal, userCss): void {
+      if (disposed) return;
+      const draft = saveTimer !== null || Object.keys(pendingPatch).length > 0;
+      const incoming = normalizeCodexSettings(next);
+      const nextSettings = draft ? applyCodexSettingsPatch(incoming, pendingPatch) : incoming;
       const settingsChanged = JSON.stringify(nextSettings) !== JSON.stringify(settings);
       const userCssChanged = typeof userCss === 'string' && userCss !== currentUserCss;
       const rawList = readEffects(nextEffects);
-      const reloaded = Boolean(rawList && reload !== reloadToken);
+      const reloaded = Boolean(rawList && reloadVal !== reloadToken);
       const effectiveList =
         rawList && draft ? (applyStoredEffects(rawList, pendingPatch) as EffectSource[]) : rawList;
       const effectsChanged = effectiveList !== null && effectsListChanged(effectiveList);
-      if (!reloaded && !settingsChanged && !userCssChanged && !effectsChanged) {
-        return;
-      }
+      if (!reloaded && !settingsChanged && !userCssChanged && !effectsChanged) return;
       settings = nextSettings;
       if (typeof userCss === 'string') {
         currentUserCss = userCss;
-        applyUserCss(userCss);
+        effects?.host.setUserCss(userCss);
       }
       if (effectiveList && reloaded) {
-        // A reload was asked for: start every effect afresh (failed ones get another try).
-        reloadToken = reload;
+        reloadToken = reloadVal;
         applyEffects([]);
       }
-      if (effectiveList && (reloaded || effectsChanged)) {
-        applyEffects(effectiveList);
-      }
+      if (effectiveList && (reloaded || effectsChanged)) applyEffects(effectiveList);
       applyCore();
       effects?.host.themeChanged();
       panel?.refresh();
       if (reloaded || userCssChanged || (effectiveList && effectsChanged)) {
-        const failed = effects?.host.status().filter((status) => status.state === 'failed') ?? [];
+        const failed = effects?.host.status().filter((s) => s.state === 'failed') ?? [];
         panel?.say(
-          failed.length > 0
-            ? `已刷新；${failed.length} 个效果加载失败：${failed.map((status) => status.id).join('、')}`
+          failed.length
+            ? `已刷新；${failed.length} 个效果加载失败：${failed.map((s) => s.id).join('、')}`
             : '已刷新'
         );
       }
@@ -654,28 +470,19 @@ export function startCodexOverlay(
     effects: () => effects?.host.status() ?? [],
     probe: probeSelectors,
     degraded: () => missingAlwaysPresentGroups(probeSelectors()),
-    backgroundReply: (nonce: string, reply: unknown): void => backgrounds.reply(nonce, reply),
-    resizeBackground: async (base64: string, type: string): Promise<string> =>
+    backgroundReply: (nonce, reply) => backgrounds.reply(nonce, reply),
+    resizeBackground: async (base64, type) =>
       blobToBase64(await resizeBackgroundImage(base64ToBlob(base64, type))),
-    dispose: (): void => {
-      if (disposed) {
-        return;
-      }
+    dispose(): void {
+      if (disposed) return;
       flushSave();
       disposed = true;
-      // Each step runs even if an earlier one throws: the page must end up clean.
       const steps: Array<() => void> = [
         (): void => {
-          if (saveTimer !== null) {
-            globalThis.clearTimeout(saveTimer);
-            saveTimer = null;
-          }
+          if (saveTimer !== null) globalThis.clearTimeout(saveTimer);
         },
         (): void => {
-          if (degradedTimer !== null) {
-            globalThis.clearTimeout(degradedTimer);
-            degradedTimer = null;
-          }
+          if (degradedTimer !== null) globalThis.clearTimeout(degradedTimer);
         },
         (): void => document.removeEventListener('keydown', onKeyDown, true),
         (): void => stopCorners?.(),
@@ -689,21 +496,21 @@ export function startCodexOverlay(
         (): void => clearTextGradientMarks(),
         (): void => styles.removeAll(),
         (): void => {
-          const dataset = document.documentElement.dataset;
-          delete dataset[CODEX_DATASET.active];
-          delete dataset[CODEX_DATASET.source];
-          delete dataset[CODEX_DATASET.degraded];
+          const d = document.documentElement.dataset;
+          delete d[CODEX_DATASET.active];
+          delete d[CODEX_DATASET.source];
+          delete d[CODEX_DATASET.degraded];
         },
       ];
       for (const step of steps) {
         try {
           step();
         } catch {
-          // Best effort; continue cleaning up.
+          // Continue cleanup.
         }
       }
-      codeEngine = null;
-      diffEngine = null;
+      saveTimer = degradedTimer = null;
+      codeEngine = diffEngine = null;
       uninstallController(CODEX_CONTROLLER_KEY, controller);
     },
   };
@@ -712,29 +519,44 @@ export function startCodexOverlay(
     settings: () => settings,
     nodeAttributes: ownership,
     idPrefix: `${source === 'userscript' ? CODEX_PLUS_STYLE_ID_PREFIX : CODEX_STYLE_ID_PREFIX}fx-`,
-    core: (name: string, values: EffectValues | null): void => {
+    core(name, values): void {
       if (name === 'code-gradient' || name === 'background' || name === 'squircle-corners') {
         core[name] = values;
-        if (!applyingEffects) {
-          applyCore();
-        }
+        if (!applyingEffects) applyCore();
       }
     },
-    onError: (id: string, message: string): void => {
+    onError(id, message): void {
       binding(CODEX_LOG_BINDING)?.(JSON.stringify({ id, message }));
       panel?.refresh();
     },
   });
-  applyUserCss(userCssInput);
+  if (typeof userCssInput === 'string') effects.host.setUserCss(userCssInput);
   applyEffects(readEffects(effectsInput) ?? []);
   applyCore();
   panel = startSettingsPanel({
     settings: () => settings,
-    change: changeSettings,
+    change(patch): void {
+      settings = applyCodexSettingsPatch(settings, patch);
+      applyCore();
+      effects?.host.themeChanged();
+      persist(patch);
+    },
     effects: {
       effects: () => effects?.host.status() ?? [],
-      change: changeEffect,
-      reset: resetEffects,
+      change(id, values): void {
+        effects?.host.preview(id, values);
+        persist({ effects: { [id]: values } });
+        panel?.refresh();
+      },
+      reset(id): void {
+        const statuses = effects?.host.status() ?? [];
+        const ids = id === null ? statuses.map((s) => s.id) : [id];
+        for (const t of statuses.filter((s) => ids.includes(s.id))) {
+          effects?.host.preview(t.id, defaultEffectValues(t.manifest));
+        }
+        persist({ reset: ids });
+        panel?.refresh();
+      },
       reload,
       location: '%APPDATA%\\Woodfish\\effects',
       userCss:
@@ -752,6 +574,6 @@ export function startCodexOverlay(
   document.addEventListener('keydown', onKeyDown, true);
   document.documentElement.dataset[CODEX_DATASET.active] = CODEX_ADAPTER_VERSION;
   document.documentElement.dataset[CODEX_DATASET.source] = source;
-  degradedTimer = globalThis.setTimeout(markDegraded, DEGRADED_CHECK_DELAY_MS);
+  degradedTimer = globalThis.setTimeout(markDegraded, 4000);
   return installController(CODEX_CONTROLLER_KEY, controller);
 }

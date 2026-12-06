@@ -15,122 +15,80 @@ import {
   patchEffectValues,
   sanitizeCustomCssRules,
 } from '@woodfish/theme-core';
-import {
-  SquircleShape,
-  normalizeSquircleScale,
-  normalizeSquircleShape,
-} from '@woodfish/renderer-runtime';
+import { SquircleView, normalizeSquircleView } from '@woodfish/renderer-runtime';
 import { DshPersistedConfig } from './protocol';
 
 export type DshMode = PaletteTone;
-
-/** Bundled default window picture 《彩云》. */
 export const DSH_DEFAULT_BACKGROUND_ID = 'caiyun';
-/** Smooth CSS gradient fill built from 《彩云》's palette. */
 export const DSH_GRADIENT_BACKGROUND_ID = 'gradient';
-
 export type DshBackgroundId = string;
+export type DshEffectOverrides = Record<string, Record<string, number | boolean | string>>;
+export type DshSquircleView = SquircleView;
 
 const CUSTOM_BACKGROUND_ID = /^[a-f0-9]{16}$/;
+const PALETTE_BY_SLUG = new Map(WOODFISH_PALETTES.map((p) => [p.slug, p]));
 
-/** Per-effect overrides stored by the native plugin (`enabled` plus any effect parameter). */
-export type DshEffectOverrides = Record<string, Record<string, number | boolean | string>>;
-
-/** Complete Woodfish settings owned by the native dsh plugin. */
 export interface DshSettings {
-  /**
-   * Woodfish palette slug per dsh appearance mode; `null` keeps dsh's own colors. Any
-   * palette in theme-core's `WOODFISH_PALETTES` made for that mode is accepted.
-   */
   palette: { dark: string | null; light: string | null };
-  /** Background source: `'caiyun'`, `'gradient'`, or an uploaded 16-hex image id. */
   backgroundImage: DshBackgroundId;
-  /** Extra CSS appended after core styles, sanitized like the VS Code custom rules. */
   customCss: string[];
-  /** Highest-priority `user.css` text mounted in `<body>` to override CSS variables and rules. */
   userCss: string;
-  /** Per-effect parameter overrides persisted via `@deepseek-ai/dsh-settings`. */
   effects: DshEffectOverrides;
 }
 
-/** Parameterized squircle corners view derived from the `squircle-corners` core effect. */
-export interface DshSquircleView {
-  enabled: boolean;
-  scale: number;
-  shape: SquircleShape;
-  scanHardcoded: boolean;
-}
-
 type Loose = Record<string, unknown>;
+const isObject = (v: unknown): v is Loose =>
+  v !== null && typeof v === 'object' && !Array.isArray(v);
+const section = (input: unknown, key: string): Loose => {
+  const v = isObject(input) ? input[key] : undefined;
+  return isObject(v) ? v : {};
+};
 
-function isObject(value: unknown): value is Loose {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function section(input: unknown, key: string): Loose {
-  const value = isObject(input) ? input[key] : undefined;
-  return isObject(value) ? value : {};
-}
-
-/** The Woodfish palettes made for `mode`, in theme-core order. */
 export function dshPalettes(mode: DshMode): WoodfishPalette[] {
-  return WOODFISH_PALETTES.filter((palette) => palette.type === mode);
+  return WOODFISH_PALETTES.filter((p) => p.type === mode);
 }
 
-/** The palette for `slug`, or `undefined` if theme-core has no such palette. */
 export function findDshPalette(slug: string): WoodfishPalette | undefined {
-  return WOODFISH_PALETTES.find((palette) => palette.slug === slug);
+  return PALETTE_BY_SLUG.get(slug);
 }
 
-/** The default palette of a mode: the first one theme-core lists for it. */
 export function defaultDshPalette(mode: DshMode): string | null {
   return dshPalettes(mode)[0]?.slug ?? null;
 }
 
 function paletteFor(mode: DshMode, value: unknown, fallback: string | null): string | null {
-  if (value === null || value === '') {
-    return null;
-  }
-  return typeof value === 'string' && findDshPalette(value)?.type === mode ? value : fallback;
+  if (value === null || value === '') return null;
+  return typeof value === 'string' && PALETTE_BY_SLUG.get(value)?.type === mode ? value : fallback;
 }
 
 export function normalizeBackgroundId(value: unknown): DshBackgroundId {
-  if (value === DSH_DEFAULT_BACKGROUND_ID || value === DSH_GRADIENT_BACKGROUND_ID) {
-    return value;
-  }
-  if (typeof value === 'string' && CUSTOM_BACKGROUND_ID.test(value)) {
-    return value;
-  }
-  return DSH_DEFAULT_BACKGROUND_ID;
+  return value === DSH_DEFAULT_BACKGROUND_ID ||
+    value === DSH_GRADIENT_BACKGROUND_ID ||
+    (typeof value === 'string' && CUSTOM_BACKGROUND_ID.test(value))
+    ? value
+    : DSH_DEFAULT_BACKGROUND_ID;
 }
 
 function normalizeEffectOverrides(input: unknown): DshEffectOverrides {
-  if (!isObject(input)) {
-    return {};
-  }
+  if (!isObject(input)) return {};
   const result: DshEffectOverrides = {};
   for (const [id, rawValues] of Object.entries(input)) {
-    if (!isEffectId(id) || !isObject(rawValues)) {
-      continue;
-    }
+    if (!isEffectId(id) || !isObject(rawValues)) continue;
     const clean: Record<string, number | boolean | string> = {};
-    for (const [key, value] of Object.entries(rawValues)) {
+    for (const [key, v] of Object.entries(rawValues)) {
       if (
-        typeof value === 'boolean' ||
-        typeof value === 'string' ||
-        (typeof value === 'number' && Number.isFinite(value))
+        typeof v === 'boolean' ||
+        typeof v === 'string' ||
+        (typeof v === 'number' && Number.isFinite(v))
       ) {
-        clean[key] = value;
+        clean[key] = v;
       }
     }
-    if (Object.keys(clean).length > 0) {
-      result[id] = clean;
-    }
+    if (Object.keys(clean).length) result[id] = clean;
   }
   return result;
 }
 
-/** Turns untrusted settings input into complete, safe Woodfish dsh settings. */
 export function normalizeDshSettings(input: unknown = {}): DshSettings {
   const palette = section(input, 'palette');
   const rawCustom = isObject(input) ? input.customCss : undefined;
@@ -156,17 +114,12 @@ export function normalizeDshSettings(input: unknown = {}): DshSettings {
 }
 
 export const DEFAULT_DSH_SETTINGS: Readonly<DshSettings> = Object.freeze(normalizeDshSettings());
-
-/** Default flat persisted configuration matching the Host Cordis Config schema defaults. */
 export const DEFAULT_DSH_PERSISTED_CONFIG: Readonly<DshPersistedConfig> = Object.freeze(
   toPersistedConfig(DEFAULT_DSH_SETTINGS)
 );
 
-/** Converts flat Host settings (`@deepseek-ai/dsh-settings`) into rich `DshSettings`. */
 export function fromPersistedConfig(raw: unknown): DshSettings {
-  if (!isObject(raw)) {
-    return normalizeDshSettings();
-  }
+  if (!isObject(raw)) return normalizeDshSettings();
   let parsedEffects: unknown = {};
   if (typeof raw.effectsJson === 'string' && raw.effectsJson.trim() !== '') {
     try {
@@ -187,7 +140,6 @@ export function fromPersistedConfig(raw: unknown): DshSettings {
   });
 }
 
-/** Converts rich `DshSettings` into flat Host settings persisted by `@deepseek-ai/dsh-settings`. */
 export function toPersistedConfig(settings: DshSettings): DshPersistedConfig {
   const clean = normalizeDshSettings(settings);
   return {
@@ -200,22 +152,16 @@ export function toPersistedConfig(settings: DshSettings): DshPersistedConfig {
   };
 }
 
-/** Applies persisted per-effect parameter overrides onto a list of bundled effect sources. */
 export function applyDshEffectOverrides<
   T extends { id: string; manifest: EffectManifest; values: EffectValues },
 >(sources: readonly T[], overrides: DshEffectOverrides): T[] {
   return sources.map((source) => {
     const base = defaultEffectValues(source.manifest);
     const patch = overrides[source.id];
-    const values = patch ? patchEffectValues(source.manifest, base, patch) : base;
-    return { ...source, values };
+    return { ...source, values: patch ? patchEffectValues(source.manifest, base, patch) : base };
   });
 }
 
-/**
- * What the core engines (squircle corners, code & diff gradient, window background) need:
- * the settings plus the normalized values of their core effect definitions (`null`: off).
- */
 export interface DshCoreView {
   squircleCorners: DshSquircleView;
   palette: DshSettings['palette'];
@@ -234,43 +180,18 @@ export function composeDshCoreView(
     background?: EffectValues | null;
   }
 ): DshCoreView {
-  const squircle = core['squircle-corners'] ?? null;
   const code = core['code-gradient'] ?? null;
-  const background = core.background ?? null;
+  const bg = core.background ?? null;
   return {
-    squircleCorners: {
-      enabled: squircle !== null,
-      scale: normalizeSquircleScale(squircle?.scale),
-      shape: normalizeSquircleShape(squircle?.shape),
-      scanHardcoded: squircle?.scanHardcoded !== false,
-    },
+    squircleCorners: normalizeSquircleView(core['squircle-corners']),
     palette: settings.palette,
     backgroundImage: settings.backgroundImage,
-    codeGradient: {
-      enabled: code !== null,
-      ...normalizeTextGradient({
-        angle: code?.angle,
-        hueShift: code?.hueShift,
-        lightnessDelta: code?.lightnessDelta,
-        neutralChroma: code?.neutralChroma,
-      }),
-    },
+    codeGradient: { enabled: code !== null, ...normalizeTextGradient(code) },
     codeGlow: {
       enabled: code !== null && code.glow === true,
       ...normalizeGlow({ intensity: code?.glowIntensity }),
     },
-    background: {
-      enabled: background !== null,
-      ...normalizeBackground({
-        opacity: background?.opacity,
-        blur: background?.blur,
-        mask: background?.mask,
-        saturate: background?.saturate,
-        luminosity: background?.luminosity,
-        size: background?.size,
-        position: background?.position,
-      }),
-    },
+    background: { enabled: bg !== null, ...normalizeBackground(bg) },
     customCss: settings.customCss,
   };
 }

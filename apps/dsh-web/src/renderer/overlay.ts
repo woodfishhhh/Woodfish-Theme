@@ -38,53 +38,36 @@ import {
 } from '../settings';
 import { DshEffects, startDshEffects } from './effects';
 
-/** How many elements each selector group matches right now. */
 export type SelectorReport = Record<DshSelectorGroup, number>;
 
 export interface DshOverlayOptions {
-  /** Loads a background picture Blob by id (`'caiyun'` or a 16-hex uploaded image id). */
   loadBackground?: (id: string) => Promise<Blob>;
-  /** Invoked whenever palette settings change so the host ThemeRuntime can sync xterm & meta. */
   onPaletteChange?: (palette: DshSettings['palette']) => void;
 }
 
 export interface DshOverlayController extends PageController {
-  /** Bundle identity; see DSH_BUILD_ID. */
   build: string;
-  /**
-   * Applies new settings (and effects or `user.css`, when given) in place. Accepts
-   * untrusted input; it is normalized first.
-   */
   update: (settings: unknown, effects?: unknown, userCss?: unknown) => void;
-  /** Applies an immediate live preview patch to one effect without rebuilding the full list. */
   previewEffect: (id: string, patch: Record<string, unknown>) => EffectValues | null;
-  /** Updates `user.css` live in place and re-evaluates CSS variable overrides. */
   setUserCss: (css: string) => void;
-  /** A copy of the settings in effect. */
   settings: () => DshSettings;
-  /** Every effect with its state, values and error. */
   effects: () => EffectStatus[];
-  /** Selector hit counts, for diagnosing selector drift after a dsh update. */
   probe: () => SelectorReport;
-  /** Groups that should always be on screen but are missing (selector drift). */
   degraded: () => string[];
   dispose: () => void;
 }
 
-/** dsh's accent variables; used as the anchor hue when no token palette is on screen. */
 const ACCENT_VARIABLES = [
   '--dsw-alias-state-business-primary',
   '--dsw-alias-brand-primary-new-colorprimary-new-color',
 ];
-const DEGRADED_CHECK_DELAY_MS = 4000;
-const RESIZE_DEBOUNCE_MS = 200;
+
+const isDark = (): boolean => document.body?.hasAttribute('data-ds-dark-theme') ?? false;
 
 function probeSelectors(): SelectorReport {
   const report = {} as SelectorReport;
-  for (const [group, definition] of Object.entries(DSH_SELECTORS)) {
-    report[group as DshSelectorGroup] = document.querySelectorAll(
-      definition.selectors.join(', ')
-    ).length;
+  for (const [group, def] of Object.entries(DSH_SELECTORS)) {
+    report[group as DshSelectorGroup] = document.querySelectorAll(def.selectors.join(', ')).length;
   }
   return report;
 }
@@ -92,47 +75,28 @@ function probeSelectors(): SelectorReport {
 function missingAlwaysPresentGroups(): string[] {
   const report = probeSelectors();
   return Object.entries(DSH_SELECTORS)
-    .filter(
-      ([group, definition]) => definition.alwaysPresent && report[group as DshSelectorGroup] === 0
-    )
-    .map(([group]) => group);
-}
-
-function isDark(): boolean {
-  return document.body?.hasAttribute('data-ds-dark-theme') ?? false;
+    .filter(([g, d]) => d.alwaysPresent && report[g as DshSelectorGroup] === 0)
+    .map(([g]) => g);
 }
 
 function themeSignature(helpers: { tokenPaletteSignature: () => string }): string {
   const style = getComputedStyle(document.body ?? document.documentElement);
-  return [
-    isDark() ? 'dark' : 'light',
-    style.getPropertyValue('--dsw-alias-state-business-primary'),
-    style.getPropertyValue('--dsw-alias-bg-base'),
-    style.getPropertyValue('--shiki-token-keyword'),
-    helpers.tokenPaletteSignature(),
-  ].join('|');
+  return `${isDark() ? 'dark' : 'light'}|${style.getPropertyValue('--dsw-alias-state-business-primary')}|${style.getPropertyValue('--dsw-alias-bg-base')}|${style.getPropertyValue('--shiki-token-keyword')}|${helpers.tokenPaletteSignature()}`;
 }
 
-/** Normalizes an effect list into EffectSource entries. */
 function readEffects(input: unknown): EffectSource[] | null {
-  if (!Array.isArray(input)) {
-    return null;
-  }
+  if (!Array.isArray(input)) return null;
   return input.filter(
-    (entry): entry is EffectSource =>
-      entry !== null &&
-      typeof entry === 'object' &&
-      typeof (entry as EffectSource).id === 'string' &&
-      typeof (entry as EffectSource).hash === 'string' &&
-      typeof (entry as EffectSource).manifest === 'object' &&
-      typeof (entry as EffectSource).values === 'object'
+    (e): e is EffectSource =>
+      e !== null &&
+      typeof e === 'object' &&
+      typeof (e as EffectSource).id === 'string' &&
+      typeof (e as EffectSource).hash === 'string' &&
+      typeof (e as EffectSource).manifest === 'object' &&
+      typeof (e as EffectSource).values === 'object'
   );
 }
 
-/**
- * Starts the Woodfish overlay in a dsh page and publishes its controller. Must run after
- * `document.body` exists.
- */
 export function startDshOverlay(
   input: unknown,
   effectsInput?: unknown,
@@ -145,7 +109,6 @@ export function startDshOverlay(
     container: () => document.head ?? document.documentElement,
   });
   const backgroundLayer = createBackgroundLayer(styles);
-  /** Values of the core effects (null: off or missing), filled by the effect host. */
   const core: Record<'code-gradient' | 'background' | 'squircle-corners', EffectValues | null> = {
     'squircle-corners': null,
     'code-gradient': null,
@@ -163,11 +126,10 @@ export function startDshOverlay(
   let disposed = false;
   let effects: DshEffects | null = null;
 
-  /** The Woodfish palette of the appearance mode dsh is in, if one is selected. */
-  function activePalette(): WoodfishPalette | null {
+  const activePalette = (): WoodfishPalette | null => {
     const slug = settings.palette[isDark() ? 'dark' : 'light'];
     return slug === null ? null : (findDshPalette(slug) ?? null);
-  }
+  };
 
   function gradientContext(): GradientContext {
     const palette = activePalette();
@@ -187,42 +149,39 @@ export function startDshOverlay(
   }
 
   function applyBackgroundImage(): void {
-    const background = view.background;
+    const bg = view.background;
     const loader = options.loadBackground;
-    if (!background.enabled || view.backgroundImage === DSH_GRADIENT_BACKGROUND_ID || !loader) {
+    if (!bg.enabled || view.backgroundImage === DSH_GRADIENT_BACKGROUND_ID || !loader) {
       const none = (): Promise<Blob> => Promise.reject(new Error('none'));
       backgroundLayer.show(null, none, none).catch(() => undefined);
       return;
     }
     const id = view.backgroundImage;
-    const key = `${id}|${background.blur}|${background.saturate}|${background.size}|${window.innerWidth}x${window.innerHeight}`;
     backgroundLayer
       .show(
-        key,
+        `${id}|${bg.blur}|${bg.saturate}|${bg.size}|${window.innerWidth}x${window.innerHeight}`,
         () => loader(id),
         (blob) =>
-          blurBackgroundImage(blob, background, {
-            width: window.innerWidth,
-            height: window.innerHeight,
-          })
+          blurBackgroundImage(blob, bg, { width: window.innerWidth, height: window.innerHeight })
       )
       .catch(() => undefined);
   }
 
-  function applyNativeCorners(): void {
-    const want = view.squircleCorners.enabled && view.squircleCorners.scanHardcoded;
-    if (want && !stopNativeCorners) {
-      stopNativeCorners = startNativeCorners();
-    } else if (!want && stopNativeCorners) {
+  function applyCore(): void {
+    view = composeDshCoreView(settings, core);
+    const css = buildDshCss(view);
+    for (const name of DSH_STYLE_NAMES) styles.upsert(name, css[name]);
+    const wantCorners = view.squircleCorners.enabled && view.squircleCorners.scanHardcoded;
+    if (wantCorners && !stopNativeCorners) stopNativeCorners = startNativeCorners();
+    else if (!wantCorners && stopNativeCorners) {
       stopNativeCorners();
       stopNativeCorners = null;
     }
-  }
+    applyBackgroundImage();
 
-  function applyEngine(): void {
     const wantCode = view.codeGradient.enabled || view.codeGlow.enabled;
-    const codeParamsKey = `${view.codeGradient.hueShift}|${view.codeGradient.lightnessDelta}|${view.codeGradient.neutralChroma}`;
-    const codeThemeKey = `${settings.palette.dark ?? ''}|${settings.palette.light ?? ''}`;
+    const paramsKey = `${view.codeGradient.hueShift}|${view.codeGradient.lightnessDelta}|${view.codeGradient.neutralChroma}`;
+    const themeKey = `${settings.palette.dark ?? ''}|${settings.palette.light ?? ''}`;
     if (wantCode && !codeEngine) {
       codeEngine = startTextGradientEngine({
         tokenSelector: CODE_TOKEN_SELECTOR,
@@ -237,47 +196,28 @@ export function startDshOverlay(
         themeAttributes: ['data-ds-dark-theme', 'data-ds-theme-source', 'class'],
         themeSignature,
       });
-      lastCodeParamsKey = codeParamsKey;
-      lastCodeThemeKey = codeThemeKey;
+      lastCodeParamsKey = paramsKey;
+      lastCodeThemeKey = themeKey;
     } else if (wantCode && codeEngine) {
-      if (codeParamsKey !== lastCodeParamsKey) {
-        lastCodeParamsKey = codeParamsKey;
-        lastCodeThemeKey = codeThemeKey;
+      if (paramsKey !== lastCodeParamsKey) {
+        lastCodeParamsKey = paramsKey;
+        lastCodeThemeKey = themeKey;
         codeEngine.update(view.codeGradient);
-      } else if (codeThemeKey !== lastCodeThemeKey) {
-        lastCodeThemeKey = codeThemeKey;
+      } else if (themeKey !== lastCodeThemeKey) {
+        lastCodeThemeKey = themeKey;
         codeEngine.refresh();
       }
     } else if (!wantCode && codeEngine) {
       codeEngine.dispose();
       codeEngine = null;
-      lastCodeParamsKey = '';
-      lastCodeThemeKey = '';
+      lastCodeParamsKey = lastCodeThemeKey = '';
     }
-    if (!codeEngine) {
-      clearTextGradientMarks();
-    }
-  }
+    if (!codeEngine) clearTextGradientMarks();
 
-  function notifyPaletteChange(): void {
-    const key = `${settings.palette.dark ?? ''}|${settings.palette.light ?? ''}`;
-    if (key !== lastPaletteKey) {
-      lastPaletteKey = key;
+    if (themeKey !== lastPaletteKey) {
+      lastPaletteKey = themeKey;
       options.onPaletteChange?.({ ...settings.palette });
     }
-  }
-
-  /** Recomputes everything the core draws (palette, corners, code/diff gradient, background). */
-  function applyCore(): void {
-    view = composeDshCoreView(settings, core);
-    const css = buildDshCss(view);
-    for (const name of DSH_STYLE_NAMES) {
-      styles.upsert(name, css[name]);
-    }
-    applyNativeCorners();
-    applyBackgroundImage();
-    applyEngine();
-    notifyPaletteChange();
   }
 
   function applyEffects(list: EffectSource[]): void {
@@ -289,85 +229,49 @@ export function startDshOverlay(
     }
   }
 
-  function applyUserCss(css: unknown): void {
-    if (typeof css === 'string') {
-      effects?.host.setUserCss(css);
-    }
-  }
-
-  function onResize(): void {
-    if (!view.background.enabled || view.backgroundImage === DSH_GRADIENT_BACKGROUND_ID) {
-      return;
-    }
-    if (resizeTimer !== null) {
-      globalThis.clearTimeout(resizeTimer);
-    }
+  const onResize = (): void => {
+    if (!view.background.enabled || view.backgroundImage === DSH_GRADIENT_BACKGROUND_ID) return;
+    if (resizeTimer !== null) globalThis.clearTimeout(resizeTimer);
     resizeTimer = globalThis.setTimeout(() => {
       resizeTimer = null;
-      if (!disposed) {
-        applyBackgroundImage();
-      }
-    }, RESIZE_DEBOUNCE_MS);
-  }
-
-  function markDegraded(): void {
-    degradedTimer = null;
-    const missing = missingAlwaysPresentGroups();
-    if (missing.length === 0) {
-      delete document.documentElement.dataset[DSH_DATASET.degraded];
-    } else {
-      document.documentElement.dataset[DSH_DATASET.degraded] = missing.join(',');
-    }
-  }
+      if (!disposed) applyBackgroundImage();
+    }, 200);
+  };
 
   const controller: DshOverlayController = {
     version: DSH_ADAPTER_VERSION,
     build: DSH_BUILD_ID,
-    update: (next: unknown, nextEffects?: unknown, userCss?: unknown): void => {
-      if (disposed) {
-        return;
-      }
+    update(next, nextEffects, userCss): void {
+      if (disposed) return;
       settings = normalizeDshSettings(next);
-      applyUserCss(userCss ?? settings.userCss);
+      const css = userCss ?? settings.userCss;
+      if (typeof css === 'string') effects?.host.setUserCss(css);
       const list = readEffects(nextEffects);
-      if (list) {
-        applyEffects(list);
-      }
+      if (list) applyEffects(list);
       applyCore();
       effects?.host.themeChanged();
     },
-    previewEffect: (id: string, patch: Record<string, unknown>): EffectValues | null => {
-      if (disposed || !effects) {
-        return null;
-      }
-      return effects.host.preview(id, patch);
-    },
-    setUserCss: (css: string): void => {
-      if (disposed) {
-        return;
-      }
+    previewEffect: (id, patch) => (disposed || !effects ? null : effects.host.preview(id, patch)),
+    setUserCss(css): void {
+      if (disposed) return;
       settings = { ...settings, userCss: css };
-      applyUserCss(css);
+      effects?.host.setUserCss(css);
     },
     settings: () => normalizeDshSettings(settings),
     effects: () => effects?.host.status() ?? [],
     probe: probeSelectors,
     degraded: missingAlwaysPresentGroups,
-    dispose: (): void => {
-      if (disposed) {
-        return;
-      }
+    dispose(): void {
+      if (disposed) return;
       disposed = true;
       const steps: Array<() => void> = [
         (): void => {
-          if (degradedTimer !== null) {
-            globalThis.clearTimeout(degradedTimer);
-          }
-          if (resizeTimer !== null) {
-            globalThis.clearTimeout(resizeTimer);
-          }
-          window.removeEventListener('resize', onResize);
+          if (degradedTimer !== null) globalThis.clearTimeout(degradedTimer);
         },
+        (): void => {
+          if (resizeTimer !== null) globalThis.clearTimeout(resizeTimer);
+        },
+        (): void => window.removeEventListener('resize', onResize),
         (): void => stopNativeCorners?.(),
         (): void => effects?.dispose(),
         (): void => backgroundLayer.dispose(),
@@ -383,12 +287,10 @@ export function startDshOverlay(
         try {
           step();
         } catch {
-          // Best effort; continue cleaning up.
+          // Best effort cleanup.
         }
       }
-      stopNativeCorners = null;
-      codeEngine = null;
-      effects = null;
+      stopNativeCorners = codeEngine = effects = null;
       uninstallController(DSH_CONTROLLER_KEY, controller);
     },
   };
@@ -396,21 +298,25 @@ export function startDshOverlay(
   effects = startDshEffects({
     settings: () => settings,
     idPrefix: `${DSH_STYLE_ID_PREFIX}fx-`,
-    core: (name: string, values: EffectValues | null): void => {
+    core(name, values): void {
       if (name === 'code-gradient' || name === 'background' || name === 'squircle-corners') {
         core[name] = values;
-        if (!applyingEffects) {
-          applyCore();
-        }
+        if (!applyingEffects) applyCore();
       }
     },
     onError: (): void => undefined,
   });
   window.addEventListener('resize', onResize, { passive: true });
-  applyUserCss(userCssInput ?? settings.userCss);
+  const initialCss = userCssInput ?? settings.userCss;
+  if (typeof initialCss === 'string') effects.host.setUserCss(initialCss);
   applyEffects(readEffects(effectsInput) ?? []);
   applyCore();
   document.documentElement.dataset[DSH_DATASET.active] = DSH_ADAPTER_VERSION;
-  degradedTimer = globalThis.setTimeout(markDegraded, DEGRADED_CHECK_DELAY_MS);
+  degradedTimer = globalThis.setTimeout(() => {
+    degradedTimer = null;
+    const missing = missingAlwaysPresentGroups();
+    if (!missing.length) delete document.documentElement.dataset[DSH_DATASET.degraded];
+    else document.documentElement.dataset[DSH_DATASET.degraded] = missing.join(',');
+  }, 4000);
   return installController(DSH_CONTROLLER_KEY, controller);
 }

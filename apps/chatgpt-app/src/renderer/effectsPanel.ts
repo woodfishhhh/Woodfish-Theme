@@ -2,73 +2,51 @@ import { EffectStatus } from '@woodfish/renderer-runtime';
 import { EffectParamSpec } from '@woodfish/theme-core';
 import { Look, element, labelBlock } from './panelDom';
 
-/*
- * The 「效果插件」 card of the Woodfish settings section. It is built from each effect's
- * `effect.json`: a switch per effect and, unfolded, one control per parameter (slider,
- * switch, segmented choice or color). An effect someone (or an AI) adds to the effects
- * folder shows up here with its controls, nothing in Woodfish needs to change.
- */
-
 export interface EffectsPanelOptions {
   effects: () => EffectStatus[];
-  /** Applies values to one effect right away and saves them. */
   change: (id: string, values: Record<string, unknown>) => void;
-  /** Puts one effect (or all, with null) back to its defaults. */
   reset: (id: string | null) => void;
-  /** Reloads every effect from disk; null when this page cannot (no watcher). */
   reload: (() => void) | null;
-  /** Where the values are saved, shown in the card header. */
   location: string;
-  /**
-   * Opens `user.css` in the default editor / puts its template back (false when that did
-   * not reach the watcher); null when this page cannot (a user script).
-   */
   userCss: { open: () => boolean; reset: () => boolean } | null;
 }
 
 export interface EffectsCard {
   card: HTMLElement;
   sync: () => void;
-  /** Shows a short message under the header (e.g. after a reload). */
   say: (text: string) => void;
 }
 
-const STATE_TEXT: Readonly<Record<EffectStatus['state'], string>> = {
-  running: '',
-  core: '',
-  off: '',
-  failed: '加载失败',
-};
-/** Selects with this many options or fewer are shown as segmented buttons. */
 const SEGMENT_LIMIT = 4;
 
 function format(spec: EffectParamSpec, value: unknown): string {
-  if (typeof value !== 'number') {
-    return String(value);
-  }
+  if (typeof value !== 'number') return String(value);
   const step = spec.step ?? 1;
   const decimals = step >= 1 ? 0 : Math.min(3, String(step).split('.')[1]?.length ?? 2);
   return `${value.toFixed(decimals)}${spec.unit === 'deg' ? '°' : (spec.unit ?? '')}`;
 }
 
-function switchControl(label: string, attributes: Record<string, string>): HTMLButtonElement {
-  return element(
+function toHex(value: string): string {
+  if (/^#[0-9a-f]{6}$/i.test(value)) return value;
+  const s = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(value);
+  return s ? `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}` : '#ffffff';
+}
+
+const switchControl = (label: string, attrs: Record<string, string>): HTMLButtonElement =>
+  element(
     'button',
     'woodfish-settings-switch',
-    { type: 'button', role: 'switch', 'aria-checked': 'false', 'aria-label': label, ...attributes },
+    { type: 'button', role: 'switch', 'aria-checked': 'false', 'aria-label': label, ...attrs },
     [
       element('span', 'woodfish-settings-switch-track', { 'aria-hidden': 'true' }, [
         element('span', 'woodfish-settings-switch-thumb'),
       ]),
     ]
   );
-}
 
 function paramControl(id: string, key: string, spec: EffectParamSpec): HTMLElement {
   const data = { 'data-woodfish-effect-param': key, 'data-woodfish-effect-id': id };
-  if (spec.type === 'boolean') {
-    return switchControl(spec.label, data);
-  }
+  if (spec.type === 'boolean') return switchControl(spec.label, data);
   if (spec.type === 'number') {
     return element('div', 'woodfish-effect-slider', {}, [
       element('input', 'woodfish-background-range', {
@@ -94,32 +72,19 @@ function paramControl(id: string, key: string, spec: EffectParamSpec): HTMLEleme
       'div',
       'woodfish-effect-segments',
       { role: 'radiogroup', 'aria-label': spec.label, ...data },
-      options.map((option) =>
+      options.map((o) =>
         element(
           'button',
           'woodfish-effect-segment',
-          { type: 'button', role: 'radio', 'aria-checked': 'false', 'data-value': option.value },
-          [option.label]
+          { type: 'button', role: 'radio', 'aria-checked': 'false', 'data-value': o.value },
+          [o.label]
         )
       )
     );
   }
   const select = element('select', 'woodfish-effect-select', { 'aria-label': spec.label, ...data });
-  for (const option of options) {
-    select.append(element('option', '', { value: option.value }, [option.label]));
-  }
+  for (const o of options) select.append(element('option', '', { value: o.value }, [o.label]));
   return select;
-}
-
-/** Effect ids and parameter names are validated (letters, digits, dashes), so they are safe
- * inside attribute selectors without escaping. */
-/** A plain hex color for `<input type=color>` (it only takes #rrggbb). */
-function toHex(value: string): string {
-  if (/^#[0-9a-f]{6}$/i.test(value)) {
-    return value;
-  }
-  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(value);
-  return short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : '#ffffff';
 }
 
 export function buildEffectsCard(look: Look, options: EffectsPanelOptions): EffectsCard {
@@ -132,21 +97,24 @@ export function buildEffectsCard(look: Look, options: EffectsPanelOptions): Effe
   const status = element('div', 'woodfish-background-status', { role: 'status' });
   let signature = '';
 
+  const btn = (text: string, attrs: Record<string, string>, extraClass = ''): HTMLElement =>
+    element('button', `woodfish-background-button${extraClass}`, { type: 'button', ...attrs }, [
+      text,
+    ]);
+
   function effectGroup(effect: EffectStatus): HTMLElement {
     const { id, manifest } = effect;
-    const description = element('div', look.description, {}, [manifest.description]);
-    const error = element('div', 'woodfish-effect-error', { 'data-woodfish-effect-error': id });
+    const params = Object.entries(manifest.params);
     const left = element('div', look.rowLeft, {}, [
       element('div', look.labelWrap, {}, [
         element('div', look.label, {}, [
           manifest.name,
           element('span', 'woodfish-effect-id', {}, [` ${id}`]),
         ]),
-        description,
-        error,
+        element('div', look.description, {}, [manifest.description]),
+        element('div', 'woodfish-effect-error', { 'data-woodfish-effect-error': id }),
       ]),
     ]);
-    const params = Object.entries(manifest.params);
     const toggle = element(
       'button',
       'woodfish-effect-toggle',
@@ -187,114 +155,32 @@ export function buildEffectsCard(look: Look, options: EffectsPanelOptions): Effe
         ...rows,
         element('div', `${look.row} woodfish-effect-param woodfish-effect-reset-row`, {}, [
           element('div', look.description, {}, [`参数存在 ${id}\\params.json`]),
-          element(
-            'button',
-            'woodfish-background-button',
-            { type: 'button', 'data-woodfish-effect-reset': id },
-            ['恢复默认']
-          ),
+          btn('恢复默认', { 'data-woodfish-effect-reset': id }),
         ]),
       ]
     );
     return element('div', 'woodfish-effect', { 'data-woodfish-effect': id }, [head, body]);
   }
 
-  function header(): HTMLElement {
-    const buttons: HTMLElement[] = [];
-    if (options.reload) {
-      buttons.push(
-        element(
-          'button',
-          'woodfish-background-button woodfish-background-primary',
-          {
-            type: 'button',
-            'data-woodfish-effects-reload': '',
-          },
-          ['刷新效果']
-        )
-      );
-    }
-    buttons.push(
-      element(
-        'button',
-        'woodfish-background-button',
-        { type: 'button', 'data-woodfish-effects-reset-all': '' },
-        ['全部恢复默认']
-      )
-    );
-    return element('div', `${look.row} woodfish-effects-header`, {}, [
-      labelBlock(
-        look,
-        '效果插件',
-        `每个效果是一个文件夹（${options.location}），这里改的和 AI 改文件的是同一份参数。改了 effect.js 之后点「刷新效果」或按 Ctrl+Alt+R。`
-      ),
-      element('div', `${look.rowRight} woodfish-background-buttons`, {}, buttons),
-      status,
-    ]);
-  }
-
-  function userCssRow(): HTMLElement {
-    const buttons = options.userCss
-      ? [
-          element(
-            'button',
-            'woodfish-background-button',
-            { type: 'button', 'data-woodfish-user-css': 'open' },
-            ['打开 user.css']
-          ),
-          element(
-            'button',
-            'woodfish-background-button',
-            { type: 'button', 'data-woodfish-user-css': 'reset' },
-            ['恢复默认']
-          ),
-        ]
-      : [];
-    return element('div', `${look.row} woodfish-effects-user-css`, {}, [
-      labelBlock(
-        look,
-        '自定义 CSS（user.css）',
-        `${options.location}\\user.css 最后加载、优先级最高，保存后一两秒生效，升级不会覆盖。写一行 :root { --woodfish-caret-trail-color: #ff4d4f; } 就能换光标拖尾的颜色；所有变量和例子在效果文件夹的 README.md。${options.userCss ? '' : '用户脚本模式下改完要重新运行 woodfish codex install-userscript。'}`
-      ),
-      element('div', `${look.rowRight} woodfish-background-buttons`, {}, buttons),
-    ]);
-  }
-
-  function render(effects: EffectStatus[]): void {
-    card.replaceChildren(header(), userCssRow(), ...effects.map(effectGroup));
-    for (const id of expanded) {
-      unfold(id, true);
-    }
-  }
-
   function unfold(id: string, open: boolean): void {
     const body = card.querySelector<HTMLElement>(`[data-woodfish-effect-body="${id}"]`);
     const toggle = card.querySelector<HTMLElement>(`[data-woodfish-effect-toggle="${id}"]`);
-    if (!body || !toggle) {
-      return;
-    }
+    if (!body || !toggle) return;
     body.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
-    if (open) {
-      expanded.add(id);
-    } else {
-      expanded.delete(id);
-    }
+    if (open) expanded.add(id);
+    else expanded.delete(id);
   }
 
   function syncValues(effect: EffectStatus): void {
     const group = card.querySelector<HTMLElement>(`[data-woodfish-effect="${effect.id}"]`);
-    if (!group) {
-      return;
-    }
+    if (!group) return;
     group.dataset.state = effect.state;
     group
       .querySelector('[data-woodfish-effect-switch]')
       ?.setAttribute('aria-checked', String(effect.values.enabled));
-    const error = group.querySelector<HTMLElement>('[data-woodfish-effect-error]');
-    if (error) {
-      error.textContent = effect.error ? `${STATE_TEXT.failed}：${effect.error}` : '';
-    }
+    const err = group.querySelector<HTMLElement>('[data-woodfish-effect-error]');
+    if (err) err.textContent = effect.error ? `加载失败：${effect.error}` : '';
     for (const [key, spec] of Object.entries(effect.manifest.params)) {
       const value = effect.values[key];
       group
@@ -305,116 +191,128 @@ export function buildEffectsCard(look: Look, options: EffectsPanelOptions): Effe
       if (!control || (control instanceof HTMLInputElement && control === document.activeElement)) {
         continue;
       }
-      if (spec.type === 'boolean') {
-        control.setAttribute('aria-checked', String(value === true));
-      } else if (control instanceof HTMLInputElement) {
+      if (spec.type === 'boolean') control.setAttribute('aria-checked', String(value === true));
+      else if (control instanceof HTMLInputElement) {
         control.value = spec.type === 'color' ? toHex(String(value)) : String(value);
-      } else if (control instanceof HTMLSelectElement) {
-        control.value = String(value);
-      } else {
-        for (const segment of control.querySelectorAll<HTMLElement>('[data-value]')) {
-          segment.setAttribute('aria-checked', String(segment.dataset.value === value));
+      } else if (control instanceof HTMLSelectElement) control.value = String(value);
+      else {
+        for (const seg of control.querySelectorAll<HTMLElement>('[data-value]')) {
+          seg.setAttribute('aria-checked', String(seg.dataset.value === value));
         }
       }
-      if (output) {
-        output.textContent = format(spec, value);
-      }
+      if (output) output.textContent = format(spec, value);
     }
   }
 
   function sync(): void {
     const effects = options.effects();
-    const next = effects
-      .map((effect) => `${effect.id}:${JSON.stringify(effect.manifest)}`)
-      .join('|');
+    const next = effects.map((e) => `${e.id}:${JSON.stringify(e.manifest)}`).join('|');
     if (next !== signature) {
       signature = next;
-      render(effects);
+      const headBtns = [
+        ...(options.reload
+          ? [
+              btn(
+                '刷新效果',
+                { 'data-woodfish-effects-reload': '' },
+                ' woodfish-background-primary'
+              ),
+            ]
+          : []),
+        btn('全部恢复默认', { 'data-woodfish-effects-reset-all': '' }),
+      ];
+      const header = element('div', `${look.row} woodfish-effects-header`, {}, [
+        labelBlock(
+          look,
+          '效果插件',
+          `每个效果是一个文件夹（${options.location}），这里改的和 AI 改文件的是同一份参数。改了 effect.js 之后点「刷新效果」或按 Ctrl+Alt+R。`
+        ),
+        element('div', `${look.rowRight} woodfish-background-buttons`, {}, headBtns),
+        status,
+      ]);
+      const cssRow = element('div', `${look.row} woodfish-effects-user-css`, {}, [
+        labelBlock(
+          look,
+          '自定义 CSS（user.css）',
+          `${options.location}\\user.css 最后加载、优先级最高，保存后一两秒生效，升级不会覆盖。写一行 :root { --woodfish-caret-trail-color: #ff4d4f; } 就能换光标拖尾的颜色；所有变量和例子在效果文件夹的 README.md。${options.userCss ? '' : '用户脚本模式下改完要重新运行 woodfish codex install-userscript。'}`
+        ),
+        element(
+          'div',
+          `${look.rowRight} woodfish-background-buttons`,
+          {},
+          options.userCss
+            ? [
+                btn('打开 user.css', { 'data-woodfish-user-css': 'open' }),
+                btn('恢复默认', { 'data-woodfish-user-css': 'reset' }),
+              ]
+            : []
+        ),
+      ]);
+      card.replaceChildren(header, cssRow, ...effects.map(effectGroup));
+      for (const id of expanded) unfold(id, true);
     }
     effects.forEach(syncValues);
-  }
-
-  function specOf(id: string, key: string): EffectParamSpec | undefined {
-    return options.effects().find((effect) => effect.id === id)?.manifest.params[key];
-  }
-
-  function readControl(control: HTMLElement, spec: EffectParamSpec): unknown {
-    if (control instanceof HTMLInputElement) {
-      return spec.type === 'number' ? Number(control.value) : control.value;
-    }
-    if (control instanceof HTMLSelectElement) {
-      return control.value;
-    }
-    return undefined;
   }
 
   card.addEventListener('input', (event) => {
     const control = event.target instanceof HTMLElement ? event.target : null;
     const key = control?.dataset.woodfishEffectParam;
     const id = control?.dataset.woodfishEffectId;
-    const spec = id && key ? specOf(id, key) : undefined;
-    if (!control || !id || !key || !spec) {
-      return;
-    }
-    const value = readControl(control, spec);
-    const output = control.parentElement?.querySelector<HTMLElement>(
-      '[data-woodfish-effect-output]'
-    );
-    if (output) {
-      output.textContent = format(spec, value);
-    }
+    const spec =
+      id && key ? options.effects().find((e) => e.id === id)?.manifest.params[key] : undefined;
+    if (!control || !id || !key || !spec) return;
+    const value =
+      control instanceof HTMLInputElement
+        ? spec.type === 'number'
+          ? Number(control.value)
+          : control.value
+        : control instanceof HTMLSelectElement
+          ? control.value
+          : undefined;
+    const out = control.parentElement?.querySelector<HTMLElement>('[data-woodfish-effect-output]');
+    if (out) out.textContent = format(spec, value);
     options.change(id, { [key]: value });
   });
   card.addEventListener('change', (event) => {
-    const control = event.target instanceof HTMLSelectElement ? event.target : null;
-    const key = control?.dataset.woodfishEffectParam;
-    const id = control?.dataset.woodfishEffectId;
-    if (control && id && key) {
-      options.change(id, { [key]: control.value });
+    const c = event.target instanceof HTMLSelectElement ? event.target : null;
+    if (c?.dataset.woodfishEffectId && c.dataset.woodfishEffectParam) {
+      options.change(c.dataset.woodfishEffectId, { [c.dataset.woodfishEffectParam]: c.value });
     }
   });
   card.addEventListener('click', (event) => {
-    const target = event.target instanceof Element ? event.target : null;
-    if (!target) {
-      return;
-    }
-    const toggle = target.closest<HTMLElement>('[data-woodfish-effect-toggle]');
+    const t = event.target instanceof Element ? event.target : null;
+    if (!t) return;
+    const toggle = t.closest<HTMLElement>('[data-woodfish-effect-toggle]');
     if (toggle) {
       const id = toggle.dataset.woodfishEffectToggle ?? '';
-      unfold(id, !expanded.has(id));
-      return;
+      return unfold(id, !expanded.has(id));
     }
-    const effectSwitch = target.closest<HTMLElement>('[data-woodfish-effect-switch]');
-    if (effectSwitch) {
-      options.change(effectSwitch.dataset.woodfishEffectSwitch ?? '', {
-        enabled: effectSwitch.getAttribute('aria-checked') !== 'true',
+    const effectSw = t.closest<HTMLElement>('[data-woodfish-effect-switch]');
+    if (effectSw) {
+      options.change(effectSw.dataset.woodfishEffectSwitch ?? '', {
+        enabled: effectSw.getAttribute('aria-checked') !== 'true',
       });
-      sync();
-      return;
+      return sync();
     }
-    const paramSwitch = target.closest<HTMLElement>(
-      'button[role="switch"][data-woodfish-effect-param]'
-    );
-    if (paramSwitch) {
-      options.change(paramSwitch.dataset.woodfishEffectId ?? '', {
-        [paramSwitch.dataset.woodfishEffectParam ?? '']:
-          paramSwitch.getAttribute('aria-checked') !== 'true',
+    const paramSw = t.closest<HTMLElement>('button[role="switch"][data-woodfish-effect-param]');
+    if (paramSw) {
+      options.change(paramSw.dataset.woodfishEffectId ?? '', {
+        [paramSw.dataset.woodfishEffectParam ?? '']:
+          paramSw.getAttribute('aria-checked') !== 'true',
       });
-      sync();
-      return;
+      return sync();
     }
-    const segment = target.closest<HTMLElement>('[data-value]');
-    const group = segment?.closest<HTMLElement>('[data-woodfish-effect-param]');
-    if (segment && group) {
-      options.change(group.dataset.woodfishEffectId ?? '', {
-        [group.dataset.woodfishEffectParam ?? '']: segment.dataset.value,
+    const seg = t.closest<HTMLElement>('[data-value]');
+    const grp = seg?.closest<HTMLElement>('[data-woodfish-effect-param]');
+    if (seg && grp) {
+      options.change(grp.dataset.woodfishEffectId ?? '', {
+        [grp.dataset.woodfishEffectParam ?? '']: seg.dataset.value,
       });
-      sync();
-      return;
+      return sync();
     }
-    const userCss = target.closest<HTMLElement>('[data-woodfish-user-css]');
-    if (userCss && options.userCss) {
-      const open = userCss.dataset.woodfishUserCss === 'open';
+    const cssBtn = t.closest<HTMLElement>('[data-woodfish-user-css]');
+    if (cssBtn && options.userCss) {
+      const open = cssBtn.dataset.woodfishUserCss === 'open';
       if (open ? options.userCss.open() : options.userCss.reset()) {
         status.textContent = open
           ? '已用默认编辑器打开 user.css'
@@ -422,19 +320,18 @@ export function buildEffectsCard(look: Look, options: EffectsPanelOptions): Effe
       }
       return;
     }
-    const reset = target.closest<HTMLElement>('[data-woodfish-effect-reset]');
+    const reset = t.closest<HTMLElement>('[data-woodfish-effect-reset]');
     if (reset) {
       options.reset(reset.dataset.woodfishEffectReset ?? '');
-      sync();
-      return;
+      return sync();
     }
-    if (target.closest('[data-woodfish-effects-reset-all]')) {
+    if (t.closest('[data-woodfish-effects-reset-all]')) {
       options.reset(null);
       sync();
       status.textContent = '所有效果已恢复默认';
       return;
     }
-    if (target.closest('[data-woodfish-effects-reload]') && options.reload) {
+    if (t.closest('[data-woodfish-effects-reload]') && options.reload) {
       status.textContent = '正在从磁盘重新加载效果……';
       options.reload();
     }

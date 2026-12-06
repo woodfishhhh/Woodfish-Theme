@@ -184,7 +184,7 @@ export const BACKGROUND_RANGES: Ranges<BackgroundParams> = /* @__PURE__ */ freez
   transition: range(0, 1000),
 });
 
-type Loose<T> = { readonly [K in keyof T]?: unknown };
+type Loose<T> = { readonly [K in keyof T]?: unknown } & Readonly<Record<string, unknown>>;
 
 function pickNumbers<R extends Record<string, NumericRange>>(
   input: Record<string, unknown>,

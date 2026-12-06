@@ -5,10 +5,6 @@ import { buildCodeCss } from './effects';
 import { buildBackgroundCss } from './background';
 import { buildPaletteCss } from './palette';
 
-/**
- * One `<style>` per core feature. Everything else Woodfish draws in Codex is an effect
- * plugin with its own stylesheet (see @woodfish/effects).
- */
 export type CodexStyleName = 'palette' | 'corners' | 'background' | 'code' | 'custom';
 
 export const CODEX_STYLE_NAMES: readonly CodexStyleName[] = Object.freeze([
@@ -33,29 +29,36 @@ const CODEX_RADIUS_TOKENS = [
   'token-composer-single-line',
   'token-row',
   'suggestion-menu',
-].map((name) => '--radius-' + name);
+].map((name) => `--radius-${name}`);
+
+const ROUND_SELECTORS = `:where(${CODEX_SELECTORS.circularControls.selectors.join(', ')})`;
+const COMPOSER_EXTRA_CSS = prepareCornerRadii(
+  `${CODEX_SELECTORS.roundedComposer.selectors.join(', ')} { border-radius: var(--composer-border-radius); }`
+);
+
+const cssCache = new Map<string, Record<CodexStyleName, string>>();
+
 /** The core CSS for Codex, keyed by feature; empty strings mean "not mounted". */
 export function buildCodexCss(view: CodexCoreView): Record<CodexStyleName, string> {
-  return {
+  const key = JSON.stringify(view);
+  const cached = cssCache.get(key);
+  if (cached) return { ...cached };
+  const built: Record<CodexStyleName, string> = {
     palette: buildPaletteCss(view.palette),
     corners: view.squircleCorners.enabled
-      ? buildHostCornerCss(
-          ':root',
-          CODEX_RADIUS_TOKENS,
-          ':where(' + CODEX_SELECTORS.circularControls.selectors.join(', ') + ')',
-          {
-            scale: view.squircleCorners.scale,
-            shape: view.squircleCorners.shape,
-            extraCss: prepareCornerRadii(
-              `${CODEX_SELECTORS.roundedComposer.selectors.join(', ')} { border-radius: var(--composer-border-radius); }`
-            ),
-          }
-        )
+      ? buildHostCornerCss(':root', CODEX_RADIUS_TOKENS, ROUND_SELECTORS, {
+          scale: view.squircleCorners.scale,
+          shape: view.squircleCorners.shape,
+          extraCss: COMPOSER_EXTRA_CSS,
+        })
       : '',
     background: buildBackgroundCss(view),
     code: buildCodeCss(view),
     custom: view.customCss.join('\n'),
   };
+  if (cssCache.size >= 64) cssCache.clear();
+  cssCache.set(key, built);
+  return { ...built };
 }
 
 export { buildBackgroundCss } from './background';

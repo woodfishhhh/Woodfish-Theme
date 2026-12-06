@@ -36,49 +36,30 @@ export interface WoodfishUiSnapshot {
 }
 
 const DEBOUNCE_MS = 180;
+const PERSIST_KEYS: ReadonlyArray<keyof DshPersistedConfig> = [
+  'paletteDark',
+  'paletteLight',
+  'backgroundImage',
+  'customCss',
+  'userCss',
+  'effectsJson',
+];
 
-function readBootSettings(): DshSettings {
+const readBootSettings = (): DshSettings => {
   const boot = (globalThis as unknown as DshBrowserGlobals)[DSH_BOOT_GLOBAL];
   return boot ? fromPersistedConfig(boot) : normalizeDshSettings(DEFAULT_DSH_SETTINGS);
-}
+};
 
-function samePersisted(a: DshPersistedConfig, b: DshPersistedConfig): boolean {
-  return (
-    a.paletteDark === b.paletteDark &&
-    a.paletteLight === b.paletteLight &&
-    a.backgroundImage === b.backgroundImage &&
-    a.customCss === b.customCss &&
-    a.userCss === b.userCss &&
-    a.effectsJson === b.effectsJson
-  );
-}
+const samePersisted = (a: DshPersistedConfig, b: DshPersistedConfig): boolean =>
+  PERSIST_KEYS.every((k) => a[k] === b[k]);
 
-function diffOps(
-  previous: DshPersistedConfig,
-  next: DshPersistedConfig
-): readonly SettingsPathOp[] {
-  const keys: ReadonlyArray<keyof DshPersistedConfig> = [
-    'paletteDark',
-    'paletteLight',
-    'backgroundImage',
-    'customCss',
-    'userCss',
-    'effectsJson',
-  ];
-  const ops: SettingsPathOp[] = [];
-  for (const key of keys) {
-    if (previous[key] !== next[key]) {
-      ops.push({ op: 'set', path: [key], value: next[key] });
-    }
-  }
-  return ops;
-}
+const diffOps = (prev: DshPersistedConfig, next: DshPersistedConfig): readonly SettingsPathOp[] =>
+  PERSIST_KEYS.filter((k) => prev[k] !== next[k]).map((k) => ({
+    op: 'set',
+    path: [k],
+    value: next[k],
+  }));
 
-/**
- * Reactive client runtime coordinating the Woodfish DOM overlay, bundled effect plugins,
- * dsh's native `ThemeRuntime` (for xterm & theme-color sync), and Host settings persistence
- * (`ctx.configForms.get('woodfish-theme')`).
- */
 export class WoodfishClientRuntime {
   private readonly ctx: DshClientContext;
   private readonly baseEffects: readonly EffectSource[];
@@ -110,89 +91,76 @@ export class WoodfishClientRuntime {
     this.form = ctx.configForms.get<DshPersistedConfig>(DSH_SETTINGS_NAMESPACE);
     this.settings = readBootSettings();
     this.lastPersisted = toPersistedConfig(this.settings);
-
-    const initialEffects = applyDshEffectOverrides(this.baseEffects, this.settings.effects);
-    this.overlay = startDshOverlay(this.settings, initialEffects, this.settings.userCss, {
-      loadBackground: (id) => backgrounds.load(id),
-      onPaletteChange: (palette) => this.syncThemeRuntime(palette),
-    });
-
+    this.overlay = startDshOverlay(
+      this.settings,
+      applyDshEffectOverrides(baseEffects, this.settings.effects),
+      this.settings.userCss,
+      {
+        loadBackground: (id) => backgrounds.load(id),
+        onPaletteChange: (palette) => this.syncThemeRuntime(palette),
+      }
+    );
     this.snapshot = this.buildSnapshot();
-
     this.cleanups.push(
       this.form.subscribe(() => this.adoptFromHost()),
-      this.ctx.on('theme/change', () => this.publish())
+      ctx.on('theme/change', () => this.publish())
     );
     this.adoptFromHost();
   }
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
+    return () => this.listeners.delete(listener);
   };
 
-  getSnapshot = (): WoodfishUiSnapshot => {
-    return this.snapshot;
-  };
+  getSnapshot = (): WoodfishUiSnapshot => this.snapshot;
 
   setAppearance(preference: DshThemePreference): void {
     this.ctx.theme.setTheme(preference);
   }
 
   setPalette(mode: DshMode, slug: string | null): void {
-    const next = normalizeDshSettings({
-      ...this.settings,
-      palette: { ...this.settings.palette, [mode]: slug },
-    });
-    this.applyLocalSettings(next, true);
+    this.applyLocal(
+      normalizeDshSettings({
+        ...this.settings,
+        palette: { ...this.settings.palette, [mode]: slug },
+      }),
+      true
+    );
   }
 
   setBackgroundImage(id: DshBackgroundId): void {
-    const next = normalizeDshSettings({
-      ...this.settings,
-      backgroundImage: normalizeBackgroundId(id),
-    });
-    this.applyLocalSettings(next, true);
+    this.applyLocal(
+      normalizeDshSettings({ ...this.settings, backgroundImage: normalizeBackgroundId(id) }),
+      true
+    );
   }
 
-  /** Updates any effect switch or parameter immediately in the live page, then persists. */
   setEffectParam(
     id: string,
     patch: Record<string, number | boolean | string>,
     immediate = false
   ): void {
     const updated = this.overlay.previewEffect(id, patch);
-    if (!updated) {
-      return;
-    }
-    const base = this.baseEffects.find((entry) => entry.id === id);
+    if (!updated) return;
+    const base = this.baseEffects.find((e) => e.id === id);
     const defaults = base ? defaultEffectValues(base.manifest) : null;
     const compact: Record<string, number | boolean | string> = {};
-    for (const [key, value] of Object.entries(updated)) {
-      if (!defaults || defaults[key] !== value) {
-        compact[key] = value;
-      }
+    for (const [k, v] of Object.entries(updated)) {
+      if (!defaults || defaults[k] !== v) compact[k] = v;
     }
     const nextEffects: DshEffectOverrides = { ...this.settings.effects };
-    if (Object.keys(compact).length > 0) {
-      nextEffects[id] = compact;
-    } else {
-      delete nextEffects[id];
-    }
+    if (Object.keys(compact).length) nextEffects[id] = compact;
+    else delete nextEffects[id];
     this.settings = { ...this.settings, effects: nextEffects };
     this.publish();
     this.schedulePersist(immediate);
   }
 
   resetEffect(id: string): void {
-    const base = this.baseEffects.find((entry) => entry.id === id);
-    if (!base) {
-      return;
-    }
-    const defaults = defaultEffectValues(base.manifest);
-    this.overlay.previewEffect(id, defaults);
+    const base = this.baseEffects.find((e) => e.id === id);
+    if (!base) return;
+    this.overlay.previewEffect(id, defaultEffectValues(base.manifest));
     const nextEffects: DshEffectOverrides = { ...this.settings.effects };
     delete nextEffects[id];
     this.settings = { ...this.settings, effects: nextEffects };
@@ -201,8 +169,7 @@ export class WoodfishClientRuntime {
   }
 
   resetAllEffects(): void {
-    const next = normalizeDshSettings({ ...this.settings, effects: {} });
-    this.applyLocalSettings(next, true);
+    this.applyLocal(normalizeDshSettings({ ...this.settings, effects: {} }), true);
   }
 
   setUserCss(css: string, immediate = false): void {
@@ -214,47 +181,49 @@ export class WoodfishClientRuntime {
   }
 
   resetAll(): void {
-    this.applyLocalSettings(normalizeDshSettings(DEFAULT_DSH_SETTINGS), true);
+    this.applyLocal(normalizeDshSettings(DEFAULT_DSH_SETTINGS), true);
   }
 
   dispose(): void {
-    if (this.disposed) {
-      return;
-    }
+    if (this.disposed) return;
     this.disposed = true;
     if (this.flushTimer !== null) {
       globalThis.clearTimeout(this.flushTimer);
       this.flushTimer = null;
     }
-    for (const cleanup of this.cleanups.splice(0)) {
+    for (const fn of [...this.cleanups.splice(0), (): void => this.themeOverrideDispose?.()]) {
       try {
-        cleanup();
+        fn();
       } catch {
         // Best-effort teardown.
       }
-    }
-    try {
-      this.themeOverrideDispose?.();
-    } catch {
-      // Best-effort teardown.
     }
     this.themeOverrideDispose = null;
     this.overlay.dispose();
     this.listeners.clear();
   }
 
-  private applyLocalSettings(next: DshSettings, immediate: boolean): void {
+  retryPersist(): void {
+    if (this.disposed || this.saveState !== 'error') return;
+    this.saveState = 'saving';
+    this.saveError = null;
+    this.publish();
+    void this.flushPersist();
+  }
+
+  private applyLocal(next: DshSettings, immediate: boolean): void {
     this.settings = next;
-    const sources = applyDshEffectOverrides(this.baseEffects, next.effects);
-    this.overlay.update(next, sources, next.userCss);
+    this.overlay.update(
+      next,
+      applyDshEffectOverrides(this.baseEffects, next.effects),
+      next.userCss
+    );
     this.publish();
     this.schedulePersist(immediate);
   }
 
   private syncThemeRuntime(palette: DshSettings['palette']): void {
-    if (this.disposed) {
-      return;
-    }
+    if (this.disposed) return;
     try {
       this.themeOverrideDispose = this.ctx.theme.overrideTokens(DSH_SETTINGS_NAMESPACE, {
         '--woodfish-theme-sync': {
@@ -278,9 +247,7 @@ export class WoodfishClientRuntime {
       return;
     }
     const formState = this.form.getSnapshot();
-    if (formState.status !== 'ready' || formState.value === undefined) {
-      return;
-    }
+    if (formState.status !== 'ready' || formState.value === undefined) return;
     const incoming = fromPersistedConfig(formState.value);
     const incomingFlat = toPersistedConfig(incoming);
     if (samePersisted(incomingFlat, toPersistedConfig(this.settings))) {
@@ -289,15 +256,16 @@ export class WoodfishClientRuntime {
     }
     this.settings = incoming;
     this.lastPersisted = incomingFlat;
-    const sources = applyDshEffectOverrides(this.baseEffects, incoming.effects);
-    this.overlay.update(incoming, sources, incoming.userCss);
+    this.overlay.update(
+      incoming,
+      applyDshEffectOverrides(this.baseEffects, incoming.effects),
+      incoming.userCss
+    );
     this.publish();
   }
 
   private schedulePersist(immediate: boolean): void {
-    if (this.disposed) {
-      return;
-    }
+    if (this.disposed) return;
     if (this.flushTimer !== null) {
       globalThis.clearTimeout(this.flushTimer);
       this.flushTimer = null;
@@ -314,14 +282,6 @@ export class WoodfishClientRuntime {
       this.flushTimer = null;
       void this.flushPersist();
     }, DEBOUNCE_MS);
-  }
-
-  retryPersist(): void {
-    if (this.disposed || this.saveState !== 'error') return;
-    this.saveState = 'saving';
-    this.saveError = null;
-    this.publish();
-    void this.flushPersist();
   }
 
   private async flushPersist(): Promise<void> {

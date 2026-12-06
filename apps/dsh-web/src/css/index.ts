@@ -4,10 +4,6 @@ import { buildCornerCss } from './corners';
 import { buildCodeCss } from './effects';
 import { buildPaletteCss } from './palette';
 
-/**
- * One `<style>` per core feature. Everything else Woodfish draws in dsh is an effect plugin
- * with its own stylesheet (see @woodfish/effects), the same as in Codex.
- */
 export type DshStyleName = 'palette' | 'corners' | 'background' | 'code' | 'custom';
 
 export const DSH_STYLE_NAMES: readonly DshStyleName[] = Object.freeze([
@@ -18,9 +14,14 @@ export const DSH_STYLE_NAMES: readonly DshStyleName[] = Object.freeze([
   'custom',
 ]);
 
+const dshCssCache = new Map<string, Record<DshStyleName, string>>();
+
 /** The core CSS for dsh, keyed by feature; empty strings mean "not mounted". */
 export function buildDshCss(view: DshCoreView): Record<DshStyleName, string> {
-  return {
+  const key = JSON.stringify(view);
+  const cached = dshCssCache.get(key);
+  if (cached) return { ...cached };
+  const built: Record<DshStyleName, string> = {
     palette: buildPaletteCss(view.palette),
     corners: view.squircleCorners.enabled
       ? buildCornerCss({
@@ -32,6 +33,9 @@ export function buildDshCss(view: DshCoreView): Record<DshStyleName, string> {
     code: buildCodeCss(view),
     custom: view.customCss.join('\n'),
   };
+  if (dshCssCache.size >= 64) dshCssCache.clear();
+  dshCssCache.set(key, built);
+  return { ...built };
 }
 
 export { buildBackgroundCss } from './background';
