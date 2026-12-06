@@ -36,7 +36,6 @@ export type FeatureFlags = {
 };
 
 export type RuntimeStatus = 'on' | 'paused' | 'off';
-
 export type RuntimeStatusSnapshot = {
   state: RuntimeStatus;
   activeTheme: string;
@@ -44,10 +43,8 @@ export type RuntimeStatusSnapshot = {
   hasPayload: boolean;
 };
 
-/** `classic` is the 5.x look (#31): bold code and a wide halo in the text's own color. */
 export const OVERLAY_STYLES = ['modern', 'classic'] as const;
 export type OverlayStyle = (typeof OVERLAY_STYLES)[number];
-
 export type OverlaySettings = {
   enabled: boolean;
   style: OverlayStyle;
@@ -57,17 +54,8 @@ export type OverlaySettings = {
   angle: number;
 };
 
-export type SyntaxGradientSettings = {
-  enabled: boolean;
-  customRules: string[];
-};
-
-export type GlowSettings = {
-  enabled: boolean;
-  intensity: number;
-  customRules: string[];
-};
-
+export type SyntaxGradientSettings = { enabled: boolean; customRules: string[] };
+export type GlowSettings = { enabled: boolean; intensity: number; customRules: string[] };
 export type CursorSettings = {
   enabled: boolean;
   animationDuration: number;
@@ -93,7 +81,6 @@ export const GLASS_TARGET_KEYS = [
   'paneHeader',
   'dialog',
 ] as const;
-
 export type GlassTargetKey = (typeof GLASS_TARGET_KEYS)[number];
 
 export type NativeWindowSettings = {
@@ -117,41 +104,22 @@ export type GlassSettings = {
   nativeWindow: NativeWindowSettings;
 };
 
-/**
- * The window background. `image` is `''` (the bundled 《彩云》), `gradient` (the `fill`
- * colors) or the file name of a picture copied into the extension's global storage.
- */
 export type BackgroundSettings = { enabled: boolean; image: string } & BackgroundParams;
-
 export const BACKGROUND_GRADIENT_IMAGE = 'gradient';
 const BACKGROUND_FILE_NAME = /^[0-9a-f]{12}\.(?:webp|png|jpg)$/;
 
-/** Keeps only the values the extension itself writes, so the setting cannot name other files. */
-export function sanitizeBackgroundImage(value: unknown): string {
-  return typeof value === 'string' &&
-    (value === BACKGROUND_GRADIENT_IMAGE || BACKGROUND_FILE_NAME.test(value))
+export const sanitizeBackgroundImage = (value: unknown): string =>
+  typeof value === 'string' &&
+  (value === BACKGROUND_GRADIENT_IMAGE || BACKGROUND_FILE_NAME.test(value))
     ? value
     : '';
-}
 
-export type RuntimeOptions = {
-  fixChecksums: boolean;
-};
-
-/**
- * Effect plugins (caret trail, typing particles and any effect in the user's
- * effects folder). Their own values are read live by the effects service; only this master
- * switch changes the workbench payload.
- */
-export type EffectsSettings = {
-  enabled: boolean;
-};
-
+export type RuntimeOptions = { fixChecksums: boolean };
+export type EffectsSettings = { enabled: boolean };
 export type CursorThemeDefaultKey = keyof Pick<
   CursorSettings,
   'animationDuration' | 'gradientStops' | 'borderRadius' | 'glowBlur' | 'glowOpacity'
 >;
-
 export type ThemeRuntimeExplicitSettings = {
   cursor: Partial<Record<CursorThemeDefaultKey, boolean>>;
 };
@@ -188,20 +156,9 @@ export const RUNTIME_SETTING_LIMITS = EFFECT_INPUT_LIMITS;
 
 export const DEFAULT_RUNTIME_SETTINGS: ThemeRuntimeSettings = {
   squircleCorners: { enabled: true },
-  overlay: {
-    enabled: true,
-    style: 'modern',
-    ...DEFAULT_TEXT_GRADIENT,
-  },
-  syntaxGradient: {
-    enabled: true,
-    customRules: [],
-  },
-  glow: {
-    enabled: true,
-    intensity: DEFAULT_GLOW.intensity,
-    customRules: [],
-  },
+  overlay: { enabled: true, style: 'modern', ...DEFAULT_TEXT_GRADIENT },
+  syntaxGradient: { enabled: true, customRules: [] },
+  glow: { enabled: true, intensity: DEFAULT_GLOW.intensity, customRules: [] },
   cursor: {
     enabled: true,
     animationDuration: DEFAULT_CURSOR.animationDuration,
@@ -218,129 +175,93 @@ export const DEFAULT_RUNTIME_SETTINGS: ThemeRuntimeSettings = {
     targets: [...GLASS_TARGET_KEYS],
     animations: true,
     reveal: true,
-    nativeWindow: {
-      enabled: false,
-      ...DEFAULT_NATIVE_WINDOW,
-    },
+    nativeWindow: { enabled: false, ...DEFAULT_NATIVE_WINDOW },
   },
-  // Off by default: the extension is public; users opt in with the command or the setting.
   background: {
     enabled: false,
     image: '',
     ...DEFAULT_BACKGROUND,
     fill: [...DEFAULT_BACKGROUND.fill],
   },
-  effects: {
-    enabled: true,
-  },
-  runtime: {
-    fixChecksums: true,
-  },
+  effects: { enabled: true },
+  runtime: { fixChecksums: true },
 };
 
-function sanitizeGlassTargets(value: unknown, fallback: GlassTargetKey[]): GlassTargetKey[] {
-  if (!Array.isArray(value)) {
-    return [...fallback];
-  }
-  const allowed = GLASS_TARGET_KEYS as readonly string[];
-  const targets = value.filter(
-    (candidate): candidate is GlassTargetKey =>
-      typeof candidate === 'string' && allowed.includes(candidate)
-  );
-  return [...new Set(targets)];
-}
+const ALLOWED_GLASS_TARGETS = new Set<string>(GLASS_TARGET_KEYS);
+const sanitizeGlassTargets = (value: unknown, fallback: GlassTargetKey[]): GlassTargetKey[] =>
+  Array.isArray(value)
+    ? [
+        ...new Set(
+          value.filter(
+            (c): c is GlassTargetKey => typeof c === 'string' && ALLOWED_GLASS_TARGETS.has(c)
+          )
+        ),
+      ]
+    : [...fallback];
 
 export function normalizeRuntimeSettings(
   partial: PartialRuntimeSettings = {}
 ): ThemeRuntimeSettings {
-  const explicitSettings = partial.explicitSettings?.cursor
-    ? {
-        cursor: { ...partial.explicitSettings.cursor },
-      }
-    : undefined;
+  const d = DEFAULT_RUNTIME_SETTINGS;
   const cursor = normalizeCursor(partial.cursor);
-
+  const explicitSettings = partial.explicitSettings?.cursor
+    ? { cursor: { ...partial.explicitSettings.cursor } }
+    : undefined;
   return {
     overlay: {
-      enabled: sanitizeBoolean(partial.overlay?.enabled, DEFAULT_RUNTIME_SETTINGS.overlay.enabled),
-      style: sanitizeEnum(
-        partial.overlay?.style,
-        OVERLAY_STYLES,
-        DEFAULT_RUNTIME_SETTINGS.overlay.style
-      ),
+      enabled: sanitizeBoolean(partial.overlay?.enabled, d.overlay.enabled),
+      style: sanitizeEnum(partial.overlay?.style, OVERLAY_STYLES, d.overlay.style),
       ...normalizeTextGradient(partial.overlay),
     },
     syntaxGradient: {
-      enabled: sanitizeBoolean(
-        partial.syntaxGradient?.enabled,
-        DEFAULT_RUNTIME_SETTINGS.syntaxGradient.enabled
-      ),
+      enabled: sanitizeBoolean(partial.syntaxGradient?.enabled, d.syntaxGradient.enabled),
       customRules: sanitizeCustomCssRules(partial.syntaxGradient?.customRules),
     },
     glow: {
-      enabled: sanitizeBoolean(partial.glow?.enabled, DEFAULT_RUNTIME_SETTINGS.glow.enabled),
+      enabled: sanitizeBoolean(partial.glow?.enabled, d.glow.enabled),
       intensity: normalizeGlow(partial.glow).intensity,
       customRules: sanitizeCustomCssRules(partial.glow?.customRules),
     },
     cursor: {
-      enabled: sanitizeBoolean(partial.cursor?.enabled, DEFAULT_RUNTIME_SETTINGS.cursor.enabled),
-      animationDuration: cursor.animationDuration,
-      gradientStops: cursor.gradientStops,
-      borderRadius: cursor.borderRadius,
-      glow: sanitizeBoolean(partial.cursor?.glow, DEFAULT_RUNTIME_SETTINGS.cursor.glow),
-      glowBlur: cursor.glowBlur,
-      glowOpacity: cursor.glowOpacity,
+      enabled: sanitizeBoolean(partial.cursor?.enabled, d.cursor.enabled),
+      ...cursor,
+      glow: sanitizeBoolean(partial.cursor?.glow, d.cursor.glow),
       customRules: sanitizeCustomCssRules(partial.cursor?.customRules),
     },
-    glass: normalizeGlassSettings(partial.glass),
+    glass: {
+      enabled: sanitizeBoolean(partial.glass?.enabled, d.glass.enabled),
+      ...normalizeGlass(partial.glass),
+      targets: sanitizeGlassTargets(partial.glass?.targets, d.glass.targets),
+      animations: sanitizeBoolean(partial.glass?.animations, d.glass.animations),
+      reveal: sanitizeBoolean(partial.glass?.reveal, d.glass.reveal),
+      nativeWindow: {
+        enabled: sanitizeBoolean(
+          partial.glass?.nativeWindow?.enabled,
+          d.glass.nativeWindow.enabled
+        ),
+        ...normalizeNativeWindow(partial.glass?.nativeWindow),
+      },
+    },
     squircleCorners: {
-      enabled: sanitizeBoolean(
-        partial.squircleCorners?.enabled,
-        DEFAULT_RUNTIME_SETTINGS.squircleCorners.enabled
-      ),
+      enabled: sanitizeBoolean(partial.squircleCorners?.enabled, d.squircleCorners.enabled),
     },
     background: {
-      enabled: sanitizeBoolean(
-        partial.background?.enabled,
-        DEFAULT_RUNTIME_SETTINGS.background.enabled
-      ),
+      enabled: sanitizeBoolean(partial.background?.enabled, d.background.enabled),
       image: sanitizeBackgroundImage(partial.background?.image),
       ...normalizeBackground(partial.background),
     },
-    effects: {
-      enabled: sanitizeBoolean(partial.effects?.enabled, DEFAULT_RUNTIME_SETTINGS.effects.enabled),
-    },
+    effects: { enabled: sanitizeBoolean(partial.effects?.enabled, d.effects.enabled) },
     runtime: {
-      fixChecksums: sanitizeBoolean(
-        partial.runtime?.fixChecksums,
-        DEFAULT_RUNTIME_SETTINGS.runtime.fixChecksums
-      ),
+      fixChecksums: sanitizeBoolean(partial.runtime?.fixChecksums, d.runtime.fixChecksums),
     },
     ...(explicitSettings ? { explicitSettings } : {}),
   };
 }
 
-function normalizeGlassSettings(partial: PartialRuntimeSettings['glass']): GlassSettings {
-  const defaults = DEFAULT_RUNTIME_SETTINGS.glass;
-  return {
-    enabled: sanitizeBoolean(partial?.enabled, defaults.enabled),
-    ...normalizeGlass(partial),
-    targets: sanitizeGlassTargets(partial?.targets, defaults.targets),
-    animations: sanitizeBoolean(partial?.animations, defaults.animations),
-    reveal: sanitizeBoolean(partial?.reveal, defaults.reveal),
-    nativeWindow: {
-      enabled: sanitizeBoolean(partial?.nativeWindow?.enabled, defaults.nativeWindow.enabled),
-      ...normalizeNativeWindow(partial?.nativeWindow),
-    },
-  };
-}
-
-export function featureFlagsFromSettings(settings: ThemeRuntimeSettings): FeatureFlags {
-  return {
-    syntaxGradient: settings.syntaxGradient.enabled,
-    glow: settings.glow.enabled,
-    cursor: settings.cursor.enabled,
-    glass: settings.glass.enabled,
-    squircleCorners: settings.squircleCorners.enabled,
-  };
-}
+export const featureFlagsFromSettings = (s: ThemeRuntimeSettings): FeatureFlags => ({
+  syntaxGradient: s.syntaxGradient.enabled,
+  glow: s.glow.enabled,
+  cursor: s.cursor.enabled,
+  glass: s.glass.enabled,
+  squircleCorners: s.squircleCorners.enabled,
+});

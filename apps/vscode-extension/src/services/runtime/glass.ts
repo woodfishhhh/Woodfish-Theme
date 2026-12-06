@@ -1,49 +1,30 @@
 import { buildNoiseDataUri } from '@woodfish/renderer-runtime';
 import { GlassSettings, GlassTargetKey } from '../../types/features';
 
-/**
- * Frosted-glass layer for floating workbench widgets.
- *
- * VS Code 1.143+ ships its own frosted glass (`workbench.modernUIFrostedGlass`)
- * for the quick input, hovers, dialogs, notifications and the action widget: it
- * paints a `::before` layer with `backdrop-filter: blur(12px)` and turns the
- * widget's own theme background transparent. Woodfish cooperates with it:
- *
- * - surfaces VS Code already frosts keep the native layer; Woodfish only tunes
- *   its blur/saturation/grain and syncs `--modern-ui-glass-opacity`;
- * - when the native glass is off (or VS Code is older) Woodfish paints those
- *   surfaces itself;
- * - surfaces VS Code does not frost (suggest, find, dropdowns, sticky
- *   scroll, …) are always handled by Woodfish. Menus (VS Code 1.146 frosts them
- *   too) are painted on a `::before` layer, never on the menu itself: a
- *   backdrop filter there clips submenus (#32).
- *
- * Like the native implementation it is skipped in high-contrast themes, behind
- * `@supports (backdrop-filter)` and when the OS asks for reduced transparency.
- * The tint is the active theme's own color via `color-mix`, so no
- * `workbench.colorCustomizations` edits are needed.
- */
 type GlassTarget = {
   colorVariable: string;
-  /** Elements Woodfish always paints. */
   selectors: string[];
-  /** Paint the surface on a pseudo-element so nested menus remain visible. */
   pseudoSurface?: boolean;
-  /** Elements VS Code's native frosted glass paints when `.modern-ui-frosted-glass` is on. */
   nativeSelectors?: string[];
-  /** Descendants that paint their own opaque background over the glass. */
   transparentChildren?: string[];
   rounded?: string[];
 };
 
 export const NATIVE_GLASS_CLASS = 'modern-ui-frosted-glass';
+export const REDUCED_MOTION_CLASS = '.monaco-workbench.monaco-reduce-motion';
+export { buildNoiseDataUri };
+
 const WORKBENCH = '.monaco-workbench:not(.hc-black):not(.hc-light)';
+const MOTION_CURVE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const REVEAL_SELECTOR = '[data-woodfish-reveal="true"]';
+const fmt = (v: number): string => Number(v.toFixed(4)).toString();
+const scoped = (selectors: string[], scope = ''): string =>
+  selectors.map((s) => `${WORKBENCH}${scope} ${s}`).join(',\n');
 
 export const GLASS_TARGETS: Record<GlassTargetKey, GlassTarget> = {
   menu: {
     colorVariable: '--vscode-menu-background',
     selectors: ['.dropdownMenu', '.contextMenu'],
-    // VS Code 1.146+ frosts menus itself the same way (a `::before` under a transparent container).
     nativeSelectors: ['.monaco-menu-container'],
     pseudoSurface: true,
     transparentChildren: ['.monaco-menu-container .monaco-scrollable-element'],
@@ -131,252 +112,88 @@ export const GLASS_TARGETS: Record<GlassTargetKey, GlassTarget> = {
   },
 };
 
-/**
- * Entrance animations for transient surfaces that VS Code does not animate
- * itself. The quick input (1.143+ `quick-input-widget-open`), the action widget
- * and notification toasts already have native motion, so they are left alone.
- * Timing reuses VS Code's own curve so everything moves the same way.
- */
-const ANIMATED_WIDGETS: Array<{ selector: string; keyframes: string; duration: number }> = [
-  { selector: '.monaco-menu-container', keyframes: 'woodfishGlassDrop', duration: 200 },
-  { selector: '.monaco-hover', keyframes: 'woodfishGlassFade', duration: 150 },
-  { selector: '.monaco-editor .suggest-widget', keyframes: 'woodfishGlassFade', duration: 150 },
-  { selector: '.monaco-dialog-box', keyframes: 'woodfishGlassZoom', duration: 250 },
-  {
-    selector: '.select-box-dropdown-list-container',
-    keyframes: 'woodfishGlassDrop',
-    duration: 200,
-  },
+const ANIMATED_WIDGETS: Array<[string, string, number]> = [
+  ['.monaco-menu-container', 'woodfishGlassDrop', 200],
+  ['.monaco-hover', 'woodfishGlassFade', 150],
+  ['.monaco-editor .suggest-widget', 'woodfishGlassFade', 150],
+  ['.monaco-dialog-box', 'woodfishGlassZoom', 250],
+  ['.select-box-dropdown-list-container', 'woodfishGlassDrop', 200],
 ];
 
-const MOTION_CURVE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const GLASS_BG_PROPS = (colorVar: string): string =>
+  `  background-color: var(${colorVar}) !important;\n  background-color: color-mix(in srgb, var(${colorVar}) var(--woodfish-glass-opacity), transparent) !important;\n  background-image: var(--woodfish-glass-noise) !important;\n  -webkit-backdrop-filter: var(--woodfish-glass-filter) !important;\n  backdrop-filter: var(--woodfish-glass-filter) !important;`;
 
-/** VS Code adds this class when `workbench.reduceMotion` is on (or follows the OS). */
-export const REDUCED_MOTION_CLASS = '.monaco-workbench.monaco-reduce-motion';
+const paintRule = (sel: string, colorVar: string): string =>
+  `${sel} {\n${GLASS_BG_PROPS(colorVar)}\n}`;
 
-const REVEAL_SELECTOR = '[data-woodfish-reveal="true"]';
-
-function formatNumber(value: number): string {
-  return Number(value.toFixed(4)).toString();
-}
-
-export { buildNoiseDataUri };
-
-function buildGlassVariables(settings: GlassSettings): string {
-  const blurFilter =
-    settings.mode === 'acrylic'
-      ? `url(#woodfish-acrylic) saturate(${formatNumber(settings.saturate)}%)`
-      : `blur(${formatNumber(settings.blur)}px) saturate(${formatNumber(settings.saturate)}%)`;
-
-  return [
-    ':root {',
-    `  --woodfish-glass-filter: ${blurFilter};`,
-    `  --woodfish-glass-blur: ${formatNumber(settings.blur)};`,
-    `  --woodfish-glass-opacity: ${formatNumber(settings.opacity * 100)}%;`,
-    `  --woodfish-glass-noise: ${settings.noise > 0 ? buildNoiseDataUri(settings.noise) : 'none'};`,
-    `  --woodfish-glass-mode: ${settings.mode};`,
-    `  --woodfish-reveal-enabled: ${settings.reveal ? 1 : 0};`,
-    '  --woodfish-reveal-color: rgb(255 255 255 / 9%);',
-    '  --woodfish-reveal-size: 120px;',
-    '}',
-    '.monaco-workbench.vs {',
-    '  --woodfish-reveal-color: rgb(0 0 0 / 6%);',
-    '}',
-  ].join('\n');
-}
-
-function scoped(selectors: string[], scope = ''): string {
-  return selectors.map((selector) => `${WORKBENCH}${scope} ${selector}`).join(',\n');
-}
-
-function paintRule(selectorList: string, colorVariable: string): string {
-  return [
-    `${selectorList} {`,
-    `  background-color: var(${colorVariable}) !important;`,
-    `  background-color: color-mix(in srgb, var(${colorVariable}) var(--woodfish-glass-opacity), transparent) !important;`,
-    '  background-image: var(--woodfish-glass-noise) !important;',
-    '  -webkit-backdrop-filter: var(--woodfish-glass-filter) !important;',
-    '  backdrop-filter: var(--woodfish-glass-filter) !important;',
-    '}',
-  ].join('\n');
-}
-
-function paintPseudoSurface(selectorList: string, colorVariable: string): string {
-  const pseudoSelectorList = selectorList
+function paintPseudoSurface(sel: string, colorVar: string): string {
+  const pseudo = sel
     .split(',\n')
-    .map((selector) => `${selector}::before`)
+    .map((s) => `${s}::before`)
     .join(',\n');
-  return [
-    `${selectorList} {`,
-    '  background-color: transparent !important;',
-    '  background-image: none !important;',
-    '  -webkit-backdrop-filter: none !important;',
-    '  backdrop-filter: none !important;',
-    '  isolation: isolate !important;',
-    '  overflow: visible !important;',
-    '}',
-    `${pseudoSelectorList} {`,
-    "  content: '' !important;",
-    '  position: absolute !important;',
-    '  inset: 0 !important;',
-    '  z-index: -1 !important;',
-    '  pointer-events: none !important;',
-    '  border-radius: inherit !important;',
-    `  background-color: var(${colorVariable}) !important;`,
-    `  background-color: color-mix(in srgb, var(${colorVariable}) var(--woodfish-glass-opacity), transparent) !important;`,
-    '  background-image: var(--woodfish-glass-noise) !important;',
-    '  -webkit-backdrop-filter: var(--woodfish-glass-filter) !important;',
-    '  backdrop-filter: var(--woodfish-glass-filter) !important;',
-    '}',
-  ].join('\n');
+  return `${sel} {\n  background-color: transparent !important;\n  background-image: none !important;\n  -webkit-backdrop-filter: none !important;\n  backdrop-filter: none !important;\n  isolation: isolate !important;\n  overflow: visible !important;\n}\n${pseudo} {\n  content: '' !important;\n  position: absolute !important;\n  inset: 0 !important;\n  z-index: -1 !important;\n  pointer-events: none !important;\n  border-radius: inherit !important;\n${GLASS_BG_PROPS(colorVar)}\n}`;
 }
 
 function buildTargetCss(target: GlassTarget, radius: number): string {
   const parts: string[] = [];
   const paint = target.pseudoSurface ? paintPseudoSurface : paintRule;
-  if (target.selectors.length > 0) {
-    parts.push(paint(scoped(target.selectors), target.colorVariable));
-  }
-
+  if (target.selectors.length) parts.push(paint(scoped(target.selectors), target.colorVariable));
   const native = target.nativeSelectors ?? [];
-  if (native.length > 0) {
-    // VS Code's own frosted glass is off or unavailable: paint these surfaces too.
+  if (native.length) {
     parts.push(paint(scoped(native, `:not(.${NATIVE_GLASS_CLASS})`), target.colorVariable));
-    // VS Code's own frosted glass is on: keep its layer, only strengthen it.
     parts.push(
-      [
-        `${native.map((selector) => `${WORKBENCH}.${NATIVE_GLASS_CLASS} ${selector}::before`).join(',\n')} {`,
-        '  background-image: var(--woodfish-glass-noise) !important;',
-        '  -webkit-backdrop-filter: var(--woodfish-glass-filter) !important;',
-        '  backdrop-filter: var(--woodfish-glass-filter) !important;',
-        '}',
-      ].join('\n')
+      `${native.map((s) => `${WORKBENCH}.${NATIVE_GLASS_CLASS} ${s}::before`).join(',\n')} {\n  background-image: var(--woodfish-glass-noise) !important;\n  -webkit-backdrop-filter: var(--woodfish-glass-filter) !important;\n  backdrop-filter: var(--woodfish-glass-filter) !important;\n}`
     );
   }
-
-  if (target.transparentChildren && target.transparentChildren.length > 0) {
+  if (target.transparentChildren?.length) {
     parts.push(
-      [
-        `${scoped(target.transparentChildren)} {`,
-        '  background-color: transparent !important;',
-        '}',
-      ].join('\n')
+      `${scoped(target.transparentChildren)} {\n  background-color: transparent !important;\n}`
     );
   }
-
-  if (radius > 0 && target.rounded && target.rounded.length > 0) {
-    parts.push(
-      [
-        `${scoped(target.rounded)} {`,
-        `  border-radius: ${formatNumber(radius)}px !important;`,
-        '}',
-      ].join('\n')
-    );
+  if (radius > 0 && target.rounded?.length) {
+    parts.push(`${scoped(target.rounded)} {\n  border-radius: ${fmt(radius)}px !important;\n}`);
   }
-
   return parts.join('\n\n');
 }
 
-function buildAnimationCss(): string {
-  const keyframes = [
-    '@keyframes woodfishGlassDrop {',
-    '  from { opacity: 0; transform: translateY(-6px) scale(0.985); }',
-    '  to { opacity: 1; transform: none; }',
-    '}',
-    '@keyframes woodfishGlassFade {',
-    '  from { opacity: 0; }',
-    '  to { opacity: 1; }',
-    '}',
-    '@keyframes woodfishGlassZoom {',
-    '  from { opacity: 0; transform: scale(0.97); }',
-    '  to { opacity: 1; transform: none; }',
-    '}',
-    '@keyframes woodfishGlassDim {',
-    '  from { background-color: transparent; }',
-    '}',
-  ].join('\n');
-
-  const rules = ANIMATED_WIDGETS.map(
-    ({ selector, keyframes: name, duration }) =>
-      `${selector} {\n  animation: ${name} ${duration}ms ${MOTION_CURVE} backwards;\n}`
-  );
-  rules.push(
-    '.monaco-workbench .dimmed {\n  animation: woodfishGlassDim 200ms linear backwards;\n}'
-  );
-
-  const animated = [
-    ...ANIMATED_WIDGETS.map(({ selector }) => selector),
+const ANIMATION_CSS = [
+  `@keyframes woodfishGlassDrop { from { opacity: 0; transform: translateY(-6px) scale(0.985); } to { opacity: 1; transform: none; } }\n@keyframes woodfishGlassFade { from { opacity: 0; } to { opacity: 1; } }\n@keyframes woodfishGlassZoom { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }\n@keyframes woodfishGlassDim { from { background-color: transparent; } }`,
+  ...ANIMATED_WIDGETS.map(
+    ([sel, kf, ms]) => `${sel} {\n  animation: ${kf} ${ms}ms ${MOTION_CURVE} backwards;\n}`
+  ),
+  '.monaco-workbench .dimmed {\n  animation: woodfishGlassDim 200ms linear backwards;\n}',
+  `${[...ANIMATED_WIDGETS.map(([s]) => s), '.monaco-workbench .dimmed']
+    .map((s) => `${REDUCED_MOTION_CLASS} ${s.replace(/^\.monaco-workbench /, '')}`)
+    .join(
+      ',\n'
+    )} {\n  animation: none !important;\n}\n@media (prefers-reduced-motion: reduce) {\n  ${[
+    ...ANIMATED_WIDGETS.map(([s]) => s),
     '.monaco-workbench .dimmed',
-  ];
-  const reducedMotion = [
-    `${animated.map((selector) => `${REDUCED_MOTION_CLASS} ${selector.replace(/^\.monaco-workbench /, '')}`).join(',\n')} {`,
-    '  animation: none !important;',
-    '}',
-    '@media (prefers-reduced-motion: reduce) {',
-    `  ${animated.join(',\n  ')} {`,
-    '    animation: none !important;',
-    '  }',
-    '}',
-  ].join('\n');
+  ].join(',\n  ')} {\n    animation: none !important;\n  }\n}`,
+].join('\n\n');
 
-  return [keyframes, ...rules, reducedMotion].join('\n\n');
-}
-
-function buildRevealCss(): string {
-  return [
-    `${REVEAL_SELECTOR} {`,
-    '  background-image: radial-gradient(',
-    '    circle var(--woodfish-reveal-size) at var(--woodfish-reveal-x, 50%) var(--woodfish-reveal-y, 50%),',
-    '    var(--woodfish-reveal-color),',
-    '    transparent 100%',
-    '  ) !important;',
-    '}',
-    `${REDUCED_MOTION_CLASS} ${REVEAL_SELECTOR} {`,
-    '  background-image: none !important;',
-    '}',
-    '@media (prefers-reduced-motion: reduce) {',
-    `  ${REVEAL_SELECTOR} {`,
-    '    background-image: none !important;',
-    '  }',
-    '}',
-  ].join('\n');
-}
+const REVEAL_CSS = `${REVEAL_SELECTOR} {\n  background-image: radial-gradient(circle var(--woodfish-reveal-size) at var(--woodfish-reveal-x, 50%) var(--woodfish-reveal-y, 50%), var(--woodfish-reveal-color), transparent 100%) !important;\n}\n${REDUCED_MOTION_CLASS} ${REVEAL_SELECTOR} {\n  background-image: none !important;\n}\n@media (prefers-reduced-motion: reduce) {\n  ${REVEAL_SELECTOR} {\n    background-image: none !important;\n  }\n}`;
 
 export function buildGlassCss(settings: GlassSettings): string {
-  if (!settings.enabled) {
-    return '';
-  }
-
+  if (!settings.enabled) return '';
+  const filter =
+    settings.mode === 'acrylic'
+      ? `url(#woodfish-acrylic) saturate(${fmt(settings.saturate)}%)`
+      : `blur(${fmt(settings.blur)}px) saturate(${fmt(settings.saturate)}%)`;
+  const vars = `:root {\n  --woodfish-glass-filter: ${filter};\n  --woodfish-glass-blur: ${fmt(settings.blur)};\n  --woodfish-glass-opacity: ${fmt(settings.opacity * 100)}%;\n  --woodfish-glass-noise: ${settings.noise > 0 ? buildNoiseDataUri(settings.noise) : 'none'};\n  --woodfish-glass-mode: ${settings.mode};\n  --woodfish-reveal-enabled: ${settings.reveal ? 1 : 0};\n  --woodfish-reveal-color: rgb(255 255 255 / 9%);\n  --woodfish-reveal-size: 120px;\n}\n.monaco-workbench.vs {\n  --woodfish-reveal-color: rgb(0 0 0 / 6%);\n}`;
   const surfaces = [
-    // Woodfish's opacity also drives VS Code's native glass so both look the same.
     `${WORKBENCH}.${NATIVE_GLASS_CLASS} {\n  --modern-ui-glass-opacity: var(--woodfish-glass-opacity) !important;\n}`,
-    ...settings.targets.map((key) => buildTargetCss(GLASS_TARGETS[key], settings.borderRadius)),
+    ...settings.targets.map((k) => buildTargetCss(GLASS_TARGETS[k], settings.borderRadius)),
   ].join('\n\n');
   const parts = [
-    buildGlassVariables(settings),
-    [
-      '@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {',
-      '@media not (prefers-reduced-transparency: reduce) {',
-      surfaces,
-      '}',
-      '}',
-    ].join('\n'),
+    vars,
+    `@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {\n@media not (prefers-reduced-transparency: reduce) {\n${surfaces}\n}\n}`,
   ];
-  if (settings.animations) {
-    parts.push(buildAnimationCss());
-  }
-  if (settings.reveal) {
-    parts.push(buildRevealCss());
-  }
-
+  if (settings.animations) parts.push(ANIMATION_CSS);
+  if (settings.reveal) parts.push(REVEAL_CSS);
   return parts.join('\n\n');
 }
 
-/**
- * Workbench parts that paint an opaque theme color. Both the native window material and
- * the window background make them translucent. `kind` tells the background how to treat
- * each: the editor stays clear, side panels are frosted, thin strips get a light blur.
- */
 export type NativePart = {
   selectors: string[];
   colorVariable: string;
@@ -441,54 +258,27 @@ export const NATIVE_PARTS: NativePart[] = [
   },
 ];
 
-/**
- * When the experimental native window material is on, the Electron window is
- * transparent and the OS draws vibrancy/acrylic/mica behind it; the workbench
- * parts must then become translucent so the material can show through.
- */
-export function isNativeWindowActive(
+export const isNativeWindowActive = (
   settings: GlassSettings,
   platform: typeof process.platform = process.platform
-): boolean {
-  return (
-    settings.enabled &&
-    settings.nativeWindow.enabled &&
-    (platform === 'darwin' || platform === 'win32')
-  );
-}
+): boolean =>
+  settings.enabled &&
+  settings.nativeWindow.enabled &&
+  (platform === 'darwin' || platform === 'win32');
 
 export function buildNativeWindowCss(
   settings: GlassSettings,
   platform: typeof process.platform = process.platform
 ): string {
-  if (!isNativeWindowActive(settings, platform)) {
-    return '';
-  }
-
-  const opacity = `${formatNumber(settings.nativeWindow.opacity * 100)}%`;
+  if (!isNativeWindowActive(settings, platform)) return '';
+  const opacity = `${fmt(settings.nativeWindow.opacity * 100)}%`;
   const parts = [
-    ['html,', 'body,', '.monaco-workbench {', '  background: transparent !important;', '}'].join(
-      '\n'
+    'html,\nbody,\n.monaco-workbench {\n  background: transparent !important;\n}',
+    ...NATIVE_PARTS.map(
+      (p) =>
+        `${p.selectors.join(',\n')} {\n  background-color: color-mix(in srgb, var(${p.colorVariable}) ${opacity}, transparent) !important;\n}`
     ),
+    `.monaco-editor .minimap canvas:not(.minimap-decorations-layer) {\n  opacity: ${fmt(Math.max(0.4, settings.nativeWindow.opacity))};\n}`,
   ];
-  for (const part of NATIVE_PARTS) {
-    parts.push(
-      [
-        `${part.selectors.join(',\n')} {`,
-        `  background-color: color-mix(in srgb, var(${part.colorVariable}) ${opacity}, transparent) !important;`,
-        '}',
-      ].join('\n')
-    );
-  }
-  parts.push(
-    [
-      '.monaco-editor .minimap canvas:not(.minimap-decorations-layer) {',
-      `  opacity: ${formatNumber(Math.max(0.4, settings.nativeWindow.opacity))};`,
-      '}',
-    ].join('\n')
-  );
-
-  return ['@media not (prefers-reduced-transparency: reduce) {', parts.join('\n\n'), '}'].join(
-    '\n'
-  );
+  return `@media not (prefers-reduced-transparency: reduce) {\n${parts.join('\n\n')}\n}`;
 }

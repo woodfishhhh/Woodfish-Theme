@@ -13,13 +13,6 @@ import { showErrorMessage, showInfoMessage } from '../ui/notifications';
 import { runSafely } from './runSafely';
 import { CommandDeps } from './types';
 
-const COMPRESS_TIMEOUT_MS = 60000;
-
-/**
- * The extension host has no image codec, so large pictures are scaled in a short-lived
- * webview with a canvas (the same steps as the in-page upload in Codex: decode at the
- * target size, re-encode as WebP).
- */
 const compressInWebview: BackgroundCompressor = (data, info) => {
   const scale = Math.min(1, BACKGROUND_IMAGE_LIMITS.maxEdge / Math.max(info.width, info.height));
   const width = Math.max(1, Math.round(info.width * scale));
@@ -31,38 +24,20 @@ const compressInWebview: BackgroundCompressor = (data, info) => {
     { viewColumn: vscode.ViewColumn.Active, preserveFocus: true },
     { enableScripts: true }
   );
-  panel.webview.html = `<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}';">
-</head><body><p>正在缩小并压缩背景图片……</p>
-<script nonce="${nonce}">
-const vscode = acquireVsCodeApi();
-window.addEventListener('message', async (event) => {
-  try {
-    const { data, type, width, height } = event.data;
-    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-    const bitmap = await createImageBitmap(new Blob([bytes], { type }), { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
-    const canvas = new OffscreenCanvas(width, height);
-    canvas.getContext('2d').drawImage(bitmap, 0, 0);
-    bitmap.close();
-    const out = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/webp', quality: 0.85 })).arrayBuffer());
-    let text = '';
-    for (let i = 0; i < out.length; i += 0x8000) text += String.fromCharCode(...out.subarray(i, i + 0x8000));
-    vscode.postMessage({ ok: true, data: btoa(text) });
-  } catch (error) {
-    vscode.postMessage({ ok: false, error: String(error) });
-  }
-});
-vscode.postMessage({ ready: true });
-</script></body></html>`;
+  panel.webview.html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}';"></head><body><p>正在缩小并压缩背景图片……</p><script nonce="${nonce}">const vscode=acquireVsCodeApi();window.addEventListener('message',async e=>{try{const{data,type,width,height}=e.data;const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));const bm=await createImageBitmap(new Blob([bytes],{type}),{resizeWidth:width,resizeHeight:height,resizeQuality:'high'});const cv=new OffscreenCanvas(width,height);cv.getContext('2d').drawImage(bm,0,0);bm.close();const out=new Uint8Array(await(await cv.convertToBlob({type:'image/webp',quality:0.85})).arrayBuffer());let t='';for(let i=0;i<out.length;i+=0x8000)t+=String.fromCharCode(...out.subarray(i,i+0x8000));vscode.postMessage({ok:true,data:btoa(t)})}catch(err){vscode.postMessage({ok:false,error:String(err)})}});vscode.postMessage({ready:true});</script></body></html>`;
   return new Promise<Buffer>((resolve, reject) => {
+    const finish = (): void => {
+      clearTimeout(timer);
+      sub.dispose();
+      panel.dispose();
+    };
     const timer = setTimeout(() => {
       finish();
       reject(new BackgroundImportError('处理图片超时'));
-    }, COMPRESS_TIMEOUT_MS);
-    const subscription = panel.webview.onDidReceiveMessage((message: unknown) => {
-      const reply = (message ?? {}) as { ready?: boolean; ok?: boolean; data?: unknown };
-      if (reply.ready) {
+    }, 60000);
+    const sub = panel.webview.onDidReceiveMessage((msg: unknown) => {
+      const r = (msg ?? {}) as { ready?: boolean; ok?: boolean; data?: unknown };
+      if (r.ready) {
         void panel.webview.postMessage({
           data: data.toString('base64'),
           type: info.type,
@@ -72,45 +47,34 @@ vscode.postMessage({ ready: true });
         return;
       }
       finish();
-      if (reply.ok === true && typeof reply.data === 'string') {
-        resolve(Buffer.from(reply.data, 'base64'));
-      } else {
-        reject(new BackgroundImportError('无法处理这张图片'));
-      }
+      if (r.ok === true && typeof r.data === 'string') resolve(Buffer.from(r.data, 'base64'));
+      else reject(new BackgroundImportError('无法处理这张图片'));
     });
-    function finish(): void {
-      clearTimeout(timer);
-      subscription.dispose();
-      panel.dispose();
-    }
   });
 };
 
 type Choice = vscode.QuickPickItem & { image?: string; pick?: true; off?: true };
 
-/** `Woodfish: 设置背景图片` — pick a file, 《彩云》 or the gradient, or switch it off. */
 export function registerSetBackgroundImageCommand(deps: CommandDeps): vscode.Disposable {
-  return vscode.commands.registerCommand(COMMANDS.setBackgroundImage, async () => {
-    await runSafely('设置背景图片', async () => {
+  return vscode.commands.registerCommand(COMMANDS.setBackgroundImage, () =>
+    runSafely('设置背景图片', async () => {
       const config = vscode.workspace.getConfiguration(CONFIG_SECTION);
-      const choices: Choice[] = [
-        { label: '$(file-media) 选择图片文件…', description: 'JPG、PNG 或 WebP', pick: true },
-        { label: '$(cloud) 默认背景《彩云》', description: 'Woodfish 自带', image: '' },
-        {
-          label: '$(symbol-color) 彩云渐变',
-          description: '蓝、金、粉',
-          image: BACKGROUND_GRADIENT_IMAGE,
-        },
-        ...(config.get<boolean>(BACKGROUND_SETTING_KEYS.enabled, false)
-          ? [{ label: '$(circle-slash) 关闭背景', off: true } as Choice]
-          : []),
-      ];
-      const choice = await vscode.window.showQuickPick(choices, {
-        placeHolder: '图片铺在窗口底下，侧栏和面板用毛玻璃叠在上面',
-      });
-      if (!choice) {
-        return;
-      }
+      const choice = await vscode.window.showQuickPick<Choice>(
+        [
+          { label: '$(file-media) 选择图片文件…', description: 'JPG、PNG 或 WebP', pick: true },
+          { label: '$(cloud) 默认背景《彩云》', description: 'Woodfish 自带', image: '' },
+          {
+            label: '$(symbol-color) 彩云渐变',
+            description: '蓝、金、粉',
+            image: BACKGROUND_GRADIENT_IMAGE,
+          },
+          ...(config.get<boolean>(BACKGROUND_SETTING_KEYS.enabled, false)
+            ? [{ label: '$(circle-slash) 关闭背景', off: true as const }]
+            : []),
+        ],
+        { placeHolder: '图片铺在窗口底下，侧栏和面板用毛玻璃叠在上面' }
+      );
+      if (!choice) return;
       if (choice.off) {
         await config.update(
           BACKGROUND_SETTING_KEYS.enabled,
@@ -127,9 +91,7 @@ export function registerSetBackgroundImageCommand(deps: CommandDeps): vscode.Dis
             openLabel: '设为背景',
             filters: { 图片: ['jpg', 'jpeg', 'png', 'webp'] },
           })) ?? [];
-        if (!file) {
-          return;
-        }
+        if (!file) return;
         try {
           image = await importBackgroundImage(
             file.fsPath,
@@ -148,6 +110,6 @@ export function registerSetBackgroundImageCommand(deps: CommandDeps): vscode.Dis
       await config.update(BACKGROUND_SETTING_KEYS.image, image, vscode.ConfigurationTarget.Global);
       await config.update(BACKGROUND_SETTING_KEYS.enabled, true, vscode.ConfigurationTarget.Global);
       await deps.runtimeService.syncWithCurrentSettings({ showPrompt: true });
-    });
-  });
+    })
+  );
 }

@@ -51,10 +51,11 @@ import { isWoodfishTheme } from './themeRegistry';
 import { hasWoodfishPayload, injectWorkbenchPayload } from './workbenchPatcher';
 
 const PAYLOAD_SCHEMA_VERSION = 5;
-
-function buildBootstrapFileContent(bootstrap: string): string {
-  return `${BOOTSTRAP_FILE_HEADER}\n${bootstrap}\n`;
-}
+const sha256 = (s: string): string => crypto.createHash('sha256').update(s).digest('hex');
+const buildBootstrapContent = (bootstrap: string): string =>
+  `${BOOTSTRAP_FILE_HEADER}\n${bootstrap}\n`;
+const hashPayload = (p: RuntimePayload): string =>
+  sha256(`schema:${PAYLOAD_SCHEMA_VERSION}\0${p.css}\0${p.bootstrap}`);
 
 function buildPayloadDocument(payload: RuntimePayload, payloadHash: string): string {
   const parts = [
@@ -70,95 +71,51 @@ function buildPayloadDocument(payload: RuntimePayload, payloadHash: string): str
   return parts.join('\n');
 }
 
-function hashPayload(payload: RuntimePayload): string {
-  return crypto
-    .createHash('sha256')
-    .update(`schema:${PAYLOAD_SCHEMA_VERSION}\0${payload.css}\0${payload.bootstrap}`)
-    .digest('hex');
-}
-
-function hashDocument(content: string): string {
-  return crypto.createHash('sha256').update(content).digest('hex');
-}
-
 function resolveBackupPath(workbenchPath: string, state: RuntimeInstallState): string {
-  const defaultBackupPath = `${workbenchPath}${BACKUP_SUFFIX}`;
-  const storedBackupPath = state.backupPath;
-
-  if (!storedBackupPath) {
-    return defaultBackupPath;
-  }
-
-  if (state.workbenchPath && state.workbenchPath !== workbenchPath) {
-    return defaultBackupPath;
-  }
-
+  const fallback = `${workbenchPath}${BACKUP_SUFFIX}`;
   if (
-    path.dirname(path.normalize(storedBackupPath)) !==
-    path.dirname(path.normalize(defaultBackupPath))
+    !state.backupPath ||
+    (state.workbenchPath && state.workbenchPath !== workbenchPath) ||
+    path.dirname(path.normalize(state.backupPath)) !== path.dirname(path.normalize(fallback))
   ) {
-    return defaultBackupPath;
+    return fallback;
   }
-
-  return storedBackupPath;
+  return state.backupPath;
 }
 
-type SyncOptions = {
-  showPrompt?: boolean;
-  restoreBackup?: boolean;
-};
+type SyncOptions = { showPrompt?: boolean; restoreBackup?: boolean };
 
-type ValidBackup = {
-  html: string;
-  path: string;
-};
-
-type ChangeSummary = {
-  workbench: boolean;
-  restart: boolean;
-};
-
-export function shouldInstallRuntime(settings: ThemeRuntimeSettings): boolean {
+export function shouldInstallRuntime(s: ThemeRuntimeSettings): boolean {
   return (
-    settings.overlay.enabled &&
-    (settings.syntaxGradient.enabled ||
-      settings.glow.enabled ||
-      settings.cursor.enabled ||
-      settings.glass.enabled ||
-      settings.squircleCorners.enabled ||
-      settings.background.enabled ||
-      settings.effects.enabled)
+    s.overlay.enabled &&
+    (s.syntaxGradient.enabled ||
+      s.glow.enabled ||
+      s.cursor.enabled ||
+      s.glass.enabled ||
+      s.squircleCorners.enabled ||
+      s.background.enabled ||
+      s.effects.enabled)
   );
 }
 
-function mergeSyncOptions(current: SyncOptions | null, incoming: SyncOptions): SyncOptions {
-  if (!current) {
-    return { ...incoming };
-  }
-
-  return {
-    showPrompt: current.showPrompt !== false || incoming.showPrompt !== false,
-    restoreBackup: current.restoreBackup === true || incoming.restoreBackup === true,
-  };
-}
+const mergeSyncOptions = (cur: SyncOptions | null, inc: SyncOptions): SyncOptions =>
+  cur
+    ? {
+        showPrompt: cur.showPrompt !== false || inc.showPrompt !== false,
+        restoreBackup: cur.restoreBackup === true || inc.restoreBackup === true,
+      }
+    : { ...inc };
 
 export class IntegratedThemeService {
   private activeSync: Promise<void> | null = null;
   private queuedSyncOptions: SyncOptions | null = null;
-  /** Serializes every operation that writes into the VS Code installation. */
   private fileLock: Promise<void> = Promise.resolve();
   private runningTasks = 0;
   private waitingTasks = 0;
-  /** Set once this process rewrote `product.json`; VS Code only re-reads it on a full restart. */
   private checksumUpdated = false;
 
   constructor(private readonly context: vscode.ExtensionContext) {}
 
-  /**
-   * Runs `task` immediately when nothing else is touching the installation,
-   * otherwise after every earlier task. Starting synchronously when idle keeps
-   * the existing sync-coalescing semantics unchanged.
-   */
   private exclusive<T>(task: () => Promise<T>): Promise<T> {
     const start = (): Promise<T> => {
       this.runningTasks += 1;
@@ -166,17 +123,14 @@ export class IntegratedThemeService {
         this.runningTasks -= 1;
       });
     };
-
-    let run: Promise<T>;
-    if (this.runningTasks === 0 && this.waitingTasks === 0) {
-      run = start();
-    } else {
-      this.waitingTasks += 1;
-      run = this.fileLock.then(() => {
-        this.waitingTasks -= 1;
-        return start();
-      });
-    }
+    const run =
+      this.runningTasks === 0 && this.waitingTasks === 0
+        ? start()
+        : ((this.waitingTasks += 1),
+          this.fileLock.then(() => {
+            this.waitingTasks -= 1;
+            return start();
+          }));
     this.fileLock = run.then(
       () => undefined,
       () => undefined
@@ -186,13 +140,17 @@ export class IntegratedThemeService {
 
   public registerLifecycle(context: vscode.ExtensionContext): void {
     context.subscriptions.push(
-      vscode.workspace.onDidChangeConfiguration((event) => {
+      vscode.workspace.onDidChangeConfiguration((e) => {
         if (
-          event.affectsConfiguration('woodfishTheme') ||
-          event.affectsConfiguration('workbench.colorTheme') ||
-          event.affectsConfiguration('workbench.colorCustomizations')
+          e.affectsConfiguration('woodfishTheme') ||
+          e.affectsConfiguration('workbench.colorTheme') ||
+          e.affectsConfiguration('workbench.colorCustomizations')
         ) {
-          this.runBackgroundSync({ showPrompt: true });
+          void this.syncWithCurrentSettings({ showPrompt: true }).catch((err: unknown) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            getOutputChannel().appendLine(`Background runtime sync failed: ${msg}`);
+            showErrorMessage(`自动同步失败: ${msg}`, err);
+          });
         }
       })
     );
@@ -206,12 +164,11 @@ export class IntegratedThemeService {
     features: FeatureFlags = readFeatureFlags(),
     currentHtml: string | null = this.readWorkbenchHtml()
   ): RuntimeStatusSnapshot {
-    const settings = readRuntimeSettings();
     return deriveRuntimeStatus({
       activeTheme: readCurrentColorTheme(),
       hasPayload: currentHtml ? hasWoodfishPayload(currentHtml) : false,
       features,
-      overlayEnabled: settings.overlay.enabled,
+      overlayEnabled: readRuntimeSettings().overlay.enabled,
     });
   }
 
@@ -219,18 +176,17 @@ export class IntegratedThemeService {
     const location = this.getLocation();
     const currentHtml = this.readWorkbenchHtml(location);
     const settings = readRuntimeSettings();
-
     if (!shouldInstallRuntime(settings)) {
-      const hasLeftovers =
+      if (
         (currentHtml !== null && hasWoodfishPayload(currentHtml)) ||
-        (location !== null && this.hasManagedBootstrapFile(location.workbenchPath)) ||
-        (location !== null && isNativeWindowInstalled(location.appRoot));
-      if (hasLeftovers) {
+        (location !== null &&
+          (this.hasManagedBootstrapFile(location.workbenchPath) ||
+            isNativeWindowInstalled(location.appRoot)))
+      ) {
         await this.exclusive(() => this.removePayload({ showPrompt: false }));
       }
       return;
     }
-
     if (!this.hasExpectedPayload(currentHtml, location, settings)) {
       await this.syncWithCurrentSettings({ showPrompt: true });
     }
@@ -266,9 +222,7 @@ export class IntegratedThemeService {
         if (location) {
           const report = cleanInstallation(location.appRoot);
           nativeRemoved = report.nativeWindowRemoved;
-          for (const error of report.errors) {
-            getOutputChannel().appendLine(`Cleanup warning: ${error}`);
-          }
+          for (const err of report.errors) getOutputChannel().appendLine(`Cleanup warning: ${err}`);
         }
         await clearRuntimeInstallState(this.context);
       });
@@ -277,31 +231,27 @@ export class IntegratedThemeService {
       await showRestartPrompt(
         `Woodfish 已彻底清理，系统级窗口材质需要完全退出 ${hostName()} 后生效。`
       );
-      return;
+    } else {
+      await showReloadPrompt(`Woodfish 运行时注入已清理，请重新加载 ${hostName()}。`, {
+        checksumUpdated: this.checksumUpdated,
+      });
     }
-    await showReloadPrompt(`Woodfish 运行时注入已清理，请重新加载 ${hostName()}。`, {
-      checksumUpdated: this.checksumUpdated,
-    });
   }
 
   public syncWithCurrentSettings(options: SyncOptions = {}): Promise<void> {
     this.queuedSyncOptions = mergeSyncOptions(this.queuedSyncOptions, options);
     if (!this.activeSync) {
-      this.activeSync = this.exclusive(() => this.drainSyncQueue()).finally(() => {
-        this.activeSync = null;
-        this.queuedSyncOptions = null;
+      this.activeSync = this.exclusive(async () => {
+        while (this.queuedSyncOptions) {
+          const next = this.queuedSyncOptions;
+          this.queuedSyncOptions = null;
+          await this.performSync(next);
+        }
+      }).finally(() => {
+        this.activeSync = this.queuedSyncOptions = null;
       });
     }
-
     return this.activeSync;
-  }
-
-  private async drainSyncQueue(): Promise<void> {
-    while (this.queuedSyncOptions) {
-      const options = this.queuedSyncOptions;
-      this.queuedSyncOptions = null;
-      await this.performSync(options);
-    }
   }
 
   private async performSync(options: SyncOptions): Promise<void> {
@@ -311,7 +261,6 @@ export class IntegratedThemeService {
         await this.removePayload({ ...options, showPrompt: false });
         return;
       }
-
       const activeTheme = readCurrentColorTheme();
       if (
         isWoodfishTheme(activeTheme) &&
@@ -319,7 +268,6 @@ export class IntegratedThemeService {
       ) {
         await writeLastSelectedThemeLabel(this.context, activeTheme);
       }
-
       await this.applyPayload(options);
     } catch (error) {
       this.queuedSyncOptions = null;
@@ -328,23 +276,18 @@ export class IntegratedThemeService {
   }
 
   private buildPayload(settings: ThemeRuntimeSettings): RuntimePayload {
-    const backgroundFile = settings.background.enabled
+    const bgFile = settings.background.enabled
       ? resolveBackgroundFile(settings.background, {
           extensionPath: this.context.extensionPath,
           storagePath: this.context.globalStorageUri.fsPath,
         })
       : null;
+    const storage = (this.context as Partial<vscode.ExtensionContext>).globalStorageUri;
     return buildRuntimePayload(settings, {
       ...readRuntimeAssets(this.context, readCurrentColorTheme()),
-      backgroundImage: backgroundFile ? toWorkbenchFileUrl(backgroundFile) : null,
-      effectsUrl: this.effectsUrl(),
+      backgroundImage: bgFile ? toWorkbenchFileUrl(bgFile) : null,
+      effectsUrl: storage ? `${toWorkbenchFileUrl(effectsPayloadDir(storage.fsPath))}/` : null,
     });
-  }
-
-  /** Where the effects service writes the effect plugins, as the workbench loads it. */
-  private effectsUrl(): string | null {
-    const storage = (this.context as Partial<vscode.ExtensionContext>).globalStorageUri;
-    return storage ? `${toWorkbenchFileUrl(effectsPayloadDir(storage.fsPath))}/` : null;
   }
 
   private hasExpectedPayload(
@@ -352,22 +295,15 @@ export class IntegratedThemeService {
     location: WorkbenchLocation | null,
     settings: ThemeRuntimeSettings
   ): boolean {
-    if (!currentHtml || !location || !hasWoodfishPayload(currentHtml)) {
-      return false;
-    }
-
+    if (!currentHtml || !location || !hasWoodfishPayload(currentHtml)) return false;
     const nativeWanted = isNativeWindowActive(settings.glass);
     const nativeOnDisk = nativeWanted
       ? isNativeWindowComplete(location.appRoot)
       : isNativeWindowInstalled(location.appRoot);
-    if (nativeWanted !== nativeOnDisk) {
-      return false;
-    }
-
+    if (nativeWanted !== nativeOnDisk) return false;
     const payload = this.buildPayload(settings);
-    const payloadHash = hashPayload(payload);
     return (
-      currentHtml.includes(buildPayloadDocument(payload, payloadHash)) &&
+      currentHtml.includes(buildPayloadDocument(payload, hashPayload(payload))) &&
       this.hasExpectedBootstrapFile(location.workbenchPath, payload.bootstrap)
     );
   }
@@ -375,57 +311,46 @@ export class IntegratedThemeService {
   private readWorkbenchHtml(
     location: WorkbenchLocation | null = this.getLocation()
   ): string | null {
-    if (!location || !fs.existsSync(location.workbenchPath)) {
-      return null;
-    }
-
-    return fs.readFileSync(location.workbenchPath, 'utf-8');
+    return location && fs.existsSync(location.workbenchPath)
+      ? fs.readFileSync(location.workbenchPath, 'utf-8')
+      : null;
   }
 
   private wrapWriteFailure(error: unknown, targetPath: string): Error {
-    const context = { platform: process.platform, targetPath, appName: vscode.env?.appName };
-    const message = describeWriteFailure(error, context);
+    const ctx = { platform: process.platform, targetPath, appName: vscode.env?.appName };
+    const msg = describeWriteFailure(error, ctx);
     const appRoot = this.getLocation()?.appRoot;
-    if (appRoot && canTakeOwnership(error, context)) {
-      return new OwnershipError(message, appRoot);
-    }
-    return new Error(message);
+    return appRoot && canTakeOwnership(error, ctx)
+      ? new OwnershipError(msg, appRoot)
+      : new Error(msg);
   }
 
   private syncChecksum(location: WorkbenchLocation, settings: ThemeRuntimeSettings): void {
-    if (!settings.runtime.fixChecksums) {
-      return;
-    }
+    if (!settings.runtime.fixChecksums) return;
     try {
-      const result = syncWorkbenchChecksum(
-        location.appRoot,
-        location.relativePath,
-        location.workbenchPath
-      );
-      if (result === 'updated') {
+      if (
+        syncWorkbenchChecksum(location.appRoot, location.relativePath, location.workbenchPath) ===
+        'updated'
+      ) {
         this.checksumUpdated = true;
         getOutputChannel().appendLine('Updated product.json checksum for the patched workbench');
       }
     } catch (error) {
-      // The checksum only silences VS Code's “installation appears to be corrupt”
-      // notice; failing to update it must not undo a successful injection.
-      const message = error instanceof Error ? error.message : String(error);
-      getOutputChannel().appendLine(`Checksum sync skipped: ${message}`);
+      getOutputChannel().appendLine(
+        `Checksum sync skipped: ${error instanceof Error ? error.message : String(error)}`
+      );
     }
   }
 
   private syncNativeWindow(location: WorkbenchLocation, settings: ThemeRuntimeSettings): boolean {
-    const wanted = isNativeWindowActive(settings.glass);
     try {
-      if (wanted) {
-        const hookSource = readRuntimeAssets(
-          this.context,
-          readCurrentColorTheme()
-        ).nativeWindowHook;
-        return installNativeWindow(location.appRoot, hookSource, settings.glass.nativeWindow)
-          .requiresRestart;
-      }
-      return uninstallNativeWindow(location.appRoot).requiresRestart;
+      return isNativeWindowActive(settings.glass)
+        ? installNativeWindow(
+            location.appRoot,
+            readRuntimeAssets(this.context, readCurrentColorTheme()).nativeWindowHook,
+            settings.glass.nativeWindow
+          ).requiresRestart
+        : uninstallNativeWindow(location.appRoot).requiresRestart;
     } catch (error) {
       throw this.wrapWriteFailure(error, path.join(location.appRoot, 'out', 'main.js'));
     }
@@ -438,14 +363,9 @@ export class IntegratedThemeService {
         `未找到 ${hostName()} 的 workbench.html。请确认使用的是桌面版（网页版和 Remote 服务器端不支持注入），然后运行“修复 Woodfish 注入”。`
       );
     }
-
     const settings = readRuntimeSettings();
-    if (!shouldInstallRuntime(settings)) {
-      await this.removePayload(options);
-      return;
-    }
-
-    let summary: ChangeSummary;
+    if (!shouldInstallRuntime(settings)) return this.removePayload(options);
+    let summary: { workbench: boolean; restart: boolean };
     try {
       summary = await this.writeWorkbenchPayload(location, settings, options);
     } catch (error) {
@@ -454,10 +374,7 @@ export class IntegratedThemeService {
     summary.restart = this.syncNativeWindow(location, settings) || summary.restart;
     this.syncChecksum(location, settings);
     recordInstallation(this.context.extensionPath, location.appRoot);
-
-    if (options.showPrompt === false) {
-      return;
-    }
+    if (options.showPrompt === false) return;
     if (summary.restart) {
       await showRestartPrompt(
         `Woodfish 系统级窗口材质已更新，需要完全退出 ${hostName()} 再重新打开才会生效。`
@@ -473,48 +390,40 @@ export class IntegratedThemeService {
     location: WorkbenchLocation,
     settings: ThemeRuntimeSettings,
     options: SyncOptions
-  ): Promise<ChangeSummary> {
+  ): Promise<{ workbench: boolean; restart: boolean }> {
     const { workbenchPath } = location;
     const currentHtml = fs.readFileSync(workbenchPath, 'utf-8');
     const payload = this.buildPayload(settings);
     const payloadHash = hashPayload(payload);
-    const payloadDocument = buildPayloadDocument(payload, payloadHash);
-    let bootstrapChanged = false;
-    if (payload.bootstrap.length > 0) {
-      bootstrapChanged = this.writeBootstrapFile(workbenchPath, payload.bootstrap);
-    }
+    const payloadDoc = buildPayloadDocument(payload, payloadHash);
+    let bootstrapChanged = payload.bootstrap.length
+      ? this.writeBootstrapFile(workbenchPath, payload.bootstrap)
+      : false;
     const state = readRuntimeInstallState(this.context);
     const backupPath = resolveBackupPath(workbenchPath, state);
     const currentBaseline = stripWoodfishPayloads(currentHtml);
     let backup = this.readValidBackup(workbenchPath, state);
     if (!backup) {
       writeValidatedFileAtomic(backupPath, currentBaseline, isValidWorkbenchDocument);
-      backup = {
-        html: currentBaseline,
-        path: backupPath,
-      };
+      backup = { html: currentBaseline, path: backupPath };
     }
-
-    const baselineHtml = options.restoreBackup === true ? backup.html : currentBaseline;
-    const nextHtml = injectWorkbenchPayload(baselineHtml, payloadDocument);
+    const nextHtml = injectWorkbenchPayload(
+      options.restoreBackup === true ? backup.html : currentBaseline,
+      payloadDoc
+    );
     const changed = nextHtml !== currentHtml;
-    const backupHash = hashDocument(backup.html);
-
+    const backupHash = sha256(backup.html);
     if (changed) {
       writeValidatedFileAtomic(
         workbenchPath,
         nextHtml,
-        (content) =>
-          isValidWorkbenchDocument(content) &&
-          hasWoodfishPayload(content) &&
-          content.includes(payloadDocument)
+        (c) => isValidWorkbenchDocument(c) && hasWoodfishPayload(c) && c.includes(payloadDoc)
       );
       getOutputChannel().appendLine(`Applied integrated runtime to ${workbenchPath}`);
     }
-    if (payload.bootstrap.length === 0) {
+    if (!payload.bootstrap.length) {
       bootstrapChanged = this.removeBootstrapFile(workbenchPath) || bootstrapChanged;
     }
-
     await writeRuntimeInstallState(this.context, {
       ...state,
       stateVersion: 2,
@@ -528,24 +437,19 @@ export class IntegratedThemeService {
           ? state.backupCreatedAt
           : new Date().toISOString(),
       payloadHash,
-      bootstrapPath: payload.bootstrap.length > 0 ? getBootstrapFilePath(workbenchPath) : undefined,
-      bootstrapHash:
-        payload.bootstrap.length > 0
-          ? hashDocument(buildBootstrapFileContent(payload.bootstrap))
-          : undefined,
+      bootstrapPath: payload.bootstrap.length ? getBootstrapFilePath(workbenchPath) : undefined,
+      bootstrapHash: payload.bootstrap.length
+        ? sha256(buildBootstrapContent(payload.bootstrap))
+        : undefined,
       vscodeVersion: vscode.version,
       legacyPayloads: undefined,
     });
-
     return { workbench: changed || bootstrapChanged, restart: false };
   }
 
   private async removePayload(options: SyncOptions): Promise<void> {
     const location = this.getLocation();
-    if (!location || !fs.existsSync(location.workbenchPath)) {
-      return;
-    }
-
+    if (!location || !fs.existsSync(location.workbenchPath)) return;
     const { workbenchPath } = location;
     const settings = readRuntimeSettings();
     let htmlChanged = false;
@@ -557,7 +461,6 @@ export class IntegratedThemeService {
         options.restoreBackup === true ? this.readValidBackup(workbenchPath, state) : null;
       const nextHtml = stripWoodfishPayloads(backup?.html ?? currentHtml);
       htmlChanged = nextHtml !== currentHtml;
-
       if (htmlChanged) {
         writeValidatedFileAtomic(workbenchPath, nextHtml, isValidWorkbenchDocument);
         getOutputChannel().appendLine(`Removed integrated runtime from ${workbenchPath}`);
@@ -574,20 +477,14 @@ export class IntegratedThemeService {
     } catch (error) {
       throw this.wrapWriteFailure(error, workbenchPath);
     }
-
     let restart = false;
     try {
       restart = uninstallNativeWindow(location.appRoot).requiresRestart;
     } catch (error) {
       throw this.wrapWriteFailure(error, path.join(location.appRoot, 'out', 'main.js'));
     }
-    if (htmlChanged || restart) {
-      this.syncChecksum(location, settings);
-    }
-
-    if (options.showPrompt === false) {
-      return;
-    }
+    if (htmlChanged || restart) this.syncChecksum(location, settings);
+    if (options.showPrompt === false) return;
     if (restart) {
       await showRestartPrompt(
         `Woodfish 已移除系统级窗口材质，需要完全退出 ${hostName()} 再重新打开。`
@@ -600,71 +497,46 @@ export class IntegratedThemeService {
   }
 
   private hasExpectedBootstrapFile(workbenchPath: string, bootstrap: string): boolean {
-    const bootstrapPath = getBootstrapFilePath(workbenchPath);
-    if (!fs.existsSync(bootstrapPath)) {
-      return bootstrap.length === 0;
-    }
-
-    const current = fs.readFileSync(bootstrapPath, 'utf-8');
-    if (bootstrap.length === 0) {
-      return !current.startsWith(BOOTSTRAP_FILE_HEADER);
-    }
-
-    return current === buildBootstrapFileContent(bootstrap);
+    const p = getBootstrapFilePath(workbenchPath);
+    if (!fs.existsSync(p)) return bootstrap.length === 0;
+    const cur = fs.readFileSync(p, 'utf-8');
+    return bootstrap.length === 0
+      ? !cur.startsWith(BOOTSTRAP_FILE_HEADER)
+      : cur === buildBootstrapContent(bootstrap);
   }
 
   private hasManagedBootstrapFile(workbenchPath: string): boolean {
-    const bootstrapPath = getBootstrapFilePath(workbenchPath);
-    if (!fs.existsSync(bootstrapPath)) {
-      return false;
-    }
-
-    return fs.readFileSync(bootstrapPath, 'utf-8').startsWith(BOOTSTRAP_FILE_HEADER);
+    const p = getBootstrapFilePath(workbenchPath);
+    return fs.existsSync(p) && fs.readFileSync(p, 'utf-8').startsWith(BOOTSTRAP_FILE_HEADER);
   }
 
   private writeBootstrapFile(workbenchPath: string, bootstrap: string): boolean {
-    const bootstrapPath = getBootstrapFilePath(workbenchPath);
-    const nextContent = buildBootstrapFileContent(bootstrap);
-
-    if (fs.existsSync(bootstrapPath)) {
-      const current = fs.readFileSync(bootstrapPath, 'utf-8');
-      if (current === nextContent) {
-        return false;
-      }
-      if (!current.startsWith(BOOTSTRAP_FILE_HEADER)) {
-        throw new Error(`Woodfish refused to replace an unmanaged file: ${bootstrapPath}`);
+    const p = getBootstrapFilePath(workbenchPath);
+    const next = buildBootstrapContent(bootstrap);
+    if (fs.existsSync(p)) {
+      const cur = fs.readFileSync(p, 'utf-8');
+      if (cur === next) return false;
+      if (!cur.startsWith(BOOTSTRAP_FILE_HEADER)) {
+        throw new Error(`Woodfish refused to replace an unmanaged file: ${p}`);
       }
     }
-
-    writeValidatedFileAtomic(
-      bootstrapPath,
-      nextContent,
-      (content) => content === nextContent && content.startsWith(BOOTSTRAP_FILE_HEADER)
-    );
-    getOutputChannel().appendLine(`Applied overlay bootstrap to ${bootstrapPath}`);
+    writeValidatedFileAtomic(p, next, (c) => c === next && c.startsWith(BOOTSTRAP_FILE_HEADER));
+    getOutputChannel().appendLine(`Applied overlay bootstrap to ${p}`);
     return true;
   }
 
   private removeBootstrapFile(workbenchPath: string): boolean {
-    const bootstrapPath = getBootstrapFilePath(workbenchPath);
-    if (!this.hasManagedBootstrapFile(workbenchPath)) {
-      return false;
-    }
-
-    fs.unlinkSync(bootstrapPath);
-    getOutputChannel().appendLine(`Removed overlay bootstrap from ${bootstrapPath}`);
+    if (!this.hasManagedBootstrapFile(workbenchPath)) return false;
+    const p = getBootstrapFilePath(workbenchPath);
+    fs.unlinkSync(p);
+    getOutputChannel().appendLine(`Removed overlay bootstrap from ${p}`);
     return true;
   }
 
-  private runBackgroundSync(options: SyncOptions): void {
-    void this.syncWithCurrentSettings(options).catch((error: unknown) => {
-      const message = error instanceof Error ? error.message : String(error);
-      getOutputChannel().appendLine(`Background runtime sync failed: ${message}`);
-      showErrorMessage(`自动同步失败: ${message}`, error);
-    });
-  }
-
-  private readValidBackup(workbenchPath: string, state: RuntimeInstallState): ValidBackup | null {
+  private readValidBackup(
+    workbenchPath: string,
+    state: RuntimeInstallState
+  ): { html: string; path: string } | null {
     const backupPath = resolveBackupPath(workbenchPath, state);
     if (
       state.stateVersion !== 2 ||
@@ -676,17 +548,11 @@ export class IntegratedThemeService {
     ) {
       return null;
     }
-
     try {
       const html = fs.readFileSync(backupPath, 'utf-8');
-      if (!isValidWorkbenchDocument(html) || hashDocument(html) !== state.backupHash) {
-        return null;
-      }
-
-      return {
-        html,
-        path: backupPath,
-      };
+      return isValidWorkbenchDocument(html) && sha256(html) === state.backupHash
+        ? { html, path: backupPath }
+        : null;
     } catch {
       return null;
     }

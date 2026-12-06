@@ -1,38 +1,15 @@
 #!/usr/bin/env node
-
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-
-const {
-  EXTENSION_ROOT,
-  REPO_ROOT,
-  VSCE_ENTRY: VSCE_ENTRY_ABSOLUTE,
-  withStagedRepoFiles,
-} = require('./paths');
+const { EXTENSION_ROOT, REPO_ROOT, VSCE_ENTRY, withStagedRepoFiles } = require('./paths');
 const { parseJsonc } = require('./lib/jsonc');
 
 const FORBIDDEN_PACKAGE_PATHS = [
-  /^AGENTS\.md$/i,
-  /\/AGENTS\.md$/i,
-  /^plan\.md$/i,
-  /^README\.en\.md$/i,
-  /^eslint\.config\.mjs$/i,
-  /^jest\.config\.js$/i,
-  /^browser\//i,
-  /^scripts\//i,
-  /^node_modules\//i,
+  /^(?:.*\/)?AGENTS\.md$/i,
+  /^(?:plan\.md|README\.en\.md|eslint\.config\.mjs|jest\.config\.js)$/i,
+  /^(?:browser|scripts|node_modules|out\/integration|coverage|\.nyc_output|build|\.codebuddy|\.omx|\.superpowers|\.worktrees|assets\/readme)\//i,
   /^docs\/(?!walkthrough\/|TROUBLESHOOTING\.md$)/i,
-  /^out\/integration\//i,
-  /^coverage\//i,
-  /^\.nyc_output\//i,
-  /^build\//i,
-  /^\.codebuddy\//i,
-  /^\.omx\//i,
-  /^\.superpowers\//i,
-  /^\.worktrees\//i,
-  /^assets\/readme\//i,
-  // 开发模式下扩展把安装记录写在扩展目录里，里面是本机路径，绝不能随包发布
   /(?:^|\/)\.woodfish-installations\.json$/i,
 ];
 const REQUIRED_PACKAGE_PATHS = [
@@ -56,7 +33,6 @@ const REQUIRED_PACKAGE_PATHS = [
   'themes/shared/cursor-core.css',
   'themes/shared/cursor-glow.css',
   'themes/shared/native-window-main.mjs',
-  // Staged from packages/renderer-runtime/assets while packaging (scripts/paths.js).
   'themes/shared/backgrounds/caiyun.webp',
   'themes/black/Woodfish Black.json',
   'themes/black/theme.meta.json',
@@ -66,81 +42,40 @@ const REQUIRED_PACKAGE_PATHS = [
   'themes/light/theme.meta.json',
   'docs/walkthrough/enable.md',
 ];
-/**
- * README images ship outside the VSIX, so they must be remote links into this repository:
- * `raw/HEAD/…` or a release tag such as `raw/v7.2.0/…` (the extension is released from a
- * branch, so images added for a release only exist at its tag).
- */
 const REPOSITORY_RAW_URL =
   /^https:\/\/github\.com\/woodfishhhh\/Woodfish-Theme\/raw\/(?:HEAD|v\d+\.\d+\.\d+)\/(.+)$/;
 const REQUIRED_README_PREVIEWS = ['assets/readme/hero.png'];
 
-function isValidExtensionVersion(version) {
-  return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-.]+)?(?:\+[0-9A-Za-z-.]+)?$/.test(version);
-}
-
-function parsePackagePaths(tree) {
-  return tree
+const isValidExtensionVersion = (v) =>
+  /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-.]+)?(?:\+[0-9A-Za-z-.]+)?$/.test(v);
+const parsePackagePaths = (tree) =>
+  tree
     .split(/\r?\n/)
-    .map((line) => line.trim())
+    .map((l) => l.trim())
     .filter(Boolean);
-}
-
-function findForbiddenPackagePaths(tree) {
-  const packagePaths = parsePackagePaths(tree);
-
-  return packagePaths.filter((packagePath) =>
-    FORBIDDEN_PACKAGE_PATHS.some((pattern) => pattern.test(packagePath.replaceAll('\\', '/')))
+const findForbiddenPackagePaths = (tree) =>
+  parsePackagePaths(tree).filter((p) =>
+    FORBIDDEN_PACKAGE_PATHS.some((re) => re.test(p.replaceAll('\\', '/')))
   );
-}
-
-/** Every image source in the README, Markdown and HTML. */
-function findReadmeImages(readme) {
-  const markdownImages = [...readme.matchAll(/!\[[^\]]*]\(([^)]+)\)/g)].map((match) => match[1]);
-  const htmlImages = [...readme.matchAll(/<img[^>]+src=["']([^"']+)["']/gi)].map(
-    (match) => match[1]
-  );
-  return [...markdownImages, ...htmlImages];
-}
-
-/** Repository path of a `raw/<ref>/<path>` link into this repository, or `null`. */
-function repositoryImagePath(url) {
-  const match = REPOSITORY_RAW_URL.exec(url);
-  return match ? match[1] : null;
-}
-
-/** Required previews that the README does not show through a repository raw link. */
-function findMissingReadmePreviewUrls(readme) {
+const findReadmeImages = (readme) => [
+  ...[...readme.matchAll(/!\[[^\]]*]\(([^)]+)\)/g)].map((m) => m[1]),
+  ...[...readme.matchAll(/<img[^>]+src=["']([^"']+)["']/gi)].map((m) => m[1]),
+];
+const repositoryImagePath = (url) => REPOSITORY_RAW_URL.exec(url)?.[1] ?? null;
+const findMissingReadmePreviewUrls = (readme) => {
   const shown = new Set(findReadmeImages(readme).map(repositoryImagePath).filter(Boolean));
-  return REQUIRED_README_PREVIEWS.filter((imagePath) => !shown.has(imagePath));
-}
+  return REQUIRED_README_PREVIEWS.filter((p) => !shown.has(p));
+};
+const findMissingRequiredPackagePaths = (tree) => {
+  const set = new Set(parsePackagePaths(tree).map((p) => p.replaceAll('\\', '/').toLowerCase()));
+  return REQUIRED_PACKAGE_PATHS.filter((p) => !set.has(p.toLowerCase()));
+};
+const calculatePackageSourceBytes = (tree, getSize = (p) => fs.statSync(path.resolve(p)).size) =>
+  parsePackagePaths(tree).reduce((sum, p) => sum + getSize(p.replaceAll('\\', '/')), 0);
 
-function findMissingRequiredPackagePaths(tree) {
-  const packagePaths = new Set(
-    parsePackagePaths(tree).map((packagePath) => packagePath.replaceAll('\\', '/').toLowerCase())
-  );
-
-  return REQUIRED_PACKAGE_PATHS.filter(
-    (requiredPath) => !packagePaths.has(requiredPath.toLowerCase())
-  );
-}
-
-function calculatePackageSourceBytes(
-  tree,
-  getSize = (packagePath) => fs.statSync(path.resolve(packagePath)).size
-) {
-  return parsePackagePaths(tree).reduce(
-    (total, packagePath) => total + getSize(packagePath.replaceAll('\\', '/')),
-    0
-  );
-}
-
-// 检查项目结构
 function checkProjectStructure() {
   console.log('📁 检查项目结构...');
-
-  // 扩展自身的文件位于 apps/vscode-extension，README、LICENSE 与预览图位于仓库根目录
-  const requiredStructure = [
+  const req = [
     [EXTENSION_ROOT, 'package.json', '扩展配置文件'],
     [REPO_ROOT, 'README.md', '项目说明文档'],
     [REPO_ROOT, 'LICENSE', '许可证文件'],
@@ -154,101 +89,68 @@ function checkProjectStructure() {
     [REPO_ROOT, 'assets/readme/dracula-preview.png', 'Woodfish Dracula 效果预览'],
     [EXTENSION_ROOT, 'images/', '图片资源文件夹'],
   ];
-
-  let allGood = true;
-  for (const [root, relativePath, description] of requiredStructure) {
-    const file = path.relative(REPO_ROOT, path.join(root, relativePath)).split(path.sep).join('/');
-    if (fs.existsSync(path.join(root, relativePath))) {
-      console.log(`✅ ${file} - ${description}`);
-    } else {
-      console.log(`❌ ${file} - ${description} (缺失)`);
-      allGood = false;
-    }
-  }
-
-  return allGood;
+  return req.every(([root, rel, desc]) => {
+    const ok = fs.existsSync(path.join(root, rel));
+    const file = path.relative(REPO_ROOT, path.join(root, rel)).split(path.sep).join('/');
+    console.log(`${ok ? '✅' : '❌'} ${file} - ${desc}${ok ? '' : ' (缺失)'}`);
+    return ok;
+  });
 }
 
-// 检查package.json配置
 function checkPackageJson() {
   console.log('\n📦 检查package.json配置...');
-
-  const packageJson = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-  const requiredFields = {
-    name: packageJson.name,
-    displayName: packageJson.displayName,
-    description: packageJson.description,
-    version: packageJson.version,
-    publisher: packageJson.publisher,
-    'engines.vscode': packageJson.engines?.vscode,
-    categories: packageJson.categories,
-    keywords: packageJson.keywords,
-    repository: packageJson.repository,
-    license: packageJson.license,
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+  const fields = {
+    name: pkg.name,
+    displayName: pkg.displayName,
+    description: pkg.description,
+    version: pkg.version,
+    publisher: pkg.publisher,
+    'engines.vscode': pkg.engines?.vscode,
+    categories: pkg.categories,
+    keywords: pkg.keywords,
+    repository: pkg.repository,
+    license: pkg.license,
   };
-
-  let allGood = true;
-  for (const [field, value] of Object.entries(requiredFields)) {
-    if (value) {
-      console.log(`✅ ${field}: ${Array.isArray(value) ? value.join(', ') : value}`);
-    } else {
-      console.log(`❌ ${field}: 未设置`);
-      allGood = false;
-    }
+  let ok = true;
+  for (const [k, v] of Object.entries(fields)) {
+    console.log(v ? `✅ ${k}: ${Array.isArray(v) ? v.join(', ') : v}` : `❌ ${k}: 未设置`);
+    if (!v) ok = false;
   }
-
-  // 检查版本号格式
-  if (!isValidExtensionVersion(packageJson.version)) {
-    console.log(`❌ 版本号格式不正确: ${packageJson.version}`);
-    allGood = false;
+  if (!isValidExtensionVersion(pkg.version)) {
+    console.log(`❌ 版本号格式不正确: ${pkg.version}`);
+    ok = false;
   }
-
-  return allGood;
+  return ok;
 }
 
-// 检查主题文件
 function checkThemeFiles() {
   console.log('\n🎨 检查主题文件...');
-
-  let allGood = true;
-
-  // 每个贡献的主题：文件可解析（VS Code 接受带注释的 JSON）、带 theme.meta.json 与 NOTICE.md；
-  // 原样收录的上游主题还要带 LICENSE.txt
+  let ok = true;
   const { contributes } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-  contributes.themes.forEach(({ path: themePath }) => {
+  for (const { path: themePath } of contributes.themes) {
     const file = path.posix.normalize(themePath);
-    const directory = path.posix.dirname(file);
+    const dir = path.posix.dirname(file);
     try {
-      const themeConfig = parseJsonc(fs.readFileSync(file, 'utf8'));
-      if (themeConfig.colors && themeConfig.tokenColors) {
-        console.log(`✅ ${file} 格式正确`);
-      } else {
-        console.log(`❌ ${file} 格式不完整`);
-        allGood = false;
-      }
-    } catch (error) {
-      console.log(`❌ ${file} 解析失败:`, error.message);
-      allGood = false;
+      const cfg = parseJsonc(fs.readFileSync(file, 'utf8'));
+      const valid = Boolean(cfg.colors && cfg.tokenColors);
+      console.log(`${valid ? '✅' : '❌'} ${file} ${valid ? '格式正确' : '格式不完整'}`);
+      if (!valid) ok = false;
+    } catch (e) {
+      console.log(`❌ ${file} 解析失败:`, e.message);
+      ok = false;
     }
-    // Every theme has accents and a notice; an upstream copy (its notice says so) also
-    // ships the upstream license. Woodfish's own palettes are covered by the root LICENSE.
-    const companions = [`${directory}/theme.meta.json`, `${directory}/NOTICE.md`];
-    const notice = fs.existsSync(`${directory}/NOTICE.md`)
-      ? fs.readFileSync(`${directory}/NOTICE.md`, 'utf8')
-      : '';
-    if (/unmodified copy/i.test(notice)) {
-      companions.push(`${directory}/LICENSE.txt`);
-    }
-    for (const companion of companions) {
-      if (!fs.existsSync(companion)) {
-        console.log(`❌ ${companion} (缺失)`);
-        allGood = false;
+    const notice = fs.existsSync(`${dir}/NOTICE.md`) ? fs.readFileSync(`${dir}/NOTICE.md`, 'utf8') : '';
+    const companions = [`${dir}/theme.meta.json`, `${dir}/NOTICE.md`];
+    if (/unmodified copy/i.test(notice)) companions.push(`${dir}/LICENSE.txt`);
+    for (const c of companions) {
+      if (!fs.existsSync(c)) {
+        console.log(`❌ ${c} (缺失)`);
+        ok = false;
       }
     }
-  });
-
-  // 检查主题 CSS 文件
-  const moduleFiles = [
+  }
+  for (const f of [
     'themes/shared/activity-bar.css',
     'themes/shared/tab-bar.css',
     'themes/shared/overlay-bootstrap.js',
@@ -256,176 +158,89 @@ function checkThemeFiles() {
     'themes/shared/cursor-glow.css',
     'themes/bearded/NOTICE.md',
     'themes/bearded/LICENSE.txt',
-  ];
-
-  moduleFiles.forEach((file) => {
-    if (fs.existsSync(file)) {
-      console.log(`✅ ${file}`);
-    } else {
-      console.log(`❌ ${file} (缺失)`);
-      allGood = false;
-    }
-  });
-
-  return allGood;
+  ]) {
+    const exists = fs.existsSync(f);
+    console.log(`${exists ? '✅' : '❌'} ${f}${exists ? '' : ' (缺失)'}`);
+    if (!exists) ok = false;
+  }
+  return ok;
 }
 
-// 检查文档质量
 function checkDocumentation() {
   console.log('\n📚 检查文档质量...');
-
-  let allGood = true;
-
-  // 检查README.md
+  let ok = true;
   const readme = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
-  const requiredSections = [
-    '## 效果预览',
-    '## 它提供什么',
-    '## 三步开始',
-    '## 配置示例',
-    '## 本地开发',
-  ];
-
-  requiredSections.forEach((section) => {
-    if (readme.includes(section)) {
-      console.log(`✅ README包含: ${section}`);
-    } else {
-      console.log(`❌ README缺少: ${section}`);
-      allGood = false;
-    }
-  });
-
-  const missingPreviews = findMissingReadmePreviewUrls(readme);
-  for (const previewPath of missingPreviews) {
-    console.log(`❌ README 缺少预览图（需用本仓库的 raw 链接）: ${previewPath}`);
-    allGood = false;
+  for (const sec of ['## 效果预览', '## 它提供什么', '## 三步开始', '## 配置示例', '## 本地开发']) {
+    const has = readme.includes(sec);
+    console.log(`${has ? '✅' : '❌'} README${has ? '包含' : '缺少'}: ${sec}`);
+    if (!has) ok = false;
   }
-
-  for (const imagePath of findReadmeImages(readme)) {
-    const repositoryPath = repositoryImagePath(imagePath);
-    if (repositoryPath !== null) {
-      // The link resolves to the release tag or HEAD, so the file has to be in the repository.
-      if (fs.existsSync(path.join(REPO_ROOT, repositoryPath))) {
-        console.log(`✅ 仓库图片: ${repositoryPath}`);
-      } else {
-        console.log(`❌ 仓库里没有这张图: ${repositoryPath}`);
-        allGood = false;
-      }
-    } else if (/^(?:https?:)?\/\//i.test(imagePath)) {
-      console.log(`✅ 远程图片引用: ${imagePath}`);
+  for (const p of findMissingReadmePreviewUrls(readme)) {
+    console.log(`❌ README 缺少预览图（需用本仓库的 raw 链接）: ${p}`);
+    ok = false;
+  }
+  for (const img of findReadmeImages(readme)) {
+    const repoPath = repositoryImagePath(img);
+    if (repoPath !== null) {
+      const exists = fs.existsSync(path.join(REPO_ROOT, repoPath));
+      console.log(`${exists ? '✅ 仓库图片' : '❌ 仓库里没有这张图'}: ${repoPath}`);
+      if (!exists) ok = false;
+    } else if (/^(?:https?:)?\/\//i.test(img)) {
+      console.log(`✅ 远程图片引用: ${img}`);
     } else {
-      // Relative paths break on the Marketplace, which renders the README outside the repository.
-      console.log(`❌ 图片需用远程链接: ${imagePath}`);
-      allGood = false;
+      console.log(`❌ 图片需用远程链接: ${img}`);
+      ok = false;
     }
   }
-
-  return allGood;
+  return ok;
 }
 
-// 检查打包清单是否干净
 function checkPackageHygiene() {
   console.log('\n📦 检查 VSIX 打包清单...');
-
   try {
-    // README、CHANGELOG 与 LICENSE 只在打包期间复制进扩展目录，清单检查需要同样的条件
-    const { tree, packageSourceBytes } = withStagedRepoFiles(() => {
-      // `vsce ls` ignores the manifest's `vsce.dependencies`; without the flag it asks npm for
-      // dependencies, which inside the workspace resolves to the repository root.
-      const listing = execFileSync(
-        process.execPath,
-        [VSCE_ENTRY_ABSOLUTE, 'ls', '--no-dependencies'],
-        {
-          cwd: EXTENSION_ROOT,
-          encoding: 'utf8',
-        }
-      );
+    const { tree, bytes } = withStagedRepoFiles(() => {
+      const listing = execFileSync(process.execPath, [VSCE_ENTRY, 'ls', '--no-dependencies'], {
+        cwd: EXTENSION_ROOT,
+        encoding: 'utf8',
+      });
       return {
         tree: listing,
-        packageSourceBytes: calculatePackageSourceBytes(
-          listing,
-          (packagePath) => fs.statSync(path.join(EXTENSION_ROOT, packagePath)).size
-        ),
+        bytes: calculatePackageSourceBytes(listing, (p) => fs.statSync(path.join(EXTENSION_ROOT, p)).size),
       };
     });
-    const forbiddenPackagePaths = findForbiddenPackagePaths(tree);
-    const missingRequiredPackagePaths = findMissingRequiredPackagePaths(tree);
-
-    if (forbiddenPackagePaths.length > 0) {
-      forbiddenPackagePaths.forEach((entry) => {
-        console.log(`❌ 打包内容不应包含: ${entry}`);
-      });
-    }
-
-    if (missingRequiredPackagePaths.length > 0) {
-      missingRequiredPackagePaths.forEach((entry) => {
-        console.log(`❌ 打包内容缺少运行所需文件: ${entry}`);
-      });
-    }
-
-    // 体积不设上限，只报出来；打包后 `pnpm package` 会列出 VSIX 里各大头的占比
-    const passed = forbiddenPackagePaths.length === 0 && missingRequiredPackagePaths.length === 0;
-    if (passed) {
-      console.log(
-        `✅ 打包清单完整（源文件共 ${(packageSourceBytes / 1024).toFixed(1)} KB，压缩前）`
-      );
-    }
-    return passed;
-  } catch (error) {
-    console.log(`❌ 无法检查 VSIX 打包清单: ${error.message}`);
+    const forbidden = findForbiddenPackagePaths(tree);
+    const missing = findMissingRequiredPackagePaths(tree);
+    for (const e of forbidden) console.log(`❌ 打包内容不应包含: ${e}`);
+    for (const e of missing) console.log(`❌ 打包内容缺少运行所需文件: ${e}`);
+    const ok = forbidden.length === 0 && missing.length === 0;
+    if (ok) console.log(`✅ 打包清单完整（源文件共 ${(bytes / 1024).toFixed(1)} KB，压缩前）`);
+    return ok;
+  } catch (e) {
+    console.log(`❌ 无法检查 VSIX 打包清单: ${e.message}`);
     return false;
   }
 }
 
-// 生成发布清单
-function generateReleaseChecklist() {
-  console.log('\n📋 发布清单:');
-  console.log('================================');
-  console.log('□ 代码审查完成');
-  console.log('□ 功能测试通过');
-  console.log('□ 文档更新完成');
-  console.log('□ 版本号已更新');
-  console.log('□ CHANGELOG.md已更新');
-  console.log('□ 截图已更新');
-  console.log('□ 发布令牌已配置');
-  console.log('□ Git仓库状态干净');
-  console.log('□ 准备发布说明（强调 integrated runtime，不依赖第三方 CSS Loader）');
-}
-
-// 主函数
 function main() {
-  // 下面的相对路径都以扩展目录为准，从仓库根目录直接运行脚本时也一样
   process.chdir(EXTENSION_ROOT);
-  console.log('🔍 Woodfish Theme 发布前检查');
-  console.log('================================');
-
-  const checks = [
+  console.log('🔍 Woodfish Theme 发布前检查\n================================');
+  const ok = [
     checkProjectStructure(),
     checkPackageJson(),
     checkThemeFiles(),
     checkDocumentation(),
     checkPackageHygiene(),
-  ];
-
-  const allPassed = checks.every((check) => check);
-
-  console.log('\n🎯 检查结果:');
-  console.log('================================');
-
-  if (allPassed) {
-    console.log('🎉 所有检查通过！项目已准备好发布。');
-    generateReleaseChecklist();
-    console.log('\n💡 运行 `node scripts/publish.js` 开始发布流程');
+  ].every(Boolean);
+  console.log('\n🎯 检查结果:\n================================');
+  if (ok) {
+    console.log('🎉 所有检查通过！项目已准备好发布（integrated runtime，不依赖第三方 CSS Loader）。');
   } else {
     console.log('❌ 发现问题，请修复后再次检查。');
     process.exit(1);
   }
 }
 
-// 运行脚本
-if (require.main === module) {
-  main();
-}
+if (require.main === module) main();
 
 module.exports = {
   calculatePackageSourceBytes,
