@@ -122,7 +122,10 @@ export function startTextGradientEngine(options: TextGradientEngineOptions): Tex
           angleCss: colors.angle === null ? 'initial' : `${colors.angle}deg`,
         }
       : null;
-    if (entry) colorCache.set(key, entry);
+    if (entry) {
+      if (colorCache.size >= 512) colorCache.clear();
+      colorCache.set(key, entry);
+    }
     return entry;
   }
 
@@ -416,6 +419,7 @@ export function startTextGradientEngine(options: TextGradientEngineOptions): Tex
       document.removeEventListener?.('visibilitychange', onVisibility);
       for (const obs of viewLineObservers.values()) obs.disconnect();
       viewLineObservers.clear();
+      colorCache.clear();
       pendingDiscovery.clear();
       pendingTokens.clear();
       stopPolling();

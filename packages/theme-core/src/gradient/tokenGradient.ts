@@ -237,6 +237,13 @@ function glowSource(
 const gradientCache = new Map<string, TokenGradientColors | null>();
 const GRADIENT_CACHE_LIMIT = 512;
 
+function setGradientCache(key: string, value: TokenGradientColors | null): void {
+  if (gradientCache.size >= GRADIENT_CACHE_LIMIT) {
+    gradientCache.clear();
+  }
+  gradientCache.set(key, value);
+}
+
 export function deriveTokenGradient(
   cssColor: string,
   options: TokenGradientOptions
@@ -253,7 +260,7 @@ export function deriveTokenGradient(
 
   const parsed = parseCssColor(cssColor);
   if (!parsed) {
-    if (canCache) gradientCache.set(cacheKey, null);
+    if (canCache) setGradientCache(cacheKey, null);
     return null;
   }
 
@@ -278,8 +285,7 @@ export function deriveTokenGradient(
   };
 
   if (canCache) {
-    if (gradientCache.size >= GRADIENT_CACHE_LIMIT) gradientCache.clear();
-    gradientCache.set(cacheKey, result);
+    setGradientCache(cacheKey, result);
     return { ...result, stops: [...result.stops] };
   }
   return result;

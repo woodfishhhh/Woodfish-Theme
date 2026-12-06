@@ -1,10 +1,12 @@
 import {
   contrastRatio,
   formatRgba,
+  gamutCusp,
   gamutMapOklch,
   hueDistance,
   isInSrgbGamut,
   isValidCssColor,
+  maxChromaInGamut,
   normalizeHue,
   oklchToRgb,
   parseCssColor,
@@ -30,6 +32,14 @@ describe('parseCssColor', () => {
     expect(parseCssColor('')).toBeNull();
     expect(parseCssColor('transparent')).toBeNull();
     expect(() => requireCssColor('nope')).toThrow('Invalid color: nope');
+  });
+
+  it('returns isolated copies so caller mutations cannot pollute the cache', () => {
+    const first = parseCssColor('#1F5FBF');
+    expect(first).not.toBeNull();
+    first!.r = 0;
+    first!.alpha = 0;
+    expect(parseCssColor('#1F5FBF')).toEqual({ r: 31, g: 95, b: 191, alpha: 1 });
   });
 });
 
@@ -75,6 +85,43 @@ describe('OKLCH conversion', () => {
     expect(hueDistance(-170, 170)).toBe(20);
     expect(hueDistance(10, 350)).toBe(20);
     expect(hueDistance(0, 180)).toBe(180);
+  });
+
+  it('converges maxChromaInGamut accurately without sRGB overshoot at corner hues', () => {
+    const bisect = (l: number, h: number): number => {
+      let lo = 0;
+      let hi = 0.5;
+      for (let i = 0; i < 60; i += 1) {
+        const mid = (lo + hi) * 0.5;
+        if (isInSrgbGamut(oklchToRgb({ l, c: mid, h }))) lo = mid;
+        else hi = mid;
+      }
+      return lo;
+    };
+    for (const [l, h] of [
+      [0.49, 264],
+      [0.62, 29],
+      [0.9, 193],
+      [0.5, 0],
+    ]) {
+      const c = maxChromaInGamut(l, h);
+      expect(Math.abs(c - bisect(l, h))).toBeLessThan(1e-7);
+      expect(isInSrgbGamut(oklchToRgb({ l, c, h }))).toBe(true);
+    }
+  });
+
+  it('handles non-finite hues and isolates cached objects in gamutCusp', () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const cusp = gamutCusp(bad);
+      expect(cusp.l).toBe(0.5);
+      expect(cusp.c).toBe(0);
+      expect(Number.isNaN(cusp.h)).toBe(true);
+    }
+    const atZero = gamutCusp(0);
+    expect(gamutCusp(360)).toEqual(atZero);
+    const savedC = atZero.c;
+    atZero.c = -999;
+    expect(gamutCusp(0).c).toBe(savedC);
   });
 });
 

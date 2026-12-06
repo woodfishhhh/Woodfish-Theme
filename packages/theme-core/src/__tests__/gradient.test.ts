@@ -237,8 +237,12 @@ describe('deriveTokenGradient: neutral text', () => {
     expect(white.glowFar).toBe('rgba(255, 255, 255, 0.12)');
   });
 
-  it('returns null for unreadable colors', () => {
+  it('returns null for unreadable colors without unbounded cache growth', () => {
     expect(deriveTokenGradient('inherit', baseOptions)).toBeNull();
+    for (let i = 0; i < 600; i += 1) {
+      expect(deriveTokenGradient(`not-a-color-${i}`, baseOptions)).toBeNull();
+    }
+    expect(derive('#B78AFF').stops[0]).toBe('rgba(183, 138, 255, 1)');
   });
 });
 

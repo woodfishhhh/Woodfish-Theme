@@ -31,7 +31,7 @@ function originalRadii(value: string): string {
 
 export function nativeCorner(value: string): { radius: string; shape: string } {
   const cached = nativeCornerCache.get(value);
-  if (cached) return cached;
+  if (cached) return { ...cached };
   let res: { radius: string; shape: string };
   if (FULL.test(value) || /^0(?:px)?$/.test(value)) {
     res = { radius: value, shape: 'round' };
@@ -58,7 +58,7 @@ export function nativeCorner(value: string): { radius: string; shape: string } {
   }
   if (nativeCornerCache.size >= 512) nativeCornerCache.clear();
   nativeCornerCache.set(value, res);
-  return res;
+  return { ...res };
 }
 
 function splitTokens(v: string): string[] {

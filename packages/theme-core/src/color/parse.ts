@@ -58,7 +58,7 @@ function parseHexFast(trimmed: string): RgbaColor | null {
 export function parseCssColor(value: string): RgbaColor | null {
   const cached = parseCache.get(value);
   if (cached !== undefined) {
-    return cached;
+    return cached ? { ...cached } : null;
   }
   const trimmed = value.trim();
   let result: RgbaColor | null = null;
@@ -79,7 +79,7 @@ export function parseCssColor(value: string): RgbaColor | null {
     parseCache.clear();
   }
   parseCache.set(value, result);
-  return result;
+  return result ? { ...result } : null;
 }
 
 /** Like {@link parseCssColor} but throws, for trusted inputs such as palette specs. */

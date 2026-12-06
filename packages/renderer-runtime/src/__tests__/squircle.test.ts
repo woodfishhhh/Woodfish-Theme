@@ -90,6 +90,12 @@ it('preserves fallback values while reading the unscaled primary and fallback to
   expect(nativeCorner(input).radius).toContain(raw);
   expect(nativeCorner(input).shape).toContain(raw);
   expect(nativeCorner(input).shape).toContain('(var(--squircle-exponent, 2) - 1) *');
+
+  const first = nativeCorner('8px');
+  const expectedRadius = first.radius;
+  first.radius = 'mutated';
+  first.shape = 'mutated';
+  expect(nativeCorner('8px').radius).toBe(expectedRadius);
 });
 
 it('maps shape presets to --squircle-exponent and passes options + extraCss in one @supports block', () => {

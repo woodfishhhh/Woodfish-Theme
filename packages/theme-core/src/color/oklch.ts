@@ -94,17 +94,21 @@ export function computeMaxSaturation(a: number, b: number): number {
     wm = -0.7034186147;
     ws = 1.707614701;
   }
-  const S = k0 + k1 * a + k2 * b + k3 * a * a + k4 * a * b;
+  let S = k0 + k1 * a + k2 * b + k3 * a * a + k4 * a * b;
   const kL = 0.3963377774 * a + 0.2158037573 * b;
   const kM = -0.1055613458 * a - 0.0638541728 * b;
   const kS = -0.0894841775 * a - 1.291485548 * b;
-  const l_ = 1 + S * kL;
-  const m_ = 1 + S * kM;
-  const s_ = 1 + S * kS;
-  const f = wl * l_ * l_ * l_ + wm * m_ * m_ * m_ + ws * s_ * s_ * s_;
-  const f1 = 3 * (wl * kL * l_ * l_ + wm * kM * m_ * m_ + ws * kS * s_ * s_);
-  const f2 = 6 * (wl * kL * kL * l_ + wm * kM * kM * m_ + ws * kS * kS * s_);
-  return S - (f * f1) / (f1 * f1 - 0.5 * f * f2);
+  // 3 Halley steps converge to < 1e-11 across the entire hue circle (including blue corner h≈264°).
+  for (let step = 0; step < 3; step += 1) {
+    const l_ = 1 + S * kL;
+    const m_ = 1 + S * kM;
+    const s_ = 1 + S * kS;
+    const f = wl * l_ * l_ * l_ + wm * m_ * m_ * m_ + ws * s_ * s_ * s_;
+    const f1 = 3 * (wl * kL * l_ * l_ + wm * kM * m_ * m_ + ws * kS * s_ * s_);
+    const f2 = 6 * (wl * kL * kL * l_ + wm * kM * kM * m_ + ws * kS * kS * s_);
+    S -= (f * f1) / (f1 * f1 - 0.5 * f * f2);
+  }
+  return S;
 }
 
 /** Analytic sRGB gamut cusp (L, C) for unit direction (a, b). */
@@ -142,39 +146,61 @@ export function maxChromaForUnit(L: number, a: number, b: number): number {
   const cg = -1.2684380046 * cl + 2.6097574011 * cm - 0.3413193965 * cs;
   const cb = -0.0041960863 * cl - 0.7034186147 * cm + 1.707614701 * cs;
   const cuspL = Math.cbrt(1 / (cr > cg ? (cr > cb ? cr : cb) : cg > cb ? cg : cb));
-  if (L <= cuspL) return S * L;
-  let C = (cuspL * S * (1 - L)) / (1 - cuspL);
-  for (let i = 0; i < 2; i += 1) {
-    const l_ = L + C * kL;
-    const m_ = L + C * kM;
-    const s_ = L + C * kS;
+  let C: number;
+  if (L <= cuspL) {
+    C = S * L;
+  } else {
+    C = (cuspL * S * (1 - L)) / (1 - cuspL);
+    for (let i = 0; i < 3; i += 1) {
+      const l_ = L + C * kL;
+      const m_ = L + C * kM;
+      const s_ = L + C * kS;
+      const l = l_ * l_ * l_;
+      const m = m_ * m_ * m_;
+      const s = s_ * s_ * s_;
+      const ldt = 3 * kL * l_ * l_;
+      const mdt = 3 * kM * m_ * m_;
+      const sdt = 3 * kS * s_ * s_;
+      const ldt2 = 6 * kL * kL * l_;
+      const mdt2 = 6 * kM * kM * m_;
+      const sdt2 = 6 * kS * kS * s_;
+      const r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s - 1;
+      const g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s - 1;
+      const bl = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s - 1;
+      let f: number, f1: number, f2: number;
+      if (r >= g && r >= bl) {
+        f = r;
+        f1 = 4.0767416621 * ldt - 3.3077115913 * mdt + 0.2309699292 * sdt;
+        f2 = 4.0767416621 * ldt2 - 3.3077115913 * mdt2 + 0.2309699292 * sdt2;
+      } else if (g >= bl) {
+        f = g;
+        f1 = -1.2684380046 * ldt + 2.6097574011 * mdt - 0.3413193965 * sdt;
+        f2 = -1.2684380046 * ldt2 + 2.6097574011 * mdt2 - 0.3413193965 * sdt2;
+      } else {
+        f = bl;
+        f1 = -0.0041960863 * ldt - 0.7034186147 * mdt + 1.707614701 * sdt;
+        f2 = -0.0041960863 * ldt2 - 0.7034186147 * mdt2 + 1.707614701 * sdt2;
+      }
+      C -= (f * f1) / (f1 * f1 - 0.5 * f * f2);
+    }
+  }
+  if (!(C > 0)) return 0;
+  // Pull back by a negligible epsilon if floating-point rounding places a linear channel outside [0, 1].
+  // Match oklchToRgb's exact arithmetic order so isInSrgbGamut(oklchToRgb(...)) never sees a -1e-12 overshoot.
+  for (let guard = 0; guard < 4; guard += 1) {
+    const ca = C * a;
+    const cb = C * b;
+    const l_ = L + 0.3963377774 * ca + 0.2158037573 * cb;
+    const m_ = L - 0.1055613458 * ca - 0.0638541728 * cb;
+    const s_ = L - 0.0894841775 * ca - 1.291485548 * cb;
     const l = l_ * l_ * l_;
     const m = m_ * m_ * m_;
     const s = s_ * s_ * s_;
-    const ldt = 3 * kL * l_ * l_;
-    const mdt = 3 * kM * m_ * m_;
-    const sdt = 3 * kS * s_ * s_;
-    const ldt2 = 6 * kL * kL * l_;
-    const mdt2 = 6 * kM * kM * m_;
-    const sdt2 = 6 * kS * kS * s_;
-    const r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s - 1;
-    const g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s - 1;
-    const bl = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s - 1;
-    let f: number, f1: number, f2: number;
-    if (r >= g && r >= bl) {
-      f = r;
-      f1 = 4.0767416621 * ldt - 3.3077115913 * mdt + 0.2309699292 * sdt;
-      f2 = 4.0767416621 * ldt2 - 3.3077115913 * mdt2 + 0.2309699292 * sdt2;
-    } else if (g >= bl) {
-      f = g;
-      f1 = -1.2684380046 * ldt + 2.6097574011 * mdt - 0.3413193965 * sdt;
-      f2 = -1.2684380046 * ldt2 + 2.6097574011 * mdt2 - 0.3413193965 * sdt2;
-    } else {
-      f = bl;
-      f1 = -0.0041960863 * ldt - 0.7034186147 * mdt + 1.707614701 * sdt;
-      f2 = -0.0041960863 * ldt2 - 0.7034186147 * mdt2 + 1.707614701 * sdt2;
-    }
-    C -= (f * f1) / (f1 * f1 - 0.5 * f * f2);
+    const r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    const g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    const bl = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s;
+    if (r >= 0 && r <= 1 && g >= 0 && g <= 1 && bl >= 0 && bl <= 1) return C;
+    C *= 1 - 1e-11;
   }
   return C > 0 ? C : 0;
 }

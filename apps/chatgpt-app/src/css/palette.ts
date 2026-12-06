@@ -173,10 +173,10 @@ export function buildPaletteCss(palette: CodexSettings['palette']): string {
     ['light', palette.light],
   ] as Array<['dark' | 'light', CodexPaletteSlug | null]>) {
     if (!slug) continue;
-    const key = `${mode}:${slug}`;
+    const woodfish = findCodexPalette(slug);
+    const key = `${mode}:${woodfish.slug}`;
     let css = modeCssCache.get(key);
     if (css === undefined) {
-      const woodfish = findCodexPalette(slug);
       css = [
         block(`[data-theme="${mode}"]`, buildPaletteVariables(woodfish)),
         buildChromeCss(woodfish, mode),
