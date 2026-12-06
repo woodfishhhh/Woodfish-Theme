@@ -1,5 +1,6 @@
 # 文档索引
 
+- [8.5.0 更新说明](../CHANGELOG.md#850---2026-12-06)：全主题 WCAG 2.1 无障碍对比度校准与回归门禁，修复 VS Code 错误状态栏/非激活标签/表单边框/折叠占位符、Neovim 不可见 `Search` 与状态徽标对比度，以及 Codex / `dsh-web` 浮层状态色、开关滑块与键盘 `:focus-visible` 焦点环。
 - [8.4.1 更新说明](../CHANGELOG.md#841---2026-12-06)：修复 VS Code 分屏光标拖尾防飞线/裁切与失焦停轮询、Codex `diffs-container` 延迟挂载 `shadowRoot` 补染、Neovim `vim.o.background` 同步 / `colors_name` 规范化 / `TelescopeNormal` 透明一致，以及 `dsh-web` 颜色输入框 `Enter` / `Escape` 交互与失焦立即落盘。
 - [8.4.0 更新说明](../CHANGELOG.md#840---2026-12-05)：苹果圆角全宿主参数对齐与曲率修复、渲染器生命周期减负与后台休眠门控，以及 Windows Codex Daemon 零子进程快路径与 CDP 轻量增量热更新。
 - [8.3.1 更新说明](../CHANGELOG.md#831---2026-12-05)：回复正文彩虹下通过 CSS Custom Highlight API 保留彩色 emoji 原色并消除长聊天滚动卡顿，以及 Codex / 普通 Chat 启用窗口背景图时清除输入框下方深灰条。
