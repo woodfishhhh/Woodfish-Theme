@@ -359,7 +359,7 @@ export const WOODFISH_SETTINGS_UI_CSS = `
 
 .wf-bg-remove:hover {
   background: var(--dsw-alias-state-error-primary);
-  color: var(--dsw-alias-label-on-color, #ffffff);
+  color: var(--woodfish-dsh-on-error, #ffffff);
 }
 
 .wf-bg-dropzone[data-dragging="true"] {

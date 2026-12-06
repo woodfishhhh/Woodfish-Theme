@@ -266,7 +266,29 @@ describe('palette CSS', () => {
       expect(
         contrastRatio(evalCssColor(vars['--dsw-alias-label-dimmed']), baseBg)
       ).toBeGreaterThanOrEqual(3);
+      expect(
+        contrastRatio(
+          evalCssColor(vars['--woodfish-dsh-on-error']),
+          evalCssColor(vars['--dsw-alias-state-error-primary'])
+        )
+      ).toBeGreaterThanOrEqual(4.5);
     }
+
+    // Light original palette state pills (.wf-param-override / success badge) must clear 4.5:1.
+    const woodfishLight = WOODFISH_PALETTES.find((palette) => palette.slug === 'light')!;
+    const lightVars = buildPaletteVariables(woodfishLight);
+    expect(
+      contrastRatio(
+        evalCssColor(lightVars['--dsw-alias-state-warn-label']),
+        evalCssColor(lightVars['--dsw-alias-state-warn-tertiary'])
+      )
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(
+        evalCssColor(lightVars['--dsw-alias-state-success-primary']),
+        evalCssColor(lightVars['--dsw-alias-state-success-tertiary'])
+      )
+    ).toBeGreaterThanOrEqual(4.5);
   });
 });
 

@@ -110,6 +110,9 @@ describe('bundled Woodfish themes', () => {
         paletteContrast(c['tab.inactiveForeground'], c['tab.inactiveBackground'])
       ).toBeGreaterThanOrEqual(4.5);
       expect(
+        paletteContrast(c['tab.unfocusedInactiveForeground'], c['tab.inactiveBackground'])
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
         paletteContrast(c['breadcrumb.foreground'], c['breadcrumb.background'])
       ).toBeGreaterThanOrEqual(4.5);
       expect(
@@ -131,6 +134,9 @@ describe('bundled Woodfish themes', () => {
       expect(paletteContrast(c.focusBorder, c['editor.background'])).toBeGreaterThanOrEqual(3);
       expect(paletteContrast(c.focusBorder, c['sideBar.background'])).toBeGreaterThanOrEqual(3);
       expect(paletteContrast(c['input.border'], c['input.background'])).toBeGreaterThanOrEqual(3);
+      expect(paletteContrast(c['panelInput.border'], c['input.background'])).toBeGreaterThanOrEqual(
+        3
+      );
       expect(
         paletteContrast(c['dropdown.border'], c['dropdown.background'])
       ).toBeGreaterThanOrEqual(3);

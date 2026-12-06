@@ -68,6 +68,29 @@ function ensureContrastOn(
   return fallback;
 }
 
+/** Keeps the first candidate when it meets `minRatio` on `background`; else picks the highest-contrast one. */
+function pickContrastForeground(
+  background: string,
+  candidates: readonly string[],
+  minRatio = 4.5
+): string {
+  const surface = requireCssColor(background);
+  let best = candidates[0];
+  let bestRatio = contrastRatio(requireCssColor(best), surface);
+  if (bestRatio >= minRatio) {
+    return best;
+  }
+  for (let index = 1; index < candidates.length; index += 1) {
+    const candidate = candidates[index];
+    const ratio = contrastRatio(requireCssColor(candidate), surface);
+    if (ratio > bestRatio) {
+      best = candidate;
+      bestRatio = ratio;
+    }
+  }
+  return best;
+}
+
 /**
  * Full dsh token map overridden by a Woodfish palette. Covers every `--dsw-alias-*`,
  * `--dsw-specific-*`, `--dsw-linear-gradient-*` and onboarding/diff/card/dialog token in
@@ -209,11 +232,11 @@ export function buildPaletteVariables(palette: WoodfishPalette): Record<string, 
     '--dsw-alias-state-idle-primary': ui.fgSubtle,
     '--dsw-alias-state-success-primary': ui.success,
     '--dsw-alias-state-success-secondary': ui.success,
-    '--dsw-alias-state-success-tertiary': mix(ui.success, dark ? 14 : 10, ui.bg),
+    '--dsw-alias-state-success-tertiary': mix(ui.success, dark ? 14 : 8, ui.bg),
     '--dsw-alias-state-warn-label': ui.warning,
     '--dsw-alias-state-warn-primary': ui.warning,
     '--dsw-alias-state-warn-secondary': ui.warning,
-    '--dsw-alias-state-warn-tertiary': mix(ui.warning, dark ? 14 : 10, ui.bg),
+    '--dsw-alias-state-warn-tertiary': mix(ui.warning, dark ? 14 : 8, ui.bg),
     '--dsw-alias-toast-bg': floating,
     '--dsw-alias-toast-label': onFloating,
     '--dsw-alias-toast-action': ensureContrastOn(ui.info, onFloating, floatingRgb, 4.5),
@@ -271,6 +294,11 @@ export function buildPaletteVariables(palette: WoodfishPalette): Record<string, 
     '--woodfish-dsh-accent-2': ui.accent2,
     '--woodfish-dsh-tab-gradient': palette.meta.tabBorderGradient,
     '--woodfish-dsh-selection': mix(ui.accent, dark ? 34 : 24),
+    '--woodfish-dsh-on-error': pickContrastForeground(ui.error, [
+      ui.accentFg,
+      '#FFFFFF',
+      '#000000',
+    ]),
   };
 }
 
