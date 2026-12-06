@@ -116,7 +116,7 @@ describe('woodfish dsh native plugin commands', () => {
     >;
     expect(parsed.installed).toBe(true);
     expect(parsed.enabled).toBe(true);
-    expect(parsed.version).toBe('8.4.0');
+    expect(parsed.version).toBe('8.4.1');
 
     const uninstallIo = memoryIo();
     expect(dshUninstallCommand(makeContext(uninstallIo), { profile: 'web' }, { env, runDsh })).toBe(

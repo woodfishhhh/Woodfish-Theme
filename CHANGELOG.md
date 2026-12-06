@@ -8,6 +8,16 @@
 > 从 4.x 开始，Woodfish Theme 进入 integrated runtime 时代，主路径是内置 workbench 注入。
 > 旧版本 (3.x 及更早) 的记录保留历史事实，其中出现的 Custom CSS / 外部 Loader 相关描述仅代表当时实现。
 
+## [8.4.1] - 2026-12-06
+
+### 修复 / Fixes
+
+- **VS Code `watchMonaco` 分屏光标拖尾防飞线、画布裁切与失焦停轮询**：上报光标事件时附带当前编辑器 `owner` 与基于 `.overflow-guard` 的 `clip` 矩形，防止分屏 / Diff 切换拉出跨屏飞线或拖尾溢出到侧栏与相邻分屏；编辑器切换瞬间同步调用 `hide()` 并清空 `typed` / `lastKey`，消除 250ms 窗口内切窗误发打字粒子；窗口隐藏（`document.hidden`）或失焦（`blur`）时停止每 1500ms 的效果配置空转轮询，恢复可见与聚焦后单次恢复调度且避免多重 timer 并发。
+- **Codex `startDiffDecorator` 延迟挂载 `shadowRoot` 有界退避补染**：对已连接 DOM 但 `shadowRoot` 尚未挂载的 `<diffs-container>` 维护有界 `pendingHosts` 集合，结合 `customElements.whenDefined('diffs-container')` 与有界指数退避复扫自动补齐样式与渐变引擎挂载，全部完成、断连、达上限或 `dispose()` 时立即清零停表，保持高频聊天流式更新零全页 diff 扫描。
+- **Neovim 浅/深色切换同步 `vim.o.background`、规范 `colors_name` 与 `TelescopeNormal` 透明一致**：切换配色时同步设置 `vim.o.background` 为对应调色板的 `dark` / `light`，避免内置未覆写高亮组及 `lazy.nvim` / `noice.nvim` / `trouble.nvim` / `mini.nvim` 配色反转；将 `vim.g.colors_name` 规范化为 `woodfish-<slug>`，修复短名 `load("dark")` 后调用 `setup()` 无法命中重载的问题；`TelescopeNormal` 透传 `transparent` 配置不再硬编码 `false`。
+- **`dsh-web` `ColorParamControl` 键盘 `Enter` / `Escape` 交互与失焦立即落盘**：将色值草稿、聚焦初始快照、输入预览与提交/回滚逻辑抽离为纯状态机，支持 `Enter` 立即落盘并失焦、`Escape` 完整回滚到聚焦初始值并退出，并修复合法色值防抖更新 `props.value` 后失焦误跳过立即落盘导致的 180ms 丢值窗口。
+- **English Summary**: Fixed VS Code split-editor `watchMonaco` caret trail cross-pane streaks, `.overflow-guard` canvas clipping, spurious cross-editor typing particles, and idle background polling when blurred or hidden; fixed Codex `startDiffDecorator` missing lazily attached `shadowRoot` via bounded `pendingHosts`, `customElements.whenDefined`, and bounded exponential backoff without regressing streaming performance; fixed Neovim `vim.o.background` sync on dark/light switch, canonical `woodfish-<slug>` `colors_name` after short-name `load()`, and `TelescopeNormal` transparency; extracted a pure state machine for `dsh-web` `ColorParamControl` with immediate `Enter` commit, `Escape` rollback to focus snapshot, and immediate persistence on blur.
+
 ## [8.4.0] - 2026-12-05
 
 ### 改进

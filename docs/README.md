@@ -1,5 +1,6 @@
 # 文档索引
 
+- [8.4.1 更新说明](../CHANGELOG.md#841---2026-12-06)：修复 VS Code 分屏光标拖尾防飞线/裁切与失焦停轮询、Codex `diffs-container` 延迟挂载 `shadowRoot` 补染、Neovim `vim.o.background` 同步 / `colors_name` 规范化 / `TelescopeNormal` 透明一致，以及 `dsh-web` 颜色输入框 `Enter` / `Escape` 交互与失焦立即落盘。
 - [8.4.0 更新说明](../CHANGELOG.md#840---2026-12-05)：苹果圆角全宿主参数对齐与曲率修复、渲染器生命周期减负与后台休眠门控，以及 Windows Codex Daemon 零子进程快路径与 CDP 轻量增量热更新。
 - [8.3.1 更新说明](../CHANGELOG.md#831---2026-12-05)：回复正文彩虹下通过 CSS Custom Highlight API 保留彩色 emoji 原色并消除长聊天滚动卡顿，以及 Codex / 普通 Chat 启用窗口背景图时清除输入框下方深灰条。
 - [8.3.0 更新说明](../CHANGELOG.md#830---2026-11-26)：新增 dsh 官方原生插件与全套设置、全端苹果圆角、JetBrains 效果与设置对齐 VS Code，以及 Codex 与 Dot 的背景和样式修复。
