@@ -40,7 +40,13 @@ final class WoodfishStatusWidget implements StatusBarWidget, StatusBarWidget.Mul
         StatusBar bar = statusBar;
         if (bar == null) return;
         var app = ApplicationManager.getApplication();
-        if (app.isDispatchThread()) bar.updateWidget(ID());
-        else app.invokeLater(() -> { StatusBar cur = statusBar; if (cur != null) cur.updateWidget(ID()); }, ModalityState.any());
+        if (app.isDispatchThread()) {
+            bar.updateWidget(ID());
+        } else {
+            app.invokeLater(() -> {
+                StatusBar cur = statusBar;
+                if (cur != null) cur.updateWidget(ID());
+            }, ModalityState.any());
+        }
     }
 }

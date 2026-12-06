@@ -51,7 +51,12 @@ public final class SyntaxEffects implements Disposable {
 
     public static @NotNull SyntaxEffects install(@NotNull EditorEx editor, @NotNull EffectSettings settings) {
         var effects = new SyntaxEffects(editor, settings);
-        try { effects.attach(); } catch (RuntimeException | Error e) { effects.dispose(); throw e; }
+        try {
+            effects.attach();
+        } catch (RuntimeException | Error e) {
+            effects.dispose();
+            throw e;
+        }
         return effects;
     }
 
@@ -61,9 +66,17 @@ public final class SyntaxEffects implements Disposable {
         catch (Throwable t) { LOG.debug("woodfish: 未能挂到插件生命周期（插件可能正在卸载）", t); }
         Runtime.READY.whenComplete((unused, failure) -> ApplicationManager.getApplication().invokeLater(() -> {
             if (disposed || editor.isDisposed()) return;
-            if (failure != null) { LOG.warn("woodfish: 无法加载动效运行时", failure); return; }
-            try { attachReady(); editor.getContentComponent().repaint(); }
-            catch (RuntimeException | LinkageError e) { dispose(); LOG.warn("woodfish: 无法挂载编辑器效果", e); }
+            if (failure != null) {
+                LOG.warn("woodfish: 无法加载动效运行时", failure);
+                return;
+            }
+            try {
+                attachReady();
+                editor.getContentComponent().repaint();
+            } catch (RuntimeException | LinkageError e) {
+                dispose();
+                LOG.warn("woodfish: 无法挂载编辑器效果", e);
+            }
         }, ModalityState.any()));
     }
 
@@ -97,7 +110,10 @@ public final class SyntaxEffects implements Disposable {
                 || Double.compare(old.neutralChroma(), next.neutralChroma()) != 0) {
             deriver = newDeriver(next, anchorHue);
         }
-        if (classic(old) != classic(next)) { removeHighlighters(); addHighlighters(); }
+        if (classic(old) != classic(next)) {
+            removeHighlighters();
+            addHighlighters();
+        }
         refresh();
     }
 
@@ -199,7 +215,13 @@ public final class SyntaxEffects implements Disposable {
 
     private void removeHighlighters() {
         for (RangeHighlighter h : new RangeHighlighter[] {backgroundHighlighter, glowHighlighter, gradientHighlighter}) {
-            if (h != null) try { h.dispose(); } catch (Throwable t) { LOG.debug("woodfish: 移除 highlighter 失败", t); }
+            if (h != null) {
+                try {
+                    h.dispose();
+                } catch (Throwable t) {
+                    LOG.debug("woodfish: 移除 highlighter 失败", t);
+                }
+            }
         }
         backgroundHighlighter = glowHighlighter = gradientHighlighter = null;
     }

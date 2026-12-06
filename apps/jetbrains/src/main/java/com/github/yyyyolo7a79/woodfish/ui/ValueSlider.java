@@ -31,11 +31,27 @@ final class ValueSlider {
         component.add(label, BorderLayout.EAST);
     }
 
-    void set(double value) { slider.setValue(toTick(value)); label.setText(text.apply(slider.getValue())); }
-    double get(double original) { int tick = slider.getValue(); return tick == toTick(original) ? original : tick / ticksPerUnit; }
+    void set(double value) {
+        slider.setValue(toTick(value));
+        label.setText(text.apply(slider.getValue()));
+    }
+
+    double get(double original) {
+        int tick = slider.getValue();
+        return tick == toTick(original) ? original : tick / ticksPerUnit;
+    }
+
     void onChange(Runnable listener) { slider.addChangeListener(e -> listener.run()); }
-    void setEnabled(boolean enabled) { slider.setEnabled(enabled); label.setEnabled(enabled); }
-    ValueSlider named(String name) { slider.getAccessibleContext().setAccessibleName(name); return this; }
+
+    void setEnabled(boolean enabled) {
+        slider.setEnabled(enabled);
+        label.setEnabled(enabled);
+    }
+
+    ValueSlider named(String name) {
+        slider.getAccessibleContext().setAccessibleName(name);
+        return this;
+    }
     JComponent getComponent() { return component; }
     private int toTick(double value) { return (int) Math.round(value * ticksPerUnit); }
 }

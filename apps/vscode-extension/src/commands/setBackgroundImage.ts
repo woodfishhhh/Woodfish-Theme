@@ -24,7 +24,43 @@ const compressInWebview: BackgroundCompressor = (data, info) => {
     { viewColumn: vscode.ViewColumn.Active, preserveFocus: true },
     { enableScripts: true }
   );
-  panel.webview.html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}';"></head><body><p>正在缩小并压缩背景图片……</p><script nonce="${nonce}">const vscode=acquireVsCodeApi();window.addEventListener('message',async e=>{try{const{data,type,width,height}=e.data;const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));const bm=await createImageBitmap(new Blob([bytes],{type}),{resizeWidth:width,resizeHeight:height,resizeQuality:'high'});const cv=new OffscreenCanvas(width,height);cv.getContext('2d').drawImage(bm,0,0);bm.close();const out=new Uint8Array(await(await cv.convertToBlob({type:'image/webp',quality:0.85})).arrayBuffer());let t='';for(let i=0;i<out.length;i+=0x8000)t+=String.fromCharCode(...out.subarray(i,i+0x8000));vscode.postMessage({ok:true,data:btoa(t)})}catch(err){vscode.postMessage({ok:false,error:String(err)})}});vscode.postMessage({ready:true});</script></body></html>`;
+  panel.webview.html = [
+    '<!DOCTYPE html>',
+    '<html lang="zh-CN">',
+    '<head>',
+    '  <meta charset="utf-8">',
+    `  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}';">`,
+    '</head>',
+    '<body>',
+    '  <p>正在缩小并压缩背景图片……</p>',
+    `  <script nonce="${nonce}">`,
+    '    const vscode = acquireVsCodeApi();',
+    "    window.addEventListener('message', async (e) => {",
+    '      try {',
+    '        const { data, type, width, height } = e.data;',
+    '        const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));',
+    '        const bm = await createImageBitmap(new Blob([bytes], { type }), {',
+    "          resizeWidth: width, resizeHeight: height, resizeQuality: 'high',",
+    '        });',
+    '        const cv = new OffscreenCanvas(width, height);',
+    "        cv.getContext('2d').drawImage(bm, 0, 0);",
+    '        bm.close();',
+    "        const blob = await cv.convertToBlob({ type: 'image/webp', quality: 0.85 });",
+    '        const out = new Uint8Array(await blob.arrayBuffer());',
+    "        let t = '';",
+    '        for (let i = 0; i < out.length; i += 0x8000) {',
+    '          t += String.fromCharCode(...out.subarray(i, i + 0x8000));',
+    '        }',
+    '        vscode.postMessage({ ok: true, data: btoa(t) });',
+    '      } catch (err) {',
+    '        vscode.postMessage({ ok: false, error: String(err) });',
+    '      }',
+    '    });',
+    '    vscode.postMessage({ ready: true });',
+    '  </script>',
+    '</body>',
+    '</html>',
+  ].join('\n');
   return new Promise<Buffer>((resolve, reject) => {
     const finish = (): void => {
       clearTimeout(timer);

@@ -37,7 +37,10 @@ public final class WoodfishConfigurable implements SearchableConfigurable, Confi
     @Override public void reset() { if (panel != null) panel.load(WoodfishSettings.getInstance().snapshotState()); }
 
     @Override public void disposeUIResources() {
-        if (panel != null) { Disposer.dispose(panel); panel = null; }
+        if (panel != null) {
+            Disposer.dispose(panel);
+            panel = null;
+        }
     }
 
     private WoodfishState pending() {

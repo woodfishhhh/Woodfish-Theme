@@ -11,7 +11,10 @@ final class GlowCache {
     GlowCache(long budgetBytes) { this.budgetBytes = budgetBytes; }
 
     synchronized GlowImage get(GlowSpec spec) { return map.get(spec); }
-    synchronized void clear() { map.clear(); usedBytes = 0; }
+    synchronized void clear() {
+        map.clear();
+        usedBytes = 0;
+    }
     synchronized long usedBytes() { return usedBytes; }
     synchronized int size() { return map.size(); }
     long budgetBytes() { return budgetBytes; }

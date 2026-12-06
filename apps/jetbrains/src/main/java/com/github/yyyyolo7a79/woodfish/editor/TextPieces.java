@@ -20,7 +20,10 @@ final class TextPieces {
     static boolean containsCjk(char[] chars, int from, int to) {
         for (int i = from; i < to; ) {
             char c = chars[i];
-            if (c < 0x1100) { i++; continue; }
+            if (c < 0x1100) {
+                i++;
+                continue;
+            }
             int cp = Character.codePointAt(chars, i, to);
             var script = Character.UnicodeScript.of(cp);
             if (script == Character.UnicodeScript.HAN || script == Character.UnicodeScript.HIRAGANA

@@ -24,7 +24,8 @@ public final class TokenColorDeriver {
 
     public TokenColorDeriver(double hueShift, double lightnessDelta, double neutralChroma,
                              double anchorHue, Color background, Color foreground) {
-        this.background = background; this.foreground = foreground;
+        this.background = background;
+        this.foreground = foreground;
         this.hueShift = requireFinite(hueShift, "hueShift");
         this.lightnessDelta = requireFinite(lightnessDelta, "lightnessDelta");
         this.neutralChroma = requireFinite(neutralChroma, "neutralChroma");
@@ -63,7 +64,11 @@ public final class TokenColorDeriver {
 
     private static int setIndex(int argb, boolean punctuation) {
         int h = punctuation ? argb ^ 0x9E3779B9 : argb;
-        h ^= h >>> 16; h *= 0x85EBCA6B; h ^= h >>> 13; h *= 0xC2B2AE35; h ^= h >>> 16;
+        h ^= h >>> 16;
+        h *= 0x85EBCA6B;
+        h ^= h >>> 13;
+        h *= 0xC2B2AE35;
+        h ^= h >>> 16;
         return h & (SETS - 1);
     }
 

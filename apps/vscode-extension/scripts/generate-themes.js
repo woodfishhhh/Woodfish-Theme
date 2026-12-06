@@ -373,57 +373,278 @@ function workbenchColors(p) {
   };
 }
 
-// [name, role, scopes (comma-separated so multi-word TextMate selectors stay intact), fontStyle?]
+// [name, role, scopes (array of TextMate selectors), fontStyle?]
 const TOKEN_RULES = [
-  ['Comment', 'comment', 'comment,punctuation.definition.comment,string.comment', 'italic'],
-  ['Doc comment tag', 'storage', 'comment.block.documentation entity.name.tag,storage.type.class.jsdoc,keyword.other.phpdoc', 'italic'],
-  ['Keyword', 'keyword', 'keyword,keyword.control,keyword.other.using,keyword.other.operator,keyword.go,keyword.package.go,keyword.import.go,keyword.function.go,keyword.var.go,keyword.const.go,keyword.type.go,keyword.struct.go,keyword.interface.go,keyword.map.go,keyword.channel.go'],
-  ['Control flow', 'keyword', 'keyword.control.flow,keyword.control.flow.python,keyword.control.conditional,keyword.control.loop,keyword.control.return,keyword.control.import,keyword.control.export,keyword.control.from,keyword.control.trycatch', 'italic'],
-  ['Storage', 'storage', 'storage,storage.type,storage.modifier,storage.type.function.python,storage.type.class.python,storage.type.function.arrow,storage.type.go,storage.type.rust,storage.type.java,keyword.declaration'],
-  ['Operator', 'operator', 'keyword.operator,keyword.operator.assignment,keyword.operator.arithmetic,keyword.operator.logical,keyword.operator.comparison,punctuation.separator.key-value,keyword.operator.address.go'],
-  ['Word operators', 'keyword', 'keyword.operator.new,keyword.operator.expression,keyword.operator.logical.python,keyword.operator.word,keyword.operator.sizeof'],
-  ['Punctuation', 'punctuation', 'punctuation,punctuation.separator,punctuation.terminator,meta.brace,punctuation.section,punctuation.definition.parameters,punctuation.definition.block'],
-  ['Function', 'function', 'entity.name.function,support.function,meta.function-call.generic.python,meta.function-call entity.name.function,entity.name.function.go,entity.name.function.member,entity.name.function.rust,entity.name.function.java'],
-  ['Method', 'function', 'entity.name.function.method,meta.method-call entity.name.function,variable.function,entity.name.method'],
-  ['Built-in function', 'function', 'support.function.builtin,support.function.builtin.python,support.function.builtin.go,support.function.magic.python,support.function.console', 'italic'],
-  ['Preprocessor / macro', 'macro', 'keyword.control.directive,meta.preprocessor,entity.name.function.preprocessor,entity.name.function.macro.rust,support.macro'],
-  ['Decorator', 'decorator', 'entity.name.function.decorator,entity.name.function.decorator.python,meta.decorator,punctuation.decorator,storage.type.annotation,punctuation.definition.annotation,meta.attribute.rust', 'italic'],
-  ['Parameter', 'parameter', 'variable.parameter,variable.parameter.function,variable.parameter.function.language.python,meta.parameter variable,variable.parameter.go,meta.function.parameters variable', 'italic'],
-  ['Variable', 'variable', 'variable,variable.other,variable.other.readwrite,variable.other.go,variable.other.assignment.go,variable.other.declaration.go,meta.definition.variable,variable.other.local'],
-  ['Self / this', 'self', 'variable.language,variable.language.this,variable.language.self,variable.language.special.self.python,variable.parameter.function.language.special.self.python,variable.language.super', 'italic'],
-  ['Constant variable', 'number', 'variable.other.constant,variable.other.enummember,constant.other,entity.name.constant'],
-  ['Property', 'property', 'variable.other.property,variable.other.object.property,variable.other.member,meta.object-literal.key,support.variable.property,entity.name.variable.field,variable.other.field.go,meta.field.declaration.go,variable.other.member.c,variable.other.member.cpp'],
-  ['Object', 'variable', 'variable.other.object,support.variable'],
-  ['Type', 'type', 'entity.name.type,entity.name.class,entity.name.struct,entity.name.enum,entity.name.interface,entity.name.type.go,entity.name.type.rust,entity.name.type.class.java,support.type,support.class,entity.other.inherited-class,meta.type.annotation entity.name.type'],
-  ['Primitive type', 'type', 'support.type.primitive,storage.type.primitive,storage.type.numeric.go,storage.type.string.go,storage.type.boolean.go,storage.type.byte.go,storage.type.error.go,storage.type.built-in,support.type.builtin.python,entity.name.type.numeric.rust,entity.name.type.primitive.rust', 'italic'],
-  ['Type parameter', 'type', 'entity.name.type.parameter,storage.type.generic,entity.name.type.template', 'italic'],
-  ['Namespace / package', 'namespace', 'entity.name.namespace,entity.name.package,entity.name.package.go,entity.name.import.go,entity.name.type.module,entity.name.module,support.other.namespace,entity.name.scope-resolution,storage.modifier.import.java,storage.modifier.package.java'],
-  ['String', 'string', 'string,string.quoted,string.template,punctuation.definition.string,string.quoted.raw.go,string.quoted.docstring.python'],
-  ['String escape', 'escape', 'constant.character.escape,constant.character.format.placeholder,constant.other.placeholder,punctuation.definition.template-expression,punctuation.section.embedded,meta.template.expression'],
-  ['Regular expression', 'regexp', 'string.regexp,constant.other.character-class.regexp,keyword.operator.quantifier.regexp'],
-  ['Number', 'number', 'constant.numeric,constant.numeric.decimal.go,constant.numeric.integer,constant.numeric.float,keyword.other.unit'],
-  ['Language constant', 'number', 'constant.language,constant.language.boolean,constant.language.null,constant.language.python,constant.language.go,support.constant', 'italic'],
-  ['HTML / JSX tag', 'tag', 'entity.name.tag,meta.tag.sgml,punctuation.definition.tag,support.class.component'],
-  ['Attribute', 'attribute', 'entity.other.attribute-name,entity.other.attribute-name.html,entity.other.attribute-name.jsx', 'italic'],
-  ['CSS selector', 'function', 'entity.other.attribute-name.class.css,entity.other.attribute-name.id.css,entity.name.tag.css,entity.other.attribute-name.pseudo-class.css,entity.other.attribute-name.pseudo-element.css'],
-  ['CSS property', 'property', 'support.type.property-name,support.type.property-name.css,support.type.vendored.property-name'],
-  ['CSS value', 'number', 'support.constant.property-value,support.constant.color,constant.other.color,support.constant.font-name'],
-  ['CSS at-rule', 'keyword', 'keyword.control.at-rule,punctuation.definition.keyword.css'],
-  ['JSON key', 'property', 'support.type.property-name.json,meta.mapping.key string,entity.name.tag.yaml,support.type.property-name.toml'],
-  ['Markdown heading', 'keyword', 'markup.heading,entity.name.section,punctuation.definition.heading.markdown', 'bold'],
-  ['Markdown bold', 'number', 'markup.bold', 'bold'],
-  ['Markdown italic', 'storage', 'markup.italic', 'italic'],
-  ['Markdown link', 'function', 'markup.underline.link,string.other.link,meta.link'],
-  ['Markdown code', 'string', 'markup.inline.raw,markup.fenced_code,markup.raw'],
-  ['Markdown quote', 'comment', 'markup.quote', 'italic'],
-  ['Markdown list', 'parameter', 'punctuation.definition.list,beginning.punctuation.definition.list'],
-  ['Diff inserted', 'string', 'markup.inserted,meta.diff.header.to-file'],
-  ['Diff deleted', 'invalid', 'markup.deleted,meta.diff.header.from-file'],
-  ['Diff changed', 'number', 'markup.changed'],
-  ['Rust lifetime', 'decorator', 'entity.name.type.lifetime,punctuation.definition.lifetime', 'italic'],
-  ['Shell variable', 'parameter', 'variable.other.normal.shell,punctuation.definition.variable.shell,variable.other.special.shell'],
-  ['Invalid', 'invalid', 'invalid,invalid.illegal'],
-  ['Deprecated', 'invalid', 'invalid.deprecated', 'strikethrough'],
+  ['Comment', 'comment', ['comment', 'punctuation.definition.comment', 'string.comment'], 'italic'],
+  [
+    'Doc comment tag',
+    'storage',
+    ['comment.block.documentation entity.name.tag', 'storage.type.class.jsdoc', 'keyword.other.phpdoc'],
+    'italic',
+  ],
+  [
+    'Keyword',
+    'keyword',
+    [
+      'keyword', 'keyword.control', 'keyword.other.using', 'keyword.other.operator',
+      'keyword.go', 'keyword.package.go', 'keyword.import.go', 'keyword.function.go',
+      'keyword.var.go', 'keyword.const.go', 'keyword.type.go', 'keyword.struct.go',
+      'keyword.interface.go', 'keyword.map.go', 'keyword.channel.go',
+    ],
+  ],
+  [
+    'Control flow',
+    'keyword',
+    [
+      'keyword.control.flow', 'keyword.control.flow.python', 'keyword.control.conditional',
+      'keyword.control.loop', 'keyword.control.return', 'keyword.control.import',
+      'keyword.control.export', 'keyword.control.from', 'keyword.control.trycatch',
+    ],
+    'italic',
+  ],
+  [
+    'Storage',
+    'storage',
+    [
+      'storage', 'storage.type', 'storage.modifier', 'storage.type.function.python',
+      'storage.type.class.python', 'storage.type.function.arrow', 'storage.type.go',
+      'storage.type.rust', 'storage.type.java', 'keyword.declaration',
+    ],
+  ],
+  [
+    'Operator',
+    'operator',
+    [
+      'keyword.operator', 'keyword.operator.assignment', 'keyword.operator.arithmetic',
+      'keyword.operator.logical', 'keyword.operator.comparison',
+      'punctuation.separator.key-value', 'keyword.operator.address.go',
+    ],
+  ],
+  [
+    'Word operators',
+    'keyword',
+    [
+      'keyword.operator.new', 'keyword.operator.expression',
+      'keyword.operator.logical.python', 'keyword.operator.word', 'keyword.operator.sizeof',
+    ],
+  ],
+  [
+    'Punctuation',
+    'punctuation',
+    [
+      'punctuation', 'punctuation.separator', 'punctuation.terminator', 'meta.brace',
+      'punctuation.section', 'punctuation.definition.parameters', 'punctuation.definition.block',
+    ],
+  ],
+  [
+    'Function',
+    'function',
+    [
+      'entity.name.function', 'support.function', 'meta.function-call.generic.python',
+      'meta.function-call entity.name.function', 'entity.name.function.go',
+      'entity.name.function.member', 'entity.name.function.rust', 'entity.name.function.java',
+    ],
+  ],
+  [
+    'Method',
+    'function',
+    ['entity.name.function.method', 'meta.method-call entity.name.function', 'variable.function', 'entity.name.method'],
+  ],
+  [
+    'Built-in function',
+    'function',
+    [
+      'support.function.builtin', 'support.function.builtin.python',
+      'support.function.builtin.go', 'support.function.magic.python', 'support.function.console',
+    ],
+    'italic',
+  ],
+  [
+    'Preprocessor / macro',
+    'macro',
+    [
+      'keyword.control.directive', 'meta.preprocessor',
+      'entity.name.function.preprocessor', 'entity.name.function.macro.rust', 'support.macro',
+    ],
+  ],
+  [
+    'Decorator',
+    'decorator',
+    [
+      'entity.name.function.decorator', 'entity.name.function.decorator.python',
+      'meta.decorator', 'punctuation.decorator', 'storage.type.annotation',
+      'punctuation.definition.annotation', 'meta.attribute.rust',
+    ],
+    'italic',
+  ],
+  [
+    'Parameter',
+    'parameter',
+    [
+      'variable.parameter', 'variable.parameter.function',
+      'variable.parameter.function.language.python', 'meta.parameter variable',
+      'variable.parameter.go', 'meta.function.parameters variable',
+    ],
+    'italic',
+  ],
+  [
+    'Variable',
+    'variable',
+    [
+      'variable', 'variable.other', 'variable.other.readwrite', 'variable.other.go',
+      'variable.other.assignment.go', 'variable.other.declaration.go',
+      'meta.definition.variable', 'variable.other.local',
+    ],
+  ],
+  [
+    'Self / this',
+    'self',
+    [
+      'variable.language', 'variable.language.this', 'variable.language.self',
+      'variable.language.special.self.python',
+      'variable.parameter.function.language.special.self.python', 'variable.language.super',
+    ],
+    'italic',
+  ],
+  [
+    'Constant variable',
+    'number',
+    ['variable.other.constant', 'variable.other.enummember', 'constant.other', 'entity.name.constant'],
+  ],
+  [
+    'Property',
+    'property',
+    [
+      'variable.other.property', 'variable.other.object.property', 'variable.other.member',
+      'meta.object-literal.key', 'support.variable.property', 'entity.name.variable.field',
+      'variable.other.field.go', 'meta.field.declaration.go',
+      'variable.other.member.c', 'variable.other.member.cpp',
+    ],
+  ],
+  ['Object', 'variable', ['variable.other.object', 'support.variable']],
+  [
+    'Type',
+    'type',
+    [
+      'entity.name.type', 'entity.name.class', 'entity.name.struct', 'entity.name.enum',
+      'entity.name.interface', 'entity.name.type.go', 'entity.name.type.rust',
+      'entity.name.type.class.java', 'support.type', 'support.class',
+      'entity.other.inherited-class', 'meta.type.annotation entity.name.type',
+    ],
+  ],
+  [
+    'Primitive type',
+    'type',
+    [
+      'support.type.primitive', 'storage.type.primitive', 'storage.type.numeric.go',
+      'storage.type.string.go', 'storage.type.boolean.go', 'storage.type.byte.go',
+      'storage.type.error.go', 'storage.type.built-in', 'support.type.builtin.python',
+      'entity.name.type.numeric.rust', 'entity.name.type.primitive.rust',
+    ],
+    'italic',
+  ],
+  [
+    'Type parameter',
+    'type',
+    ['entity.name.type.parameter', 'storage.type.generic', 'entity.name.type.template'],
+    'italic',
+  ],
+  [
+    'Namespace / package',
+    'namespace',
+    [
+      'entity.name.namespace', 'entity.name.package', 'entity.name.package.go',
+      'entity.name.import.go', 'entity.name.type.module', 'entity.name.module',
+      'support.other.namespace', 'entity.name.scope-resolution',
+      'storage.modifier.import.java', 'storage.modifier.package.java',
+    ],
+  ],
+  [
+    'String',
+    'string',
+    [
+      'string', 'string.quoted', 'string.template', 'punctuation.definition.string',
+      'string.quoted.raw.go', 'string.quoted.docstring.python',
+    ],
+  ],
+  [
+    'String escape',
+    'escape',
+    [
+      'constant.character.escape', 'constant.character.format.placeholder',
+      'constant.other.placeholder', 'punctuation.definition.template-expression',
+      'punctuation.section.embedded', 'meta.template.expression',
+    ],
+  ],
+  [
+    'Regular expression',
+    'regexp',
+    ['string.regexp', 'constant.other.character-class.regexp', 'keyword.operator.quantifier.regexp'],
+  ],
+  [
+    'Number',
+    'number',
+    ['constant.numeric', 'constant.numeric.decimal.go', 'constant.numeric.integer', 'constant.numeric.float', 'keyword.other.unit'],
+  ],
+  [
+    'Language constant',
+    'number',
+    [
+      'constant.language', 'constant.language.boolean', 'constant.language.null',
+      'constant.language.python', 'constant.language.go', 'support.constant',
+    ],
+    'italic',
+  ],
+  ['HTML / JSX tag', 'tag', ['entity.name.tag', 'meta.tag.sgml', 'punctuation.definition.tag', 'support.class.component']],
+  [
+    'Attribute',
+    'attribute',
+    ['entity.other.attribute-name', 'entity.other.attribute-name.html', 'entity.other.attribute-name.jsx'],
+    'italic',
+  ],
+  [
+    'CSS selector',
+    'function',
+    [
+      'entity.other.attribute-name.class.css', 'entity.other.attribute-name.id.css',
+      'entity.name.tag.css', 'entity.other.attribute-name.pseudo-class.css',
+      'entity.other.attribute-name.pseudo-element.css',
+    ],
+  ],
+  [
+    'CSS property',
+    'property',
+    ['support.type.property-name', 'support.type.property-name.css', 'support.type.vendored.property-name'],
+  ],
+  [
+    'CSS value',
+    'number',
+    ['support.constant.property-value', 'support.constant.color', 'constant.other.color', 'support.constant.font-name'],
+  ],
+  ['CSS at-rule', 'keyword', ['keyword.control.at-rule', 'punctuation.definition.keyword.css']],
+  [
+    'JSON key',
+    'property',
+    ['support.type.property-name.json', 'meta.mapping.key string', 'entity.name.tag.yaml', 'support.type.property-name.toml'],
+  ],
+  ['Markdown heading', 'keyword', ['markup.heading', 'entity.name.section', 'punctuation.definition.heading.markdown'], 'bold'],
+  ['Markdown bold', 'number', ['markup.bold'], 'bold'],
+  ['Markdown italic', 'storage', ['markup.italic'], 'italic'],
+  ['Markdown link', 'function', ['markup.underline.link', 'string.other.link', 'meta.link']],
+  ['Markdown code', 'string', ['markup.inline.raw', 'markup.fenced_code', 'markup.raw']],
+  ['Markdown quote', 'comment', ['markup.quote'], 'italic'],
+  ['Markdown list', 'parameter', ['punctuation.definition.list', 'beginning.punctuation.definition.list']],
+  ['Diff inserted', 'string', ['markup.inserted', 'meta.diff.header.to-file']],
+  ['Diff deleted', 'invalid', ['markup.deleted', 'meta.diff.header.from-file']],
+  ['Diff changed', 'number', ['markup.changed']],
+  ['Rust lifetime', 'decorator', ['entity.name.type.lifetime', 'punctuation.definition.lifetime'], 'italic'],
+  [
+    'Shell variable',
+    'parameter',
+    ['variable.other.normal.shell', 'punctuation.definition.variable.shell', 'variable.other.special.shell'],
+  ],
+  ['Invalid', 'invalid', ['invalid', 'invalid.illegal']],
+  ['Deprecated', 'invalid', ['invalid.deprecated'], 'strikethrough'],
 ];
 
 const SEMANTIC_RULES = [
@@ -471,9 +692,9 @@ function buildTheme(p) {
     type: p.type,
     semanticHighlighting: true,
     colors: workbenchColors(p),
-    tokenColors: TOKEN_RULES.map(([name, role, scopes, fontStyle]) => ({
+    tokenColors: TOKEN_RULES.map(([name, role, scope, fontStyle]) => ({
       name,
-      scope: scopes.split(','),
+      scope,
       settings: fontStyle === undefined ? { foreground: t[role] } : { foreground: t[role], fontStyle },
     })),
     semanticTokenColors: Object.fromEntries(
@@ -492,7 +713,14 @@ function render(p) {
     [path.join(dir, 'theme.meta.json'), `${JSON.stringify({ label: p.label, slug: p.slug, ...p.meta }, null, 2)}\n`],
     [
       path.join(dir, 'NOTICE.md'),
-      `# ${p.label}\n\n${p.label} 是 Woodfish 原创配色，MIT 许可，由 \`scripts/generate-themes.js\` 生成，请勿手改 JSON。\n${p.label} is an original Woodfish palette (MIT), generated by \`scripts/generate-themes.js\`.\n它为通用叠层提供语义区分清晰的基础 token 颜色；渐变与发光由运行时叠加。\n`,
+      [
+        `# ${p.label}`,
+        '',
+        `${p.label} 是 Woodfish 原创配色，MIT 许可，由 \`scripts/generate-themes.js\` 生成，请勿手改 JSON。`,
+        `${p.label} is an original Woodfish palette (MIT), generated by \`scripts/generate-themes.js\`.`,
+        '它为通用叠层提供语义区分清晰的基础 token 颜色；渐变与发光由运行时叠加。',
+        '',
+      ].join('\n'),
     ],
   ];
 }
@@ -523,8 +751,10 @@ function main() {
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
       fs.writeFileSync(filePath, content, 'utf-8');
     }
+    const commentContrast = contrast(palette.tokens.comment, palette.ui.bg).toFixed(2);
+    const kvDistance = hueDistance(palette.tokens.keyword, palette.tokens.variable).toFixed(0);
     console.log(
-      `✓ ${palette.label}: min token contrast ${minimum.toFixed(2)}, comment ${contrast(palette.tokens.comment, palette.ui.bg).toFixed(2)}, keyword↔variable ${hueDistance(palette.tokens.keyword, palette.tokens.variable).toFixed(0)}°`
+      `✓ ${palette.label}: min token contrast ${minimum.toFixed(2)}, comment ${commentContrast}, keyword↔variable ${kvDistance}°`
     );
   }
   process.exitCode = failed ? 1 : 0;

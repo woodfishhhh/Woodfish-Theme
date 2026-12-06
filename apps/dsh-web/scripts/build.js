@@ -156,7 +156,14 @@ function buildStaticFiles(version, caiyunBytes, caiyunFileName) {
   const json = (obj) => `${JSON.stringify(obj, null, 2)}\n`;
   return {
     'package.json': json(manifest),
-    'cordis.patch.yml': `# Woodfish Theme native dsh plugin: registers the Host settings/background service\n# and its matching browser/desktop client bundle.\n- insert:\n    - id: ${SETTINGS_NAMESPACE}\n      name: '${PLUGIN_NAME}'\n`,
+    'cordis.patch.yml': [
+      '# Woodfish Theme native dsh plugin: registers the Host settings/background service',
+      '# and its matching browser/desktop client bundle.',
+      '- insert:',
+      `    - id: ${SETTINGS_NAMESPACE}`,
+      `      name: '${PLUGIN_NAME}'`,
+      '',
+    ].join('\n'),
     'icon.svg': iconSvg,
     'locale/zh.json': json({
       meta: {
@@ -172,7 +179,23 @@ function buildStaticFiles(version, caiyunBytes, caiyunFileName) {
           '15 dark/light palettes, full-window background with custom uploads, parameterized squircle corners, code & diff gradients, streaming effects, and full native settings.',
       },
     }),
-    'README.md': `# ${PLUGIN_NAME}\n\nDeepSeek Harness（dsh）原生主题与视觉效果插件，同时支持 \`dsh web\` 与 \`dsh desktop\`。\n\n## 安装\n\n\`\`\`bash\ndsh plugin --profile web add ${PLUGIN_NAME}\n# 或使用 woodfish CLI 一键安装：\nwoodfish dsh install --profile web\nwoodfish dsh install --profile desktop\n\`\`\`\n\n安装并启动 dsh 后，打开左下角「设置 → Woodfish」即可实时切换 15 套深/浅色主题、上传自定义背景图、调节全部 12 项视觉与动效参数（含苹果圆角倍率与曲率）以及编辑自定义 CSS。\n`,
+    'README.md': [
+      `# ${PLUGIN_NAME}`,
+      '',
+      'DeepSeek Harness（dsh）原生主题与视觉效果插件，同时支持 `dsh web` 与 `dsh desktop`。',
+      '',
+      '## 安装',
+      '',
+      '```bash',
+      `dsh plugin --profile web add ${PLUGIN_NAME}`,
+      '# 或使用 woodfish CLI 一键安装：',
+      'woodfish dsh install --profile web',
+      'woodfish dsh install --profile desktop',
+      '```',
+      '',
+      '安装并启动 dsh 后，打开左下角「设置 → Woodfish」即可实时切换 15 套深/浅色主题、上传自定义背景图、调节全部 12 项视觉与动效参数（含苹果圆角倍率与曲率）以及编辑自定义 CSS。',
+      '',
+    ].join('\n'),
     LICENSE: fs.readFileSync(path.join(REPO_ROOT, 'LICENSE'), 'utf8').replace(/\r\n/g, '\n'),
     [`lib/assets/${caiyunFileName}`]: caiyunBytes,
   };

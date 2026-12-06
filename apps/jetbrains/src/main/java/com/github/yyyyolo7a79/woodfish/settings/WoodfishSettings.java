@@ -48,10 +48,18 @@ public final class WoodfishSettings implements PersistentStateComponent<Woodfish
     public boolean replace(@NotNull WoodfishState newState) {
         WoodfishState c = newState.copy();
         return update(s -> {
-            s.overlayEnabled = c.overlayEnabled; s.hueShift = c.hueShift; s.lightnessDelta = c.lightnessDelta;
-            s.neutralChroma = c.neutralChroma; s.angle = c.angle; s.syntaxGradientEnabled = c.syntaxGradientEnabled;
-            s.cjkGradientEnabled = c.cjkGradientEnabled; s.glowEnabled = c.glowEnabled; s.glowIntensity = c.glowIntensity;
-            s.welcomeShown = c.welcomeShown; s.customPresets = c.customPresets; s.options = c.options;
+            s.overlayEnabled = c.overlayEnabled;
+            s.hueShift = c.hueShift;
+            s.lightnessDelta = c.lightnessDelta;
+            s.neutralChroma = c.neutralChroma;
+            s.angle = c.angle;
+            s.syntaxGradientEnabled = c.syntaxGradientEnabled;
+            s.cjkGradientEnabled = c.cjkGradientEnabled;
+            s.glowEnabled = c.glowEnabled;
+            s.glowIntensity = c.glowIntensity;
+            s.welcomeShown = c.welcomeShown;
+            s.customPresets = c.customPresets;
+            s.options = c.options;
         });
     }
 

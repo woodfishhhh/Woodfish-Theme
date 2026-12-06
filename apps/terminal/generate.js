@@ -53,7 +53,14 @@ function tmTheme(label, theme, defaults) {
       );
     }
   }
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>name</key><string>${text(label)}</string><key>settings</key><array>\n<dict><key>settings</key>${plistDict(defaults)}</dict>\n${scopes.join('\n')}\n</array></dict></plist>\n`;
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    `<plist version="1.0"><dict><key>name</key><string>${text(label)}</string><key>settings</key><array>`,
+    `<dict><key>settings</key>${plistDict(defaults)}</dict>`,
+    scopes.join('\n'),
+    '</array></dict></plist>',
+    '',
+  ].join('\n');
 }
 
 const flavor = ({ ui: u }) => `[app]
@@ -91,7 +98,26 @@ const lsd = ({ ui: u, tokens: t }) => {
     const { r, g, b } = requireCssColor(hex);
     return `[${r}, ${g}, ${b}]`;
   };
-  return `user: ${rgb(t.variable)}\ngroup: ${rgb(t.type)}\npermission:\n  read: ${rgb(u.success)}\n  write: ${rgb(u.warning)}\n  exec: ${rgb(u.error)}\n  no-access: ${rgb(u.fgSubtle)}\ndate:\n  hour-old: ${rgb(u.success)}\n  day-old: ${rgb(u.info)}\n  older: ${rgb(u.fgMuted)}\nsize:\n  none: ${rgb(u.fgSubtle)}\n  small: ${rgb(t.number)}\n  medium: ${rgb(u.warning)}\n  large: ${rgb(u.error)}\ntree-edge: ${rgb(u.fgSubtle)}\n`;
+  return [
+    `user: ${rgb(t.variable)}`,
+    `group: ${rgb(t.type)}`,
+    'permission:',
+    `  read: ${rgb(u.success)}`,
+    `  write: ${rgb(u.warning)}`,
+    `  exec: ${rgb(u.error)}`,
+    `  no-access: ${rgb(u.fgSubtle)}`,
+    'date:',
+    `  hour-old: ${rgb(u.success)}`,
+    `  day-old: ${rgb(u.info)}`,
+    `  older: ${rgb(u.fgMuted)}`,
+    'size:',
+    `  none: ${rgb(u.fgSubtle)}`,
+    `  small: ${rgb(t.number)}`,
+    `  medium: ${rgb(u.warning)}`,
+    `  large: ${rgb(u.error)}`,
+    `tree-edge: ${rgb(u.fgSubtle)}`,
+    '',
+  ].join('\n');
 };
 
 const ZSH_GROUPS = [
@@ -144,7 +170,15 @@ function render(p, theme) {
     muted: p.ui.fgMuted,
   };
   return {
-    [`ghostty/${name}`]: `background = ${background}\nforeground = ${foreground}\ncursor-color = ${cursorColor}\nselection-background = ${selectionBackground}\nselection-foreground = ${foreground}\n${p.ansi.map((col, i) => `palette = ${i}=${col}`).join('\n')}\n`,
+    [`ghostty/${name}`]: [
+      `background = ${background}`,
+      `foreground = ${foreground}`,
+      `cursor-color = ${cursorColor}`,
+      `selection-background = ${selectionBackground}`,
+      `selection-foreground = ${foreground}`,
+      ...p.ansi.map((col, i) => `palette = ${i}=${col}`),
+      '',
+    ].join('\n'),
     [`windows-terminal/${name}.json`]:
       JSON.stringify(
         { name: p.label, background, foreground, cursorColor, selectionBackground, ...palette },

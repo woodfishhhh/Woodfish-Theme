@@ -161,8 +161,19 @@ export function buildHljsRoleCss(palette: WoodfishPalette, mode: 'dark' | 'light
 export function buildDotCss(mode: 'dark' | 'light'): string {
   const scope = `[data-woodfish-codex][data-theme="${mode}"]`;
   return [
-    `${scope} ${selectorOf('dotUserBubble')} {\n  background: var(--color-background-user-message);\n  color: var(--color-text-user-message);\n}`,
-    `${scope} ${selectorOf('dotInlineCode')} {\n  background: color-mix(in srgb, var(--color-background-secondary-ghost-hover) 60%, var(--color-text) 6%);\n  color: inherit;\n  -webkit-text-fill-color: inherit;\n}`,
+    [
+      `${scope} ${selectorOf('dotUserBubble')} {`,
+      '  background: var(--color-background-user-message);',
+      '  color: var(--color-text-user-message);',
+      '}',
+    ].join('\n'),
+    [
+      `${scope} ${selectorOf('dotInlineCode')} {`,
+      '  background: color-mix(in srgb, var(--color-background-secondary-ghost-hover) 60%, var(--color-text) 6%);',
+      '  color: inherit;',
+      '  -webkit-text-fill-color: inherit;',
+      '}',
+    ].join('\n'),
   ].join('\n\n');
 }
 

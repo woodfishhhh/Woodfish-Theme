@@ -14,7 +14,11 @@
     v = (v + Math.imul(v ^ (v >>> 7), 61 | v)) ^ v;
     return ((v ^ (v >>> 14)) >>> 0) / 4294967296;
   };
-  window.requestAnimationFrame = (cb) => { const id = nextId++; frames.set(id, cb); return id; };
+  window.requestAnimationFrame = (cb) => {
+    const id = nextId++;
+    frames.set(id, cb);
+    return id;
+  };
   window.cancelAnimationFrame = (id) => frames.delete(id);
   const addTimer = (callback, ms, args, repeat) => {
     const id = nextId++;
@@ -28,7 +32,13 @@
   window.setInterval = (cb, ms, ...args) => addTimer(cb, ms, args, true);
   window.clearTimeout = window.clearInterval = (id) => timers.delete(id);
 
-  const run = (cb, args) => { try { cb(...args); } catch (e) { console.error(e); } };
+  const run = (cb, args) => {
+    try {
+      cb(...args);
+    } catch (e) {
+      console.error(e);
+    }
+  };
   function advance(until) {
     for (;;) {
       let next = null;
@@ -36,7 +46,8 @@
       if (!next) break;
       const [id, t] = next;
       now = Math.max(now, t.at);
-      if (t.every) t.at += t.every; else timers.delete(id);
+      if (t.every) t.at += t.every;
+      else timers.delete(id);
       run(t.callback, t.args);
     }
     now = Math.max(now, until);

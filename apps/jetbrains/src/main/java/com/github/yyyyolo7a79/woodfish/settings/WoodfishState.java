@@ -50,11 +50,16 @@ public final class WoodfishState {
 
         public static CustomPreset capture(String name, WoodfishState s) {
             var p = new CustomPreset();
-            p.schemaVersion = 1; p.name = name;
-            p.hueShift = s.hueShift; p.lightnessDelta = s.lightnessDelta;
-            p.neutralChroma = s.neutralChroma; p.angle = s.angle;
-            p.syntaxGradientEnabled = s.syntaxGradientEnabled; p.cjkGradientEnabled = s.cjkGradientEnabled;
-            p.glowEnabled = s.glowEnabled; p.glowIntensity = s.glowIntensity;
+            p.schemaVersion = 1;
+            p.name = name;
+            p.hueShift = s.hueShift;
+            p.lightnessDelta = s.lightnessDelta;
+            p.neutralChroma = s.neutralChroma;
+            p.angle = s.angle;
+            p.syntaxGradientEnabled = s.syntaxGradientEnabled;
+            p.cjkGradientEnabled = s.cjkGradientEnabled;
+            p.glowEnabled = s.glowEnabled;
+            p.glowIntensity = s.glowIntensity;
             p.options = NativeOptions.normalize(s.options);
             return p;
         }
@@ -70,20 +75,29 @@ public final class WoodfishState {
 
         public void applyTo(WoodfishState s) {
             restoreXmlDefaults(options);
-            s.hueShift = hueShift; s.lightnessDelta = lightnessDelta;
-            s.neutralChroma = neutralChroma; s.angle = angle;
-            s.syntaxGradientEnabled = syntaxGradientEnabled; s.cjkGradientEnabled = cjkGradientEnabled;
-            s.glowEnabled = glowEnabled; s.glowIntensity = glowIntensity;
+            s.hueShift = hueShift;
+            s.lightnessDelta = lightnessDelta;
+            s.neutralChroma = neutralChroma;
+            s.angle = angle;
+            s.syntaxGradientEnabled = syntaxGradientEnabled;
+            s.cjkGradientEnabled = cjkGradientEnabled;
+            s.glowEnabled = glowEnabled;
+            s.glowIntensity = glowIntensity;
             if (schemaVersion > 0) s.options = NativeOptions.normalize(options);
         }
 
         public CustomPreset copy() {
             var p = new CustomPreset();
-            p.schemaVersion = schemaVersion; p.name = name;
-            p.hueShift = hueShift; p.lightnessDelta = lightnessDelta;
-            p.neutralChroma = neutralChroma; p.angle = angle;
-            p.syntaxGradientEnabled = syntaxGradientEnabled; p.cjkGradientEnabled = cjkGradientEnabled;
-            p.glowEnabled = glowEnabled; p.glowIntensity = glowIntensity;
+            p.schemaVersion = schemaVersion;
+            p.name = name;
+            p.hueShift = hueShift;
+            p.lightnessDelta = lightnessDelta;
+            p.neutralChroma = neutralChroma;
+            p.angle = angle;
+            p.syntaxGradientEnabled = syntaxGradientEnabled;
+            p.cjkGradientEnabled = cjkGradientEnabled;
+            p.glowEnabled = glowEnabled;
+            p.glowIntensity = glowIntensity;
             p.restoreXmlDefaults(options);
             p.options = NativeOptions.normalize(options);
             return p;
@@ -106,13 +120,22 @@ public final class WoodfishState {
 
     public WoodfishState copy() {
         var s = new WoodfishState();
-        s.overlayEnabled = overlayEnabled; s.hueShift = hueShift; s.lightnessDelta = lightnessDelta;
-        s.neutralChroma = neutralChroma; s.angle = angle; s.syntaxGradientEnabled = syntaxGradientEnabled;
-        s.cjkGradientEnabled = cjkGradientEnabled; s.migrationVersion = migrationVersion;
-        s.glowEnabled = glowEnabled; s.glowIntensity = glowIntensity;
-        s.options = NativeOptions.normalize(options); s.welcomeShown = welcomeShown;
+        s.overlayEnabled = overlayEnabled;
+        s.hueShift = hueShift;
+        s.lightnessDelta = lightnessDelta;
+        s.neutralChroma = neutralChroma;
+        s.angle = angle;
+        s.syntaxGradientEnabled = syntaxGradientEnabled;
+        s.cjkGradientEnabled = cjkGradientEnabled;
+        s.migrationVersion = migrationVersion;
+        s.glowEnabled = glowEnabled;
+        s.glowIntensity = glowIntensity;
+        s.options = NativeOptions.normalize(options);
+        s.welcomeShown = welcomeShown;
         if (customPresets != null) {
-            for (CustomPreset p : customPresets) if (p != null) s.customPresets.add(p.copy());
+            for (CustomPreset p : customPresets) {
+                if (p != null) s.customPresets.add(p.copy());
+            }
         }
         return s;
     }
@@ -153,9 +176,14 @@ public final class WoodfishState {
 
     public void resetEffects() {
         var d = new WoodfishState();
-        hueShift = d.hueShift; lightnessDelta = d.lightnessDelta; neutralChroma = d.neutralChroma;
-        angle = d.angle; syntaxGradientEnabled = d.syntaxGradientEnabled;
-        cjkGradientEnabled = d.cjkGradientEnabled; glowEnabled = d.glowEnabled; glowIntensity = d.glowIntensity;
+        hueShift = d.hueShift;
+        lightnessDelta = d.lightnessDelta;
+        neutralChroma = d.neutralChroma;
+        angle = d.angle;
+        syntaxGradientEnabled = d.syntaxGradientEnabled;
+        cjkGradientEnabled = d.cjkGradientEnabled;
+        glowEnabled = d.glowEnabled;
+        glowIntensity = d.glowIntensity;
         options.clear();
     }
 

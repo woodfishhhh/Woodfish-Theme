@@ -16,7 +16,10 @@ final class TokenRunCollector {
     private EditorColorsScheme scheme;
     private Color defaultForeground;
     private int defaultFont;
-    private final Processor<RangeHighlighterEx> gatherer = h -> { add(h); return true; };
+    private final Processor<RangeHighlighterEx> gatherer = h -> {
+        add(h);
+        return true;
+    };
 
     void collect(EditorEx editor, int queryStart, int queryEnd, int spanStart, int spanEnd,
                  int visibleStart, int visibleEnd, RunMerger.Runs out) {
@@ -36,7 +39,8 @@ final class TokenRunCollector {
         for (long step = 1; ; step *= 2) {
             mergeWindow(editor, queryStart, queryEnd, spanStart, spanEnd, left, right, out);
             int last = out.count - 1;
-            left = out.start[0]; right = out.end[last];
+            left = out.start[0];
+            right = out.end[last];
             boolean extL = left > spanStart && out.end[0] > visibleStart;
             boolean extR = right < spanEnd && out.start[last] < visibleEnd;
             if (!extL && !extR) return;
@@ -51,10 +55,14 @@ final class TokenRunCollector {
         merger.resetLexemes();
         int start = left, end = right;
         HighlighterIterator it = editor.getHighlighter().createIterator(left);
-        if (it.atEnd()) { start = spanStart; end = spanEnd; }
+        if (it.atEnd()) {
+            start = spanStart;
+            end = spanEnd;
+        }
         while (!it.atEnd() && it.getStart() < right) {
             int s = align(Math.max(it.getStart(), spanStart)), e = align(Math.min(it.getEnd(), spanEnd));
-            start = Math.min(start, s); end = Math.max(end, e);
+            start = Math.min(start, s);
+            end = Math.max(end, e);
             TextAttributes attrs = it.getTextAttributes();
             merger.addLexeme(s, e, attrs == null ? null : attrs.getForegroundColor(),
                     attrs == null ? Font.PLAIN : attrs.getFontType());
@@ -63,7 +71,11 @@ final class TokenRunCollector {
         merger.merge(qStart, qEnd, start, end, defaultForeground, defaultFont, out);
     }
 
-    void release() { merger.reset(); document = null; scheme = null; }
+    void release() {
+        merger.reset();
+        document = null;
+        scheme = null;
+    }
 
     private void add(RangeHighlighterEx h) {
         if (!h.isValid() || h.isAfterEndOfLine()) return;

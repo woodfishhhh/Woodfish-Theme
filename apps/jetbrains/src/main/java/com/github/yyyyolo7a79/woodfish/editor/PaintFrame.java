@@ -39,7 +39,10 @@ final class PaintFrame {
     }
 
     void begin(Object graphics, Rectangle clipBounds, int pad, boolean selection) {
-        session = graphics; clip.setBounds(clipBounds); padUser = pad; collectedSelection = selection;
+        session = graphics;
+        clip.setBounds(clipBounds);
+        padUser = pad;
+        collectedSelection = selection;
         Arrays.fill(tokenColor, 0, tokenCount, null);
         Arrays.fill(fonts, 0, fontCount, null);
         lineCount = tokenCount = pieceCount = fontCount = selectionCount = charCount = 0;
@@ -56,7 +59,9 @@ final class PaintFrame {
         int needed = charCount + len;
         if (chars.length < needed) {
             int cap = Math.min(MAX_CHARS, Math.max(needed, chars.length * 2));
-            chars = Arrays.copyOf(chars, cap); charX = Arrays.copyOf(charX, cap); charCell = Arrays.copyOf(charCell, cap);
+            chars = Arrays.copyOf(chars, cap);
+            charX = Arrays.copyOf(charX, cap);
+            charCell = Arrays.copyOf(charCell, cap);
         }
         CharArrayUtil.getChars(document, chars, start, charCount, len);
         charCount = needed;
@@ -66,11 +71,14 @@ final class PaintFrame {
     int addLine(int top, int startOffset) {
         if (lineCount == lineTop.length) {
             int n = lineCount * 2;
-            lineTop = Arrays.copyOf(lineTop, n); lineStart = Arrays.copyOf(lineStart, n);
-            lineTokenFrom = Arrays.copyOf(lineTokenFrom, n); lineTokenTo = Arrays.copyOf(lineTokenTo, n);
+            lineTop = Arrays.copyOf(lineTop, n);
+            lineStart = Arrays.copyOf(lineStart, n);
+            lineTokenFrom = Arrays.copyOf(lineTokenFrom, n);
+            lineTokenTo = Arrays.copyOf(lineTokenTo, n);
         }
         int line = lineCount++;
-        lineTop[line] = top; lineStart[line] = startOffset;
+        lineTop[line] = top;
+        lineStart[line] = startOffset;
         lineTokenFrom[line] = lineTokenTo[line] = tokenCount;
         return line;
     }
@@ -80,37 +88,59 @@ final class PaintFrame {
     int addToken(Color color, boolean punctuation, float top, float bottom, float em) {
         if (tokenCount == tokenColor.length) {
             int n = tokenCount * 2;
-            tokenColor = Arrays.copyOf(tokenColor, n); tokenPunctuation = Arrays.copyOf(tokenPunctuation, n);
-            tokenX0 = Arrays.copyOf(tokenX0, n); tokenX1 = Arrays.copyOf(tokenX1, n);
-            tokenTop = Arrays.copyOf(tokenTop, n); tokenBottom = Arrays.copyOf(tokenBottom, n);
-            tokenEm = Arrays.copyOf(tokenEm, n); tokenPieceFrom = Arrays.copyOf(tokenPieceFrom, n);
+            tokenColor = Arrays.copyOf(tokenColor, n);
+            tokenPunctuation = Arrays.copyOf(tokenPunctuation, n);
+            tokenX0 = Arrays.copyOf(tokenX0, n);
+            tokenX1 = Arrays.copyOf(tokenX1, n);
+            tokenTop = Arrays.copyOf(tokenTop, n);
+            tokenBottom = Arrays.copyOf(tokenBottom, n);
+            tokenEm = Arrays.copyOf(tokenEm, n);
+            tokenPieceFrom = Arrays.copyOf(tokenPieceFrom, n);
             tokenPieceTo = Arrays.copyOf(tokenPieceTo, n);
         }
         int t = tokenCount++;
-        tokenColor[t] = color; tokenPunctuation[t] = punctuation;
-        tokenTop[t] = top; tokenBottom[t] = bottom; tokenEm[t] = em;
+        tokenColor[t] = color;
+        tokenPunctuation[t] = punctuation;
+        tokenTop[t] = top;
+        tokenBottom[t] = bottom;
+        tokenEm[t] = em;
         tokenPieceFrom[t] = tokenPieceTo[t] = pieceCount;
         return t;
     }
 
     void endToken(int token, float x0, float x1) {
         tokenPieceTo[token] = pieceCount;
-        if (tokenPieceFrom[token] == pieceCount) { tokenColor[token] = null; tokenCount = token; return; }
-        tokenX0[token] = x0; tokenX1[token] = x1;
+        if (tokenPieceFrom[token] == pieceCount) {
+            tokenColor[token] = null;
+            tokenCount = token;
+            return;
+        }
+        tokenX0[token] = x0;
+        tokenX1[token] = x1;
     }
 
     int addPiece(int from, int to, float x, float width, int font, byte selection) {
         if (pieceCount == pieceFrom.length) {
             int n = pieceCount * 2;
-            pieceBase = Arrays.copyOf(pieceBase, n); pieceFrom = Arrays.copyOf(pieceFrom, n);
-            pieceTo = Arrays.copyOf(pieceTo, n); pieceX = Arrays.copyOf(pieceX, n);
-            pieceWidth = Arrays.copyOf(pieceWidth, n); pieceFont = Arrays.copyOf(pieceFont, n);
-            pieceSelection = Arrays.copyOf(pieceSelection, n); pieceCjk = Arrays.copyOf(pieceCjk, n);
-            pieceNativeRisk = Arrays.copyOf(pieceNativeRisk, n); pieceGridAligned = Arrays.copyOf(pieceGridAligned, n);
+            pieceBase = Arrays.copyOf(pieceBase, n);
+            pieceFrom = Arrays.copyOf(pieceFrom, n);
+            pieceTo = Arrays.copyOf(pieceTo, n);
+            pieceX = Arrays.copyOf(pieceX, n);
+            pieceWidth = Arrays.copyOf(pieceWidth, n);
+            pieceFont = Arrays.copyOf(pieceFont, n);
+            pieceSelection = Arrays.copyOf(pieceSelection, n);
+            pieceCjk = Arrays.copyOf(pieceCjk, n);
+            pieceNativeRisk = Arrays.copyOf(pieceNativeRisk, n);
+            pieceGridAligned = Arrays.copyOf(pieceGridAligned, n);
         }
         int p = pieceCount++;
-        pieceBase[p] = textBase; pieceFrom[p] = from; pieceTo[p] = to;
-        pieceX[p] = x; pieceWidth[p] = width; pieceFont[p] = font; pieceSelection[p] = selection;
+        pieceBase[p] = textBase;
+        pieceFrom[p] = from;
+        pieceTo[p] = to;
+        pieceX[p] = x;
+        pieceWidth[p] = width;
+        pieceFont[p] = font;
+        pieceSelection[p] = selection;
         pieceCjk[p] = TextPieces.containsCjk(chars, from, to);
         pieceNativeRisk[p] = pieceGridAligned[p] = false;
         return p;
@@ -128,7 +158,8 @@ final class PaintFrame {
             selectionStart = Arrays.copyOf(selectionStart, selectionCount * 2);
             selectionEnd = Arrays.copyOf(selectionEnd, selectionCount * 2);
         }
-        selectionStart[selectionCount] = start; selectionEnd[selectionCount++] = end;
+        selectionStart[selectionCount] = start;
+        selectionEnd[selectionCount++] = end;
     }
 
     byte selectionState(int start, int end) {
@@ -136,7 +167,8 @@ final class PaintFrame {
         int lo = 0, hi = selectionCount;
         while (lo < hi) {
             int mid = (lo + hi) >>> 1;
-            if (selectionEnd[mid] <= start) lo = mid + 1; else hi = mid;
+            if (selectionEnd[mid] <= start) lo = mid + 1;
+            else hi = mid;
         }
         if (lo == selectionCount || selectionStart[lo] >= end) return SELECTION_NONE;
         return selectionStart[lo] <= start && selectionEnd[lo] >= end ? SELECTION_FULL : SELECTION_PARTIAL;

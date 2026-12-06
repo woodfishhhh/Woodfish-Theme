@@ -77,7 +77,8 @@ public final class PresetUi {
 
         PresetStep(@Nullable Project project, List<Entry> entries, @Nullable Preset matched) {
             super(WoodfishBundle.text("preset.chooser"), entries);
-            this.project = project; this.matched = matched;
+            this.project = project;
+            this.matched = matched;
             for (int i = 0; i < entries.size(); i++) if (isMatched(entries.get(i))) setDefaultOptionIndex(i);
         }
 

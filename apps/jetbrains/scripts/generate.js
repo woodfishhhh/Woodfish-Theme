@@ -89,7 +89,17 @@ function buildScheme(palette, theme) {
   );
   const parent = palette.type === 'dark' ? 'Darcula' : 'Default';
   return {
-    xml: `<scheme name="${xmlEscape(palette.label)}" version="${SCHEME_VERSION}" parent_scheme="${parent}">\n  <colors>\n${colorLines.join('\n')}\n  </colors>\n  <attributes>\n${attrLines.join('\n')}\n  </attributes>\n</scheme>\n`,
+    xml: [
+      `<scheme name="${xmlEscape(palette.label)}" version="${SCHEME_VERSION}" parent_scheme="${parent}">`,
+      '  <colors>',
+      colorLines.join('\n'),
+      '  </colors>',
+      '  <attributes>',
+      attrLines.join('\n'),
+      '  </attributes>',
+      '</scheme>',
+      '',
+    ].join('\n'),
     chrome,
   };
 }

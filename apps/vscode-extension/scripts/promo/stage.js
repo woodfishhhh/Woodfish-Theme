@@ -33,14 +33,20 @@
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
       }
       prev.typed = pane.typed;
-      if (prev.html !== pane.html) { el.querySelector('.view-lines').innerHTML = pane.html; prev.html = pane.html; }
+      if (prev.html !== pane.html) {
+        el.querySelector('.view-lines').innerHTML = pane.html;
+        prev.html = pane.html;
+      }
       const cursors = el.querySelector('.cursors-layer'), want = Boolean(pane.cursor);
       if (want !== (cursors.childElementCount > 0)) cursors.innerHTML = want ? '<div class="cursor"></div>' : '';
       let slot = el.querySelector('.suggest-slot');
       if (pane.suggest && !slot) {
         slot = Object.assign(document.createElement('div'), { className: 'suggest-slot', innerHTML: window.__SUGGEST_HTML });
         el.querySelector('.editor').append(slot);
-      } else if (!pane.suggest && slot) { slot.remove(); slot = null; }
+      } else if (!pane.suggest && slot) {
+        slot.remove();
+        slot = null;
+      }
       if (slot) slot.querySelectorAll('.monaco-list-row').forEach((r, ri) => r.classList.toggle('focused', ri === pane.suggest.selected));
     });
   }
@@ -51,8 +57,14 @@
       if (!anchor) continue;
       const box = pane.querySelector('.editor').getBoundingClientRect(), rect = anchor.getBoundingClientRect();
       const cursor = pane.querySelector('.cursor'), suggest = pane.querySelector('.suggest-slot');
-      if (cursor) { cursor.style.left = `${rect.left - box.left}px`; cursor.style.top = `${rect.top - box.top + 6 * scale}px`; }
-      if (suggest) { suggest.style.left = `${rect.left - box.left - 40 * scale}px`; suggest.style.top = `${rect.bottom - box.top + 6 * scale}px`; }
+      if (cursor) {
+        cursor.style.left = `${rect.left - box.left}px`;
+        cursor.style.top = `${rect.top - box.top + 6 * scale}px`;
+      }
+      if (suggest) {
+        suggest.style.left = `${rect.left - box.left - 40 * scale}px`;
+        suggest.style.top = `${rect.bottom - box.top + 6 * scale}px`;
+      }
     }
   }
 
@@ -73,7 +85,10 @@
         workbench.classList.toggle('vs', Boolean(state.light));
         last.palette = state.palette;
       }
-      if (state.css !== last.css) { style.textContent = window.__WOODFISH_CSS[state.css]; last.css = state.css; }
+      if (state.css !== last.css) {
+        style.textContent = window.__WOODFISH_CSS[state.css];
+        last.css = state.css;
+      }
       applyPanes(state.panes);
       window.__promoEffectsHash = state.effectsHash ?? window.__promoEffectsHash;
       if (paletteChanged) globalThis.__woodfishOverlayController?.refresh();
@@ -83,7 +98,10 @@
       clock.advance(state.timeMs);
       clock.frame();
       await clock.settle();
-      for (let i = 0; i < 12 && !painted(); i += 1) { clock.frame(); await clock.settle(); }
+      for (let i = 0; i < 12 && !painted(); i += 1) {
+        clock.frame();
+        await clock.settle();
+      }
       for (const a of document.getAnimations()) {
         if (!born.has(a)) born.set(a, state.timeMs);
         a.pause();

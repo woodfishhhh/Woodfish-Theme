@@ -104,10 +104,15 @@ public final class WoodfishEditorManager implements EditorFactoryListener {
 
     private static void onEdt(Runnable task) {
         var app = ApplicationManager.getApplication();
-        if (app.isDispatchThread()) task.run(); else app.invokeLater(task);
+        if (app.isDispatchThread()) task.run();
+        else app.invokeLater(task);
     }
 
     private static void disposeQuietly(SyntaxEffects effects) {
-        try { effects.dispose(); } catch (Throwable t) { LOG.warn("woodfish: 卸载编辑器效果失败", t); }
+        try {
+            effects.dispose();
+        } catch (Throwable t) {
+            LOG.warn("woodfish: 卸载编辑器效果失败", t);
+        }
     }
 }

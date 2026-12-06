@@ -35,11 +35,17 @@ final class EditorBackdrop implements CustomHighlighterRenderer {
 
     void configure(EffectSettings settings) {
         alpha = (float) (settings.number("background.opacity") * (1 - settings.number("background.mask")));
-        if (!settings.on("background.enabled")) { clear(); return; }
+        if (!settings.on("background.enabled")) {
+            clear();
+            return;
+        }
         var owner = new WeakReference<>(this);
         requests.submit(WORKERS, new Picture(settings.value("background.image"), settings.number("background.blur")), decoded -> {
             var live = owner.get();
-            if (live != null && !live.editor.isDisposed()) { live.image = decoded; live.editor.getContentComponent().repaint(); }
+            if (live != null && !live.editor.isDisposed()) {
+                live.image = decoded;
+                live.editor.getContentComponent().repaint();
+            }
         });
     }
 
@@ -55,14 +61,22 @@ final class EditorBackdrop implements CustomHighlighterRenderer {
                 try { decoded = load(picture); }
                 catch (IOException | InvalidPathException e) { LOG.warn("Woodfish background image could not be decoded", e); }
                 var result = decoded;
-                SwingUtilities.invokeLater(() -> { if (current(id)) apply.accept(result); });
+                SwingUtilities.invokeLater(() -> {
+                    if (current(id)) apply.accept(result);
+                });
             };
-            if (!scheduled) { scheduled = true; executor.execute(() -> runLatest(executor)); }
+            if (!scheduled) {
+                scheduled = true;
+                executor.execute(() -> runLatest(executor));
+            }
         }
 
         private void runLatest(Executor executor) {
             Runnable next;
-            synchronized (this) { next = pending; pending = null; }
+            synchronized (this) {
+                next = pending;
+                pending = null;
+            }
             try { if (next != null) next.run(); }
             finally {
                 synchronized (this) {
@@ -73,7 +87,11 @@ final class EditorBackdrop implements CustomHighlighterRenderer {
         }
 
         private synchronized boolean current(long id) { return generation == id; }
-        synchronized void cancel() { generation++; pending = null; }
+
+        synchronized void cancel() {
+            generation++;
+            pending = null;
+        }
     }
 
     static BufferedImage load(Picture picture) throws IOException {
@@ -93,14 +111,21 @@ final class EditorBackdrop implements CustomHighlighterRenderer {
         return img;
     }
 
-    void clear() { requests.cancel(); image = null; }
+    void clear() {
+        requests.cancel();
+        image = null;
+    }
     static synchronized void clearCache() { recent = new LinkedHashMap<>(4, .75f, true); }
     @Override public @NotNull CustomHighlighterOrder getOrder() { return CustomHighlighterOrder.BEFORE_BACKGROUND; }
 
     @Override public void paint(@NotNull Editor editor, @NotNull RangeHighlighter highlighter, @NotNull Graphics graphics) {
         if (image == null || alpha <= 0 || !(graphics instanceof Graphics2D original)) return;
         Graphics2D g = (Graphics2D) original.create();
-        try { paintCover(g, image, editor.getScrollingModel().getVisibleArea(), alpha); } finally { g.dispose(); }
+        try {
+            paintCover(g, image, editor.getScrollingModel().getVisibleArea(), alpha);
+        } finally {
+            g.dispose();
+        }
     }
 
     static void paintCover(Graphics2D g, BufferedImage image, Rectangle viewport, float alpha) {

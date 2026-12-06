@@ -24,8 +24,16 @@ final class RunMerger {
 
     RunMerger(int syntaxLayer) { this.syntaxLayer = syntaxLayer; }
 
-    void reset() { Arrays.fill(foreground, 0, count, null); count = 0; resetLexemes(); }
-    void resetLexemes() { Arrays.fill(lexForeground, 0, lexCount, null); lexCount = 0; }
+    void reset() {
+        Arrays.fill(foreground, 0, count, null);
+        count = 0;
+        resetLexemes();
+    }
+
+    void resetLexemes() {
+        Arrays.fill(lexForeground, 0, lexCount, null);
+        lexCount = 0;
+    }
 
     void addHighlighter(int rangeStart, int rangeEnd, int affectedStart, int affectedEnd,
                         int affectedLength, int highlighterLayer, Color fg, int fontType,
@@ -33,9 +41,12 @@ final class RunMerger {
         if (affectedEnd <= affectedStart) return;
         if (count == start.length) growHighlighters();
         int i = count++;
-        queryStart[i] = rangeStart; queryEnd[i] = rangeEnd;
-        start[i] = affectedStart; end[i] = affectedEnd;
-        length[i] = affectedLength; layer[i] = highlighterLayer;
+        queryStart[i] = rangeStart;
+        queryEnd[i] = rangeEnd;
+        start[i] = affectedStart;
+        end[i] = affectedEnd;
+        length[i] = affectedLength;
+        layer[i] = highlighterLayer;
         foreground[i] = erase ? null : fg;
         font[i] = erase ? Font.PLAIN : fontType;
         flags[i] = (byte) ((fg != null && !erase ? FLAG_FOREGROUND : 0) | (hasBackground ? FLAG_BACKGROUND : 0)
@@ -46,11 +57,15 @@ final class RunMerger {
         if (lexemeEnd <= lexemeStart) return;
         if (lexCount == lexStart.length) {
             int n = lexCount * 2;
-            lexStart = Arrays.copyOf(lexStart, n); lexEnd = Arrays.copyOf(lexEnd, n);
-            lexFont = Arrays.copyOf(lexFont, n); lexForeground = Arrays.copyOf(lexForeground, n);
+            lexStart = Arrays.copyOf(lexStart, n);
+            lexEnd = Arrays.copyOf(lexEnd, n);
+            lexFont = Arrays.copyOf(lexFont, n);
+            lexForeground = Arrays.copyOf(lexForeground, n);
         }
-        lexStart[lexCount] = lexemeStart; lexEnd[lexCount] = lexemeEnd;
-        lexFont[lexCount] = fontType; lexForeground[lexCount++] = fg;
+        lexStart[lexCount] = lexemeStart;
+        lexEnd[lexCount] = lexemeEnd;
+        lexFont[lexCount] = fontType;
+        lexForeground[lexCount++] = fg;
     }
 
     void finishGathering() {
@@ -141,11 +156,16 @@ final class RunMerger {
 
     private void growHighlighters() {
         int n = Math.max(64, count * 2);
-        sorted = Arrays.copyOf(sorted, n); queryStart = Arrays.copyOf(queryStart, n);
-        queryEnd = Arrays.copyOf(queryEnd, n); start = Arrays.copyOf(start, n);
-        end = Arrays.copyOf(end, n); length = Arrays.copyOf(length, n);
-        layer = Arrays.copyOf(layer, n); font = Arrays.copyOf(font, n);
-        flags = Arrays.copyOf(flags, n); foreground = Arrays.copyOf(foreground, n);
+        sorted = Arrays.copyOf(sorted, n);
+        queryStart = Arrays.copyOf(queryStart, n);
+        queryEnd = Arrays.copyOf(queryEnd, n);
+        start = Arrays.copyOf(start, n);
+        end = Arrays.copyOf(end, n);
+        length = Arrays.copyOf(length, n);
+        layer = Arrays.copyOf(layer, n);
+        font = Arrays.copyOf(font, n);
+        flags = Arrays.copyOf(flags, n);
+        foreground = Arrays.copyOf(foreground, n);
     }
 
     static final class Runs {
@@ -153,7 +173,10 @@ final class RunMerger {
         int[] start = new int[64], end = new int[64], font = new int[64];
         Color[] foreground = new Color[64];
 
-        void clear() { Arrays.fill(foreground, 0, count, null); count = 0; }
+        void clear() {
+            Arrays.fill(foreground, 0, count, null);
+            count = 0;
+        }
 
         void append(int s, int e, Color fg, int fontType) {
             if (count > 0) {
@@ -165,10 +188,15 @@ final class RunMerger {
             }
             if (count == start.length) {
                 int n = count * 2;
-                start = Arrays.copyOf(start, n); end = Arrays.copyOf(end, n);
-                font = Arrays.copyOf(font, n); foreground = Arrays.copyOf(foreground, n);
+                start = Arrays.copyOf(start, n);
+                end = Arrays.copyOf(end, n);
+                font = Arrays.copyOf(font, n);
+                foreground = Arrays.copyOf(foreground, n);
             }
-            start[count] = s; end[count] = e; font[count] = fontType; foreground[count++] = fg;
+            start[count] = s;
+            end[count] = e;
+            font[count] = fontType;
+            foreground[count++] = fg;
         }
     }
 }

@@ -19,16 +19,30 @@ final class GlowSpec {
 
     private GlowSpec(PaintFrame frame, int line, GlowParams params, TokenColorDeriver deriver,
                      boolean includeCjk, int pieces, int chars) {
-        this.params = params; lineHeight = frame.lineHeight; ascent = frame.ascent;
-        text = new char[chars]; glyphX = new float[chars];
-        pieceEnd = new int[pieces]; x = new float[pieces]; width = new float[pieces];
-        font = new int[pieces]; near = new int[pieces]; mid = new int[pieces]; far = new int[pieces];
-        punctuation = new boolean[pieces]; nativeRisk = new boolean[pieces]; gridAligned = new boolean[pieces];
+        this.params = params;
+        lineHeight = frame.lineHeight;
+        ascent = frame.ascent;
+        text = new char[chars];
+        glyphX = new float[chars];
+        pieceEnd = new int[pieces];
+        x = new float[pieces];
+        width = new float[pieces];
+        font = new int[pieces];
+        near = new int[pieces];
+        mid = new int[pieces];
+        far = new int[pieces];
+        punctuation = new boolean[pieces];
+        nativeRisk = new boolean[pieces];
+        gridAligned = new boolean[pieces];
         cells = frame.gridCells() == null ? null : new float[chars];
         fonts = copyTokens(frame, line, deriver, includeCjk);
         float lo = Float.POSITIVE_INFINITY, hi = Float.NEGATIVE_INFINITY;
-        for (int i = 0; i < x.length; i++) { lo = Math.min(lo, x[i]); hi = Math.max(hi, x[i] + width[i]); }
-        minX = lo; maxX = hi;
+        for (int i = 0; i < x.length; i++) {
+            lo = Math.min(lo, x[i]);
+            hi = Math.max(hi, x[i] + width[i]);
+        }
+        minX = lo;
+        maxX = hi;
         hash = computeHash();
     }
 
@@ -56,7 +70,10 @@ final class GlowSpec {
                 int slot = 0;
                 while (slot < used && table[slot] != typeface) slot++;
                 if (slot == used) table[used++] = typeface;
-                font[i] = slot; near[i] = colors.glowNear().getRGB(); mid[i] = colors.glowMid().getRGB(); far[i] = outer;
+                font[i] = slot;
+                near[i] = colors.glowNear().getRGB();
+                mid[i] = colors.glowMid().getRGB();
+                far[i] = outer;
                 punctuation[i] = f.tokenPunctuation[t];
                 copyPiece(f, p, i++);
             }
@@ -69,8 +86,11 @@ final class GlowSpec {
         System.arraycopy(f.chars, from, text, cursor, len);
         System.arraycopy(f.charX, from, glyphX, cursor, len);
         if (cells != null) System.arraycopy(f.charCell, from, cells, cursor, len);
-        pieceEnd[i] = cursor + len; x[i] = f.pieceX[p]; width[i] = f.pieceWidth[p];
-        nativeRisk[i] = f.pieceNativeRisk[p]; gridAligned[i] = f.pieceGridAligned[p];
+        pieceEnd[i] = cursor + len;
+        x[i] = f.pieceX[p];
+        width[i] = f.pieceWidth[p];
+        nativeRisk[i] = f.pieceNativeRisk[p];
+        gridAligned[i] = f.pieceGridAligned[p];
     }
 
     int pieceCount() { return pieceEnd.length; }
@@ -79,13 +99,20 @@ final class GlowSpec {
 
     private int computeHash() {
         int h = params.hashCode();
-        h = 31 * h + lineHeight; h = 31 * h + ascent;
-        h = 31 * h + Arrays.hashCode(text); h = 31 * h + Arrays.hashCode(pieceEnd);
-        h = 31 * h + Arrays.hashCode(x); h = 31 * h + Arrays.hashCode(width);
+        h = 31 * h + lineHeight;
+        h = 31 * h + ascent;
+        h = 31 * h + Arrays.hashCode(text);
+        h = 31 * h + Arrays.hashCode(pieceEnd);
+        h = 31 * h + Arrays.hashCode(x);
+        h = 31 * h + Arrays.hashCode(width);
         for (int f : font) h = 31 * h + fonts[f].hashCode();
-        h = 31 * h + Arrays.hashCode(near); h = 31 * h + Arrays.hashCode(mid); h = 31 * h + Arrays.hashCode(far);
-        h = 31 * h + Arrays.hashCode(punctuation); h = 31 * h + Arrays.hashCode(glyphX);
-        h = 31 * h + Arrays.hashCode(nativeRisk); h = 31 * h + Arrays.hashCode(cells);
+        h = 31 * h + Arrays.hashCode(near);
+        h = 31 * h + Arrays.hashCode(mid);
+        h = 31 * h + Arrays.hashCode(far);
+        h = 31 * h + Arrays.hashCode(punctuation);
+        h = 31 * h + Arrays.hashCode(glyphX);
+        h = 31 * h + Arrays.hashCode(nativeRisk);
+        h = 31 * h + Arrays.hashCode(cells);
         return 31 * h + Arrays.hashCode(gridAligned);
     }
 

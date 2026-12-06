@@ -117,7 +117,10 @@ final class GlowRasterizer {
             for (int row = yy * w, xx = x0; xx < x1; xx++) {
                 int p = src[row + xx];
                 if (p == 0) continue;
-                a += p >>> 24; r += (p >>> 16) & 0xFF; g += (p >>> 8) & 0xFF; b += p & 0xFF;
+                a += p >>> 24;
+                r += (p >>> 16) & 0xFF;
+                g += (p >>> 8) & 0xFF;
+                b += p & 0xFF;
             }
         }
         return a == 0 ? 0 : (a + half) / area << 24 | (r + half) / area << 16 | (g + half) / area << 8 | (b + half) / area;
@@ -176,7 +179,10 @@ final class GlowRasterizer {
         return Math.min(a, 255) << 24 | Math.min(r, 255) << 16 | Math.min(g, 255) << 8 | Math.min(b, 255);
     }
 
-    private static int mul255(int x, int k) { int t = x * k + 128; return (t + (t >>> 8)) >>> 8; }
+    private static int mul255(int x, int k) {
+        int t = x * k + 128;
+        return (t + (t >>> 8)) >>> 8;
+    }
 
     private static GlowImage crop(int[] pixels, int w, int h, int originX, int originY) {
         int top = 0;

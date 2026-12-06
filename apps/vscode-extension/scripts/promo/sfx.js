@@ -85,8 +85,13 @@ function soundEvents(stateAt, from, to, fps) {
     const add = (kind, at = t, extra = {}) => events.push({ kind, at, ...extra });
     if (prev) {
       const cut = now.shot !== prev.shot, zoomStep = Math.abs(now.zoom - prev.zoom);
-      if (cut && t - lastWhoosh > 0.3) { add('whoosh', t, { level: 0.22 }); lastWhoosh = t; }
-      else if (!cut && zoomStep > 0.002 && prev.zoomStep <= 0.002 && t - lastWhoosh > 0.6) { add('whoosh', t, { level: 0.13 }); lastWhoosh = t; }
+      if (cut && t - lastWhoosh > 0.3) {
+        add('whoosh', t, { level: 0.22 });
+        lastWhoosh = t;
+      } else if (!cut && zoomStep > 0.002 && prev.zoomStep <= 0.002 && t - lastWhoosh > 0.6) {
+        add('whoosh', t, { level: 0.13 });
+        lastWhoosh = t;
+      }
       now.zoomStep = cut ? 0 : zoomStep;
       if (!cut) {
         if (now.active !== prev.active && now.focus === 'thread') add('shimmer', t, { level: 0.1 });
@@ -106,10 +111,18 @@ function soundEvents(stateAt, from, to, fps) {
 function writeWav(file, samples) {
   const data = Buffer.alloc(samples.length * 2), h = Buffer.alloc(44);
   for (let i = 0; i < samples.length; i += 1) data.writeInt16LE(Math.round(Math.max(-1, Math.min(1, samples[i])) * 32767), i * 2);
-  h.write('RIFF', 0); h.writeUInt32LE(36 + data.length, 4); h.write('WAVEfmt ', 8);
-  h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
-  h.writeUInt32LE(RATE, 24); h.writeUInt32LE(RATE * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
-  h.write('data', 36); h.writeUInt32LE(data.length, 40);
+  h.write('RIFF', 0);
+  h.writeUInt32LE(36 + data.length, 4);
+  h.write('WAVEfmt ', 8);
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);
+  h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(RATE, 24);
+  h.writeUInt32LE(RATE * 2, 28);
+  h.writeUInt16LE(2, 32);
+  h.writeUInt16LE(16, 34);
+  h.write('data', 36);
+  h.writeUInt32LE(data.length, 40);
   fs.writeFileSync(file, Buffer.concat([h, data]));
 }
 
@@ -132,10 +145,26 @@ function prepareSoundtrack({ stateAt, from, to, fps, bgm, dir, fadeOut, first })
   const rng = random(0xc1a7);
   for (const e of events) SOUNDS[e.kind](stems[STEM[e.kind]], e.at, rng, e.level, e.high);
   const lightFile = `${dir}/sfx-light.wav`, accentFile = `${dir}/sfx-accent.wav`;
-  writeWav(lightFile, stems.light); writeWav(accentFile, stems.accent);
+  writeWav(lightFile, stems.light);
+  writeWav(accentFile, stems.accent);
   const inputs = ['-ss', String(from), '-i', bgm, '-i', lightFile, '-i', accentFile];
   const target = 'I=-14:TP=-2.5:LRA=11';
-  const measure = spawnSync('ffmpeg', ['-hide_banner', '-nostats', ...inputs, '-filter_complex', audioGraph(0, duration, fadeOut, `loudnorm=${target}:print_format=json`), '-map', '[aout]', '-f', 'null', '-'], { encoding: 'utf8' });
+  const measure = spawnSync(
+    'ffmpeg',
+    [
+      '-hide_banner',
+      '-nostats',
+      ...inputs,
+      '-filter_complex',
+      audioGraph(0, duration, fadeOut, `loudnorm=${target}:print_format=json`),
+      '-map',
+      '[aout]',
+      '-f',
+      'null',
+      '-',
+    ],
+    { encoding: 'utf8' }
+  );
   const json = /\{[\s\S]*"target_offset"[\s\S]*?\}/.exec(measure.stderr ?? '');
   if (measure.status !== 0 || !json) throw new Error(`could not measure the soundtrack loudness\n${measure.stderr}`);
   const m = JSON.parse(json[0]);

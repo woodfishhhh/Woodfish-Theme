@@ -17,7 +17,8 @@ public final class CssGradient {
             cos = q == 0 ? 1 : q == 2 ? -1 : 0;
         } else {
             double rad = Math.toRadians(deg);
-            sin = Math.sin(rad); cos = Math.cos(rad);
+            sin = Math.sin(rad);
+            cos = Math.cos(rad);
         }
         double half = (Math.abs(width * sin) + Math.abs(height * cos)) / 2;
         double cx = x + width / 2, cy = y + height / 2, dx = sin * half, dy = -cos * half;

@@ -18,7 +18,10 @@ public final class WoodfishNotifier {
     public static void notify(@Nullable Project project, @NotNull NotificationType type,
                               @NotNull String title, @NotNull String content, @NotNull AnAction... actions) {
         NotificationGroup group = NotificationGroupManager.getInstance().getNotificationGroup(GROUP_ID);
-        if (group == null) { LOG.warn("woodfish: 通知组未注册：" + GROUP_ID); return; }
+        if (group == null) {
+            LOG.warn("woodfish: 通知组未注册：" + GROUP_ID);
+            return;
+        }
         Notification n = group.createNotification(title, content, type);
         for (AnAction a : actions) n.addAction(a);
         n.notify(project);

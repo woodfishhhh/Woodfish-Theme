@@ -115,8 +115,16 @@
       const len = blockLength(block), vis = Math.max(0, Math.min(len, budget));
       budget -= len;
       let el = entry.blocks[i];
-      if (vis <= 0) { el?.remove(); entry.blocks[i] = null; return; }
-      if (!el) { el = createBlock(block); md.append(el); entry.blocks[i] = el; }
+      if (vis <= 0) {
+        el?.remove();
+        entry.blocks[i] = null;
+        return;
+      }
+      if (!el) {
+        el = createBlock(block);
+        md.append(el);
+        entry.blocks[i] = el;
+      }
       if (block[0] === 'code') updateCode(el, block[2], vis);
       else {
         const text = block[1].slice(0, vis);
@@ -213,7 +221,10 @@
     picture.style.left = spec.left ?? '0px';
     picture.style.width = spec.left ? `calc(100% - ${spec.left})` : '100%';
     picture.style.objectFit = spec.viewBox ? 'contain' : 'cover';
-    if (picture.getAttribute('src') !== spec.src) { picture.src = spec.src; await picture.decode(); }
+    if (picture.getAttribute('src') !== spec.src) {
+      picture.src = spec.src;
+      await picture.decode();
+    }
   }
 
   window.__woodfishPromo = {

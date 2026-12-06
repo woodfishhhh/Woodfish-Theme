@@ -34,21 +34,39 @@ final class LcdGradientPainter {
                int boxX, int boxY, float baseline, FontRenderContext frc, TextPieces.GlyphCache glyphs) {
         double lenSq = (ends[2] - ends[0]) * (ends[2] - ends[0]) + (ends[3] - ends[1]) * (ends[3] - ends[1]);
         if (!(lenSq > 0)) return;
-        this.g = g; this.user = g.getTransform(); this.stops = stops;
-        x0 = ends[0]; y0 = ends[1]; x1 = ends[2]; y1 = ends[3];
+        this.g = g;
+        this.user = g.getTransform();
+        this.stops = stops;
+        x0 = ends[0];
+        y0 = ends[1];
+        x1 = ends[2];
+        y1 = ends[3];
         double perX = Math.abs(x1 - x0) / lenSq, perY = Math.abs(y1 - y0) / lenSq;
-        bandTop = f.tokenTop[token] - boxY; bandBottom = f.tokenBottom[token] - boxY;
+        bandTop = f.tokenTop[token] - boxY;
+        bandBottom = f.tokenBottom[token] - boxY;
         bands = divisions(perY * (bandBottom - bandTop), MAX_BANDS);
         lastColor = null;
 
         Paint saved = g.getPaint();
-        font = f.fonts[f.pieceFont[piece]]; chars = f.chars; drawY = baseline - boxY;
+        font = f.fonts[f.pieceFont[piece]];
+        chars = f.chars;
+        drawY = baseline - boxY;
         try {
             paintGlyphs(f, piece, boxX, perX, frc, glyphs);
         } finally {
             g.setPaint(saved);
-            vector = null; chars = null; font = null; lastColor = null; this.g = null; this.stops = null; user = null;
+            clearFrame();
         }
+    }
+
+    private void clearFrame() {
+        vector = null;
+        chars = null;
+        font = null;
+        lastColor = null;
+        g = null;
+        stops = null;
+        user = null;
     }
 
     private void paintGlyphs(PaintFrame f, int piece, int boxX, double perX, FontRenderContext frc,
@@ -92,7 +110,10 @@ final class LcdGradientPainter {
 
     private void cell(double left, double top, double right, double bottom, double cx, double cy) {
         int argb = CssGradient.colorAt(stops, CssGradient.positionAt(x0, y0, x1, y1, cx, cy));
-        if (lastColor == null || argb != lastArgb) { lastArgb = argb; lastColor = new Color(argb, true); }
+        if (lastColor == null || argb != lastArgb) {
+            lastArgb = argb;
+            lastColor = new Color(argb, true);
+        }
         if (left == MINUS_INF && right == PLUS_INF && top == MINUS_INF && bottom == PLUS_INF) {
             g.setColor(lastColor);
             drawContent(g);
@@ -117,7 +138,11 @@ final class LcdGradientPainter {
         return v == MINUS_INF ? -DEVICE_FAR : v == PLUS_INF ? DEVICE_FAR : (int) Math.floor(scale * v + translate + 0.5);
     }
 
-    private void setChars(int from, int to, float x) { this.from = from; this.to = to; this.drawX = x; }
+    private void setChars(int from, int to, float x) {
+        this.from = from;
+        this.to = to;
+        this.drawX = x;
+    }
 
     private void drawContent(Graphics2D target) {
         if (vector != null) target.drawGlyphVector(vector, drawX, drawY);

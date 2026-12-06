@@ -121,7 +121,13 @@ const ANIMATED_WIDGETS: Array<[string, string, number]> = [
 ];
 
 const GLASS_BG_PROPS = (colorVar: string): string =>
-  `  background-color: var(${colorVar}) !important;\n  background-color: color-mix(in srgb, var(${colorVar}) var(--woodfish-glass-opacity), transparent) !important;\n  background-image: var(--woodfish-glass-noise) !important;\n  -webkit-backdrop-filter: var(--woodfish-glass-filter) !important;\n  backdrop-filter: var(--woodfish-glass-filter) !important;`;
+  [
+    `  background-color: var(${colorVar}) !important;`,
+    `  background-color: color-mix(in srgb, var(${colorVar}) var(--woodfish-glass-opacity), transparent) !important;`,
+    `  background-image: var(--woodfish-glass-noise) !important;`,
+    `  -webkit-backdrop-filter: var(--woodfish-glass-filter) !important;`,
+    `  backdrop-filter: var(--woodfish-glass-filter) !important;`,
+  ].join('\n');
 
 const paintRule = (sel: string, colorVar: string): string =>
   `${sel} {\n${GLASS_BG_PROPS(colorVar)}\n}`;
@@ -131,7 +137,25 @@ function paintPseudoSurface(sel: string, colorVar: string): string {
     .split(',\n')
     .map((s) => `${s}::before`)
     .join(',\n');
-  return `${sel} {\n  background-color: transparent !important;\n  background-image: none !important;\n  -webkit-backdrop-filter: none !important;\n  backdrop-filter: none !important;\n  isolation: isolate !important;\n  overflow: visible !important;\n}\n${pseudo} {\n  content: '' !important;\n  position: absolute !important;\n  inset: 0 !important;\n  z-index: -1 !important;\n  pointer-events: none !important;\n  border-radius: inherit !important;\n${GLASS_BG_PROPS(colorVar)}\n}`;
+  return [
+    `${sel} {`,
+    '  background-color: transparent !important;',
+    '  background-image: none !important;',
+    '  -webkit-backdrop-filter: none !important;',
+    '  backdrop-filter: none !important;',
+    '  isolation: isolate !important;',
+    '  overflow: visible !important;',
+    '}',
+    `${pseudo} {`,
+    "  content: '' !important;",
+    '  position: absolute !important;',
+    '  inset: 0 !important;',
+    '  z-index: -1 !important;',
+    '  pointer-events: none !important;',
+    '  border-radius: inherit !important;',
+    GLASS_BG_PROPS(colorVar),
+    '}',
+  ].join('\n');
 }
 
 function buildTargetCss(target: GlassTarget, radius: number): string {
@@ -141,8 +165,17 @@ function buildTargetCss(target: GlassTarget, radius: number): string {
   const native = target.nativeSelectors ?? [];
   if (native.length) {
     parts.push(paint(scoped(native, `:not(.${NATIVE_GLASS_CLASS})`), target.colorVariable));
+    const nativeBefore = native
+      .map((s) => `${WORKBENCH}.${NATIVE_GLASS_CLASS} ${s}::before`)
+      .join(',\n');
     parts.push(
-      `${native.map((s) => `${WORKBENCH}.${NATIVE_GLASS_CLASS} ${s}::before`).join(',\n')} {\n  background-image: var(--woodfish-glass-noise) !important;\n  -webkit-backdrop-filter: var(--woodfish-glass-filter) !important;\n  backdrop-filter: var(--woodfish-glass-filter) !important;\n}`
+      [
+        `${nativeBefore} {`,
+        '  background-image: var(--woodfish-glass-noise) !important;',
+        '  -webkit-backdrop-filter: var(--woodfish-glass-filter) !important;',
+        '  backdrop-filter: var(--woodfish-glass-filter) !important;',
+        '}',
+      ].join('\n')
     );
   }
   if (target.transparentChildren?.length) {
@@ -157,7 +190,18 @@ function buildTargetCss(target: GlassTarget, radius: number): string {
 }
 
 const ANIMATION_CSS = [
-  `@keyframes woodfishGlassDrop { from { opacity: 0; transform: translateY(-6px) scale(0.985); } to { opacity: 1; transform: none; } }\n@keyframes woodfishGlassFade { from { opacity: 0; } to { opacity: 1; } }\n@keyframes woodfishGlassZoom { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }\n@keyframes woodfishGlassDim { from { background-color: transparent; } }`,
+  [
+    '@keyframes woodfishGlassDrop {',
+    '  from { opacity: 0; transform: translateY(-6px) scale(0.985); }',
+    '  to { opacity: 1; transform: none; }',
+    '}',
+    '@keyframes woodfishGlassFade { from { opacity: 0; } to { opacity: 1; } }',
+    '@keyframes woodfishGlassZoom {',
+    '  from { opacity: 0; transform: scale(0.97); }',
+    '  to { opacity: 1; transform: none; }',
+    '}',
+    '@keyframes woodfishGlassDim { from { background-color: transparent; } }',
+  ].join('\n'),
   ...ANIMATED_WIDGETS.map(
     ([sel, kf, ms]) => `${sel} {\n  animation: ${kf} ${ms}ms ${MOTION_CURVE} backwards;\n}`
   ),
@@ -172,7 +216,23 @@ const ANIMATION_CSS = [
   ].join(',\n  ')} {\n    animation: none !important;\n  }\n}`,
 ].join('\n\n');
 
-const REVEAL_CSS = `${REVEAL_SELECTOR} {\n  background-image: radial-gradient(circle var(--woodfish-reveal-size) at var(--woodfish-reveal-x, 50%) var(--woodfish-reveal-y, 50%), var(--woodfish-reveal-color), transparent 100%) !important;\n}\n${REDUCED_MOTION_CLASS} ${REVEAL_SELECTOR} {\n  background-image: none !important;\n}\n@media (prefers-reduced-motion: reduce) {\n  ${REVEAL_SELECTOR} {\n    background-image: none !important;\n  }\n}`;
+const REVEAL_CSS = [
+  `${REVEAL_SELECTOR} {`,
+  '  background-image: radial-gradient(',
+  '    circle var(--woodfish-reveal-size) at var(--woodfish-reveal-x, 50%) var(--woodfish-reveal-y, 50%),',
+  '    var(--woodfish-reveal-color),',
+  '    transparent 100%',
+  '  ) !important;',
+  '}',
+  `${REDUCED_MOTION_CLASS} ${REVEAL_SELECTOR} {`,
+  '  background-image: none !important;',
+  '}',
+  '@media (prefers-reduced-motion: reduce) {',
+  `  ${REVEAL_SELECTOR} {`,
+  '    background-image: none !important;',
+  '  }',
+  '}',
+].join('\n');
 
 export function buildGlassCss(settings: GlassSettings): string {
   if (!settings.enabled) return '';
@@ -180,7 +240,21 @@ export function buildGlassCss(settings: GlassSettings): string {
     settings.mode === 'acrylic'
       ? `url(#woodfish-acrylic) saturate(${fmt(settings.saturate)}%)`
       : `blur(${fmt(settings.blur)}px) saturate(${fmt(settings.saturate)}%)`;
-  const vars = `:root {\n  --woodfish-glass-filter: ${filter};\n  --woodfish-glass-blur: ${fmt(settings.blur)};\n  --woodfish-glass-opacity: ${fmt(settings.opacity * 100)}%;\n  --woodfish-glass-noise: ${settings.noise > 0 ? buildNoiseDataUri(settings.noise) : 'none'};\n  --woodfish-glass-mode: ${settings.mode};\n  --woodfish-reveal-enabled: ${settings.reveal ? 1 : 0};\n  --woodfish-reveal-color: rgb(255 255 255 / 9%);\n  --woodfish-reveal-size: 120px;\n}\n.monaco-workbench.vs {\n  --woodfish-reveal-color: rgb(0 0 0 / 6%);\n}`;
+  const vars = [
+    ':root {',
+    `  --woodfish-glass-filter: ${filter};`,
+    `  --woodfish-glass-blur: ${fmt(settings.blur)};`,
+    `  --woodfish-glass-opacity: ${fmt(settings.opacity * 100)}%;`,
+    `  --woodfish-glass-noise: ${settings.noise > 0 ? buildNoiseDataUri(settings.noise) : 'none'};`,
+    `  --woodfish-glass-mode: ${settings.mode};`,
+    `  --woodfish-reveal-enabled: ${settings.reveal ? 1 : 0};`,
+    '  --woodfish-reveal-color: rgb(255 255 255 / 9%);',
+    '  --woodfish-reveal-size: 120px;',
+    '}',
+    '.monaco-workbench.vs {',
+    '  --woodfish-reveal-color: rgb(0 0 0 / 6%);',
+    '}',
+  ].join('\n');
   const surfaces = [
     `${WORKBENCH}.${NATIVE_GLASS_CLASS} {\n  --modern-ui-glass-opacity: var(--woodfish-glass-opacity) !important;\n}`,
     ...settings.targets.map((k) => buildTargetCss(GLASS_TARGETS[k], settings.borderRadius)),

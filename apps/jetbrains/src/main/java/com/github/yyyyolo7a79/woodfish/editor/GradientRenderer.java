@@ -46,7 +46,10 @@ final class GradientRenderer implements CustomHighlighterRenderer {
         }
     }
 
-    void clearCaches() { paints.clear(); glyphs.clear(); }
+    void clearCaches() {
+        paints.clear();
+        glyphs.clear();
+    }
 
     private void paintGradient(Graphics2D graphics, EffectSettings settings) {
         Rectangle clip = effects.clipOf(graphics);

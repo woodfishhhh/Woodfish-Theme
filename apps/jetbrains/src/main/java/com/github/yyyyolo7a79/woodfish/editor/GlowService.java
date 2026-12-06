@@ -57,7 +57,10 @@ final class GlowService {
         Job job = jobs.computeIfAbsent(spec, Job::new);
         boolean submit;
         synchronized (job) {
-            if (job.done) { client.glowReady(spec); return; }
+            if (job.done) {
+                client.glowReady(spec);
+                return;
+            }
             job.clients.add(new WeakReference<>(client));
             submit = !job.submitted;
             job.submitted = true;

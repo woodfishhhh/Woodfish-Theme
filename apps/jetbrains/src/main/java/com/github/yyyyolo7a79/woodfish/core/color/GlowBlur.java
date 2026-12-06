@@ -51,7 +51,10 @@ public final class GlowBlur {
             for (int i = 0; i <= preload; i++) {
                 int p = src[start + i * stride];
                 if (p == 0) continue;
-                a += p >>> 24; r += (p >>> 16) & 0xFF; g += (p >>> 8) & 0xFF; b += p & 0xFF;
+                a += p >>> 24;
+                r += (p >>> 16) & 0xFF;
+                g += (p >>> 8) & 0xFF;
+                b += p & 0xFF;
             }
             for (int i = 0; i < length; i++) {
                 dst[start + i * stride] = a == 0 ? 0
@@ -59,12 +62,22 @@ public final class GlowBlur {
                 int enter = i + radius + 1;
                 if (enter < length) {
                     int p = src[start + enter * stride];
-                    if (p != 0) { a += p >>> 24; r += (p >>> 16) & 0xFF; g += (p >>> 8) & 0xFF; b += p & 0xFF; }
+                    if (p != 0) {
+                        a += p >>> 24;
+                        r += (p >>> 16) & 0xFF;
+                        g += (p >>> 8) & 0xFF;
+                        b += p & 0xFF;
+                    }
                 }
                 int leave = i - radius;
                 if (leave >= 0) {
                     int p = src[start + leave * stride];
-                    if (p != 0) { a -= p >>> 24; r -= (p >>> 16) & 0xFF; g -= (p >>> 8) & 0xFF; b -= p & 0xFF; }
+                    if (p != 0) {
+                        a -= p >>> 24;
+                        r -= (p >>> 16) & 0xFF;
+                        g -= (p >>> 8) & 0xFF;
+                        b -= p & 0xFF;
+                    }
                 }
             }
         }

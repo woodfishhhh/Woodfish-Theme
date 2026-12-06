@@ -152,7 +152,10 @@ public final class WoodfishPresets {
         if (state.customPresets == null) state.customPresets = new ArrayList<>();
         for (int i = 0; i < state.customPresets.size(); i++) {
             CustomPreset existing = state.customPresets.get(i);
-            if (existing != null && stripped.equals(existing.name)) { state.customPresets.set(i, captured); return; }
+            if (existing != null && stripped.equals(existing.name)) {
+                state.customPresets.set(i, captured);
+                return;
+            }
         }
         state.customPresets.add(captured);
     }

@@ -73,7 +73,10 @@ final class FrameScanner {
     private void fill(Graphics2D g, Rectangle clip, int padUser, boolean selection) {
         Document doc = editor.getDocument();
         long stamp = doc.getModificationStamp();
-        if (stamp != punctuationStamp) { longTokenPunctuation.clear(); punctuationStamp = stamp; }
+        if (stamp != punctuationStamp) {
+            longTokenPunctuation.clear();
+            punctuationStamp = stamp;
+        }
         int length = doc.getTextLength();
         frame.lineHeight = editor.getLineHeight();
         frame.ascent = editor.getAscent();
@@ -201,7 +204,10 @@ final class FrameScanner {
         if (i < 0) i = -i - 1;
         int s = start;
         while (i < inlayCount && inlayOffsets[i] < end) {
-            if (inlayOffsets[i] > s) { addToken(s, inlayOffsets[i], color, fontType); s = inlayOffsets[i]; }
+            if (inlayOffsets[i] > s) {
+                addToken(s, inlayOffsets[i], color, fontType);
+                s = inlayOffsets[i];
+            }
             i++;
         }
         addToken(s, end, color, fontType);
@@ -229,7 +235,10 @@ final class FrameScanner {
             if (i > word) addWord(word, Math.min(i, to), fontType, primary);
         }
         int firstPiece = frame.tokenPieceFrom[token];
-        if (firstPiece == frame.pieceCount) { frame.endToken(token, 0, 0); return; }
+        if (firstPiece == frame.pieceCount) {
+            frame.endToken(token, 0, 0);
+            return;
+        }
         int lastPiece = frame.pieceCount - 1;
         frame.endToken(token, start < from ? xOf(start, true) : frame.pieceX[firstPiece],
                 end > to ? xOf(end, false) : frame.pieceX[lastPiece] + frame.pieceWidth[lastPiece]);
@@ -251,9 +260,15 @@ final class FrameScanner {
         char[] chars = frame.chars;
         boolean ascii = true;
         for (int i = start; i < end; i++) {
-            if (chars[i - base] >= 0x80) { ascii = false; break; }
+            if (chars[i - base] >= 0x80) {
+                ascii = false;
+                break;
+            }
         }
-        if (ascii) { addPiece(start, end, primary); return; }
+        if (ascii) {
+            addPiece(start, end, primary);
+            return;
+        }
         fallback.setPreferredFonts(preferences).setFontStyle(fontType).setFontRenderContext(frc);
         fallback.start(chars, start - base, end - base);
         while (!fallback.atEnd()) {

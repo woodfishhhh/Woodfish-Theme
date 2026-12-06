@@ -35,7 +35,9 @@ final class GlowRenderer implements CustomHighlighterRenderer, GlowService.Clien
         final List<GlowSpec> requests = new ArrayList<>();
         final List<Rectangle> repaints = new ArrayList<>();
         GlowPass(AffineTransform tx, Rectangle clip, int pad) {
-            this.tx = tx; this.clip = clip; this.pad = pad;
+            this.tx = tx;
+            this.clip = clip;
+            this.pad = pad;
             originX = (int) Math.round(tx.getTranslateX());
         }
     }
@@ -64,8 +66,16 @@ final class GlowRenderer implements CustomHighlighterRenderer, GlowService.Clien
         }
     }
 
-    void reset() { drawn.clear(); wanted = Set.of(); ready.clear(); }
-    void dispose() { disposed = true; reset(); }
+    void reset() {
+        drawn.clear();
+        wanted = Set.of();
+        ready.clear();
+    }
+
+    void dispose() {
+        disposed = true;
+        reset();
+    }
 
     @Override public boolean wants(GlowSpec spec) { return !disposed && wanted.contains(spec); }
 
@@ -121,7 +131,10 @@ final class GlowRenderer implements CustomHighlighterRenderer, GlowService.Clien
             Rectangle changed = union(state.shownBounds, bounds(show, top, pass.tx, new Rectangle()));
             if (!changed.isEmpty() && !pass.clip.contains(changed)) pass.repaints.add(changed);
         }
-        state.startOffset = start; state.spec = spec; state.shown = show; state.pending = pending;
+        state.startOffset = start;
+        state.spec = spec;
+        state.shown = show;
+        state.pending = pending;
         bounds(show, top, pass.tx, state.shownBounds);
         specBounds(spec, top, pass.pad, state.specBounds);
         if (pending) pass.requests.add(spec);
@@ -129,7 +142,10 @@ final class GlowRenderer implements CustomHighlighterRenderer, GlowService.Clien
 
     private void drainReady() {
         drainScheduled.set(false);
-        if (disposed || effects.isDisabled()) { ready.clear(); return; }
+        if (disposed || effects.isDisabled()) {
+            ready.clear();
+            return;
+        }
         Set<GlowSpec> done = new HashSet<>();
         for (GlowSpec spec; (spec = ready.poll()) != null; ) done.add(spec);
         JComponent comp = effects.editor().getContentComponent();
@@ -139,7 +155,10 @@ final class GlowRenderer implements CustomHighlighterRenderer, GlowService.Clien
     }
 
     private void prune(int pad) {
-        if (drawn.size() > MAX_TRACKED_LINES) { drawn.clear(); return; }
+        if (drawn.size() > MAX_TRACKED_LINES) {
+            drawn.clear();
+            return;
+        }
         Rectangle visible = effects.editor().getScrollingModel().getVisibleArea();
         int from = visible.y - 2 * pad - Math.max(1, effects.editor().getLineHeight());
         int to = visible.y + visible.height + 2 * pad;
@@ -158,7 +177,10 @@ final class GlowRenderer implements CustomHighlighterRenderer, GlowService.Clien
     }
 
     private static Rectangle bounds(GlowImage image, int top, AffineTransform tx, Rectangle out) {
-        if (image == null || image.isEmpty()) { out.setBounds(0, 0, 0, 0); return out; }
+        if (image == null || image.isEmpty()) {
+            out.setBounds(0, 0, 0, 0);
+            return out;
+        }
         double sx = tx.getScaleX(), sy = tx.getScaleY();
         int x0 = (int) Math.floor(image.offsetX() / sx), y0 = top + (int) Math.floor(image.offsetY() / sy);
         int x1 = (int) Math.ceil((image.offsetX() + image.image().getWidth()) / sx);
@@ -168,7 +190,10 @@ final class GlowRenderer implements CustomHighlighterRenderer, GlowService.Clien
     }
 
     private static void specBounds(GlowSpec spec, int top, int pad, Rectangle out) {
-        if (spec == null) { out.setBounds(0, 0, 0, 0); return; }
+        if (spec == null) {
+            out.setBounds(0, 0, 0, 0);
+            return;
+        }
         int m = pad + 2, x0 = (int) Math.floor(spec.minX) - m, x1 = (int) Math.ceil(spec.maxX) + m;
         out.setBounds(x0, top - m, x1 - x0, spec.lineHeight + 2 * m);
     }

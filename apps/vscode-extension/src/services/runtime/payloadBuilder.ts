@@ -86,7 +86,15 @@ function buildCursorCss(
   squircle: boolean
 ): string {
   const gradient = cursorGradient(settings.gradientStops);
-  const vars = `:root {\n  --woodfish-cursor-gradient: ${gradient};\n  --woodfish-cursor-animation-duration: ${settings.animationDuration}s;\n  --woodfish-cursor-border-radius: ${settings.borderRadius}px;\n  --woodfish-cursor-glow-filter: ${settings.glowBlur > 0 ? `blur(${settings.glowBlur}px)` : 'none'};\n  --woodfish-cursor-glow-opacity: ${settings.glowOpacity};\n}`;
+  const vars = [
+    ':root {',
+    `  --woodfish-cursor-gradient: ${gradient};`,
+    `  --woodfish-cursor-animation-duration: ${settings.animationDuration}s;`,
+    `  --woodfish-cursor-border-radius: ${settings.borderRadius}px;`,
+    `  --woodfish-cursor-glow-filter: ${settings.glowBlur > 0 ? `blur(${settings.glowBlur}px)` : 'none'};`,
+    `  --woodfish-cursor-glow-opacity: ${settings.glowOpacity};`,
+    '}',
+  ].join('\n');
   const core = applyCursorSettings(assets.cursorCore, settings);
   const smooth = squircle && settings.borderRadius >= 5;
   const parts: string[] = [vars, smooth ? prepareCornerRadii(core) : core];

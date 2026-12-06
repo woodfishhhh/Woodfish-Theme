@@ -35,8 +35,16 @@ const ASSETS = [
   },
   {
     output: 'assets/codex-userscript.js',
-    entry:
-      "import { bootFromUserScript } from '@woodfish/chatgpt-app/renderer';\nconst host = globalThis as Record<string, unknown>;\nbootFromUserScript(host.__woodfishCodexUserScriptConfig, host.__woodfishCodexUserScriptEffects, host.__woodfishCodexUserScriptUserCss);\n",
+    entry: [
+      "import { bootFromUserScript } from '@woodfish/chatgpt-app/renderer';",
+      'const host = globalThis as Record<string, unknown>;',
+      'bootFromUserScript(',
+      '  host.__woodfishCodexUserScriptConfig,',
+      '  host.__woodfishCodexUserScriptEffects,',
+      '  host.__woodfishCodexUserScriptUserCss',
+      ');',
+      '',
+    ].join('\n'),
     banner: 'Woodfish Codex overlay (Codex++ user script)',
     packages: CODEX_PACKAGES,
     buildDefine: '__WOODFISH_CODEX_BUILD__',

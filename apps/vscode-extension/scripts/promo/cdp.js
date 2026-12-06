@@ -79,7 +79,10 @@ async function launchPage(chromePath, profileDir, { width, height }) {
   );
   const port = await readDevToolsPort(profileDir);
   const page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page');
-  if (!page) { chrome.kill(); throw new Error('Chrome opened no page'); }
+  if (!page) {
+    chrome.kill();
+    throw new Error('Chrome opened no page');
+  }
   const socket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
     socket.addEventListener('open', resolve, { once: true });
