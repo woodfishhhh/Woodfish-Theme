@@ -112,8 +112,8 @@ local function apply_languages(languages)
   end
 end
 
-local function apply_plugins(ui, tokens)
-  set("TelescopeNormal", surface({ fg = ui.fg, bg = ui.bgWidget }, false))
+local function apply_plugins(ui, tokens, transparent)
+  set("TelescopeNormal", surface({ fg = ui.fg, bg = ui.bgWidget }, transparent))
   set("TelescopeBorder", { fg = ui.border, bg = ui.bgWidget })
   set("TelescopeTitle", { fg = ui.accent, bg = ui.bgWidget, bold = true })
   set("TelescopePromptTitle", { fg = ui.accentFg, bg = ui.accent, bold = true })
@@ -144,18 +144,21 @@ local function apply_plugins(ui, tokens)
 end
 
 local function apply(name, options)
-  local palette = palettes[name] or palettes["woodfish-" .. name] or palettes["woodfish-dark"]
+  local palette = (name and (palettes[name] or palettes["woodfish-" .. name])) or palettes["woodfish-dark"]
   local ui = palette.ui
   local tokens = palette.tokens
   local host = palette.host or {}
   local transparent = options.transparent == true
   current = palette
 
+  -- Clear colors_name before changing background so Neovim does not re-source the previous scheme.
+  vim.g.colors_name = nil
   vim.cmd("highlight clear")
   if vim.fn.exists("syntax_on") == 1 then
     vim.cmd("syntax reset")
   end
-  vim.g.colors_name = name
+  vim.o.background = palette.type
+  vim.g.colors_name = "woodfish-" .. palette.slug
 
   local normal = { fg = ui.fg, bg = background(ui.bg, transparent) }
   set("Normal", normal)
@@ -250,7 +253,7 @@ local function apply(name, options)
   apply_treesitter(tokens)
   apply_languages(palette.language)
   apply_lsp(tokens)
-  apply_plugins(ui, tokens)
+  apply_plugins(ui, tokens, transparent)
 end
 
 -- Options given to setup() stay in effect for every Woodfish colorscheme loaded afterwards.

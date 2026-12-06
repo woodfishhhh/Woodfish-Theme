@@ -1,8 +1,15 @@
 module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'node',
-  roots: ['<rootDir>/src'],
+  roots: ['<rootDir>/src', '<rootDir>/browser'],
   testMatch: ['**/__tests__/**/*.test.ts'],
+  transform: {
+    '^.+[/\\\\]browser[/\\\\].+\\.ts$': [
+      'ts-jest',
+      { tsconfig: '<rootDir>/browser/tsconfig.test.json' },
+    ],
+    '^.+\\.ts$': 'ts-jest',
+  },
   moduleFileExtensions: ['ts', 'js', 'json'],
   // Tests run against workspace package sources, so they never depend on a stale build.
   moduleNameMapper: {

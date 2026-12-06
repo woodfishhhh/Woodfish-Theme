@@ -27,6 +27,12 @@ const IGNORED_DIFF_CONTAINERS = [
   '[data-woodfish-codex-settings]',
 ].join(', ');
 const SCAN_DELAY_MS = 150;
+const MAX_PENDING_HOSTS = 64;
+const PENDING_RETRY_DELAYS_MS: readonly number[] = [150, 300, 600, 1200, 2400, 4800];
+const CUSTOM_ELEMENT_TAG = /^[a-z][a-z0-9._-]*-[a-z0-9._-]*$/;
+const DIFF_CUSTOM_ELEMENTS: readonly string[] = CODEX_SELECTORS.diff.selectors.filter((selector) =>
+  CUSTOM_ELEMENT_TAG.test(selector)
+);
 
 /**
  * Token colors of the code themes Codex renders diffs with (its "code theme" setting),
@@ -108,9 +114,14 @@ export function startDiffDecorator(
   nodeAttributes: Readonly<Record<string, string>> = {}
 ): DiffDecorator {
   const roots = new Map<ShadowRoot, HTMLStyleElement | null>();
+  /** Connected diff hosts waiting for lazy `shadowRoot` attachment -> retry attempt count. */
+  const pendingHosts = new Map<Element, number>();
+  const watchedDefinitions = new Set<string>();
   let engine: TextGradientEngine | null = null;
   let css = '';
   let timer: ReturnType<typeof globalThis.setTimeout> | null = null;
+  let retryTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+  let retryDelay: number | null = null;
   let disposed = false;
 
   function applyCss(root: ShadowRoot): void {
@@ -134,6 +145,115 @@ export function startDiffDecorator(
     }
   }
 
+  function attachRoot(root: ShadowRoot): void {
+    if (roots.has(root)) {
+      return;
+    }
+    roots.set(root, null);
+    applyCss(root);
+    engine?.observeRoot(root);
+  }
+
+  function clearRetryTimer(): void {
+    if (retryTimer !== null) {
+      globalThis.clearTimeout(retryTimer);
+      retryTimer = null;
+      retryDelay = null;
+    }
+  }
+
+  function schedulePending(): void {
+    if (disposed || pendingHosts.size === 0) {
+      clearRetryTimer();
+      return;
+    }
+    let minAttempt = PENDING_RETRY_DELAYS_MS.length;
+    for (const attempt of pendingHosts.values()) {
+      if (attempt < minAttempt) {
+        minAttempt = attempt;
+      }
+    }
+    if (minAttempt >= PENDING_RETRY_DELAYS_MS.length) {
+      pendingHosts.clear();
+      clearRetryTimer();
+      return;
+    }
+    const nextDelay = PENDING_RETRY_DELAYS_MS[minAttempt];
+    if (retryTimer !== null && retryDelay !== null && retryDelay <= nextDelay) {
+      return;
+    }
+    clearRetryTimer();
+    retryDelay = nextDelay;
+    retryTimer = globalThis.setTimeout(checkPending, nextDelay);
+  }
+
+  function checkPending(): void {
+    retryTimer = null;
+    retryDelay = null;
+    if (disposed) {
+      return;
+    }
+    for (const [host, attempt] of [...pendingHosts]) {
+      if (!host.isConnected) {
+        pendingHosts.delete(host);
+        continue;
+      }
+      const root = host.shadowRoot;
+      if (root) {
+        pendingHosts.delete(host);
+        attachRoot(root);
+        continue;
+      }
+      const nextAttempt = attempt + 1;
+      if (nextAttempt >= PENDING_RETRY_DELAYS_MS.length) {
+        pendingHosts.delete(host);
+      } else {
+        pendingHosts.set(host, nextAttempt);
+      }
+    }
+    schedulePending();
+  }
+
+  function watchDefinitions(): void {
+    if (
+      disposed ||
+      typeof customElements === 'undefined' ||
+      typeof customElements.whenDefined !== 'function'
+    ) {
+      return;
+    }
+    for (const tag of DIFF_CUSTOM_ELEMENTS) {
+      if (watchedDefinitions.has(tag)) {
+        continue;
+      }
+      if (typeof customElements.get === 'function' && customElements.get(tag) !== undefined) {
+        watchedDefinitions.add(tag);
+        continue;
+      }
+      watchedDefinitions.add(tag);
+      void customElements
+        .whenDefined(tag)
+        .then(() => {
+          if (!disposed) {
+            checkPending();
+            schedule();
+          }
+        })
+        .catch(() => undefined);
+    }
+  }
+
+  function trackPending(host: Element): void {
+    if (!host.isConnected) {
+      pendingHosts.delete(host);
+      return;
+    }
+    if (pendingHosts.has(host) || pendingHosts.size >= MAX_PENDING_HOSTS) {
+      return;
+    }
+    pendingHosts.set(host, 0);
+  }
+
   function scan(): void {
     timer = null;
     if (disposed) {
@@ -144,15 +264,24 @@ export function startDiffDecorator(
         roots.delete(root);
       }
     }
+    for (const host of pendingHosts.keys()) {
+      if (!host.isConnected) {
+        pendingHosts.delete(host);
+      }
+    }
     for (const host of document.querySelectorAll(DIFF_HOST_SELECTOR)) {
       const root = host.shadowRoot;
-      if (!root || roots.has(root)) {
-        continue;
+      if (root) {
+        pendingHosts.delete(host);
+        attachRoot(root);
+      } else {
+        trackPending(host);
       }
-      roots.set(root, null);
-      applyCss(root);
-      engine?.observeRoot(root);
     }
+    if (pendingHosts.size > 0) {
+      watchDefinitions();
+    }
+    schedulePending();
   }
 
   function schedule(): void {
@@ -219,7 +348,10 @@ export function startDiffDecorator(
       observer.disconnect();
       if (timer !== null) {
         globalThis.clearTimeout(timer);
+        timer = null;
       }
+      clearRetryTimer();
+      pendingHosts.clear();
       for (const [root, style] of roots) {
         style?.remove();
         clearTextGradientMarks(root);

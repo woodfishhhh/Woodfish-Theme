@@ -65,10 +65,19 @@ fs.rmSync(scratch, { recursive: true, force: true });
 
 // The Lua side: the pieces the generated data depends on.
 const init = fs.readFileSync(path.join(ROOT, 'lua', 'woodfish', 'init.lua'), 'utf8');
-for (const needle of ['DiagnosticError', '@lsp.type.function', 'apply_languages(palette.language)', 'terminal_color_']) {
+for (const needle of [
+  'DiagnosticError',
+  '@lsp.type.function',
+  'apply_languages(palette.language)',
+  'terminal_color_',
+  'vim.o.background = palette.type',
+  'vim.g.colors_name = "woodfish-" .. palette.slug',
+  'set("TelescopeNormal", surface({ fg = ui.fg, bg = ui.bgWidget }, transparent))',
+]) {
   assert.ok(init.includes(needle), `init.lua lacks ${needle}`);
 }
 assert.ok(!init.includes('nvim_create_autocmd("FileType"'), 'language colors must not depend on autocommands');
+assert.ok(!init.includes('surface({ fg = ui.fg, bg = ui.bgWidget }, false)'), 'TelescopeNormal must honor transparent option');
 
 // Samples: 100+ lines each, and the comparison samples are not the statistics samples.
 const linesOf = (file) => fs.readFileSync(file, 'utf8').trimEnd().split('\n');

@@ -1062,7 +1062,7 @@
     ]
   },
   "scripts": {
-    "compile": "tsc -b && tsc -p browser/tsconfig.json",
+    "compile": "tsc -b && tsc -p browser/tsconfig.json && tsc -p browser/tsconfig.test.json",
     "build:dev": "pnpm compile && pnpm runtime:build",
     "watch": "tsc -b -w",
     "vscode:prepublish": "pnpm compile && pnpm runtime:build && pnpm bundle",

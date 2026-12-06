@@ -5,12 +5,7 @@ import {
   buildBackgroundFillImage,
   resizeBackgroundImage,
 } from '@woodfish/renderer-runtime';
-import {
-  DEFAULT_BACKGROUND,
-  EffectParamSpec,
-  WoodfishPalette,
-  isValidCssColor,
-} from '@woodfish/theme-core';
+import { DEFAULT_BACKGROUND, EffectParamSpec, WoodfishPalette } from '@woodfish/theme-core';
 import { DshBackgroundEntry } from '../protocol';
 import {
   DSH_DEFAULT_BACKGROUND_ID,
@@ -19,6 +14,16 @@ import {
   dshPalettes,
 } from '../settings';
 import { DshBackgroundClient } from './backgrounds';
+import {
+  ColorControlState,
+  blurColorControl,
+  createColorControlState,
+  focusColorControl,
+  inputColorControl,
+  keyDownColorControl,
+  pickColorControl,
+  syncColorControlValue,
+} from './colorControlState';
 import { DshThemePreference } from './dshClientTypes';
 import { WoodfishClientRuntime } from './runtime';
 
@@ -75,12 +80,18 @@ interface ColorParamControlProps {
 
 function ColorParamControl(props: ColorParamControlProps): React.ReactElement {
   const { effectId, paramKey, label, value, onChange } = props;
-  const [draft, setDraft] = React.useState(value);
-  const editingRef = React.useRef(false);
+  const stateRef = React.useRef<ColorControlState>(createColorControlState(value));
+  const [state, setState] = React.useState<ColorControlState>(() => stateRef.current);
+
+  const commitState = (next: ColorControlState): void => {
+    stateRef.current = next;
+    setState(next);
+  };
 
   React.useEffect(() => {
-    if (!editingRef.current) {
-      setDraft(value);
+    const synced = syncColorControlValue(stateRef.current, value);
+    if (synced !== stateRef.current) {
+      commitState(synced);
     }
   }, [value]);
 
@@ -95,37 +106,48 @@ function ColorParamControl(props: ColorParamControlProps): React.ReactElement {
       'data-woodfish-effect-id': effectId,
       'data-woodfish-effect-param': paramKey,
       onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-        const next = event.target.value;
-        setDraft(next);
-        onChange(next, false);
+        const transition = pickColorControl(event.target.value);
+        commitState(transition.state);
+        if (transition.emit) {
+          onChange(transition.emit.value, transition.emit.immediate);
+        }
       },
     }),
     h('input', {
       type: 'text',
       className: 'wf-color-text',
-      value: draft,
+      value: state.draft,
       'aria-label': `${label} 色值`,
       onFocus: () => {
-        editingRef.current = true;
+        commitState(focusColorControl(stateRef.current, value));
       },
       onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-        const raw = event.target.value;
-        setDraft(raw);
-        const candidate = raw.trim();
-        if (isValidCssColor(candidate)) {
-          onChange(candidate, false);
+        const transition = inputColorControl(stateRef.current, event.target.value, value);
+        commitState(transition.state);
+        if (transition.emit) {
+          onChange(transition.emit.value, transition.emit.immediate);
+        }
+      },
+      onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => {
+        const transition = keyDownColorControl(stateRef.current, event.key, value);
+        if (!transition) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        commitState(transition.state);
+        if (transition.emit) {
+          onChange(transition.emit.value, transition.emit.immediate);
+        }
+        if (transition.blur) {
+          event.currentTarget.blur();
         }
       },
       onBlur: () => {
-        editingRef.current = false;
-        const candidate = draft.trim();
-        if (isValidCssColor(candidate)) {
-          setDraft(candidate);
-          if (candidate !== value) {
-            onChange(candidate, true);
-          }
-        } else {
-          setDraft(value);
+        const transition = blurColorControl(stateRef.current, value);
+        commitState(transition.state);
+        if (transition.emit) {
+          onChange(transition.emit.value, transition.emit.immediate);
         }
       },
     })

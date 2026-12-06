@@ -53,6 +53,14 @@ declare module 'react' {
     currentTarget: EventTarget & T;
   }
 
+  export interface KeyboardEvent<T = Element> {
+    key: string;
+    preventDefault(): void;
+    stopPropagation(): void;
+    target: EventTarget & T;
+    currentTarget: EventTarget & T;
+  }
+
   export const Fragment: unique symbol;
 
   export function createElement(

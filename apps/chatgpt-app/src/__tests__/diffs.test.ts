@@ -167,4 +167,70 @@ describe('diff viewer', () => {
     const diffScans = queryAllSpy.mock.calls.filter(([selector]) => selector === 'diffs-container');
     expect(diffScans).toHaveLength(0);
   });
+
+  it('decorates a diffs-container whose shadowRoot is attached more than 150ms after mount', async () => {
+    document.documentElement.setAttribute('data-theme', 'dark');
+    document.body.innerHTML = '<main data-app-shell-main-surface></main>';
+    startCodexOverlay({ palette: { dark: 'neon' } }, 'cdp', codeGradient(true));
+    settle();
+
+    // Mount <diffs-container> with shadowRoot === null (simulating lazy custom element upgrade).
+    const viewer = document.createElement('diffs-container');
+    document.querySelector('main')?.append(viewer);
+
+    // MutationObserver fires -> initial scan at +150ms sees shadowRoot === null and tracks it.
+    await Promise.resolve();
+    jest.advanceTimersByTime(200);
+    expect(viewer.shadowRoot).toBeNull();
+
+    // Attach shadowRoot well after the initial 150ms scan window.
+    jest.advanceTimersByTime(200);
+    const root = viewer.attachShadow({ mode: 'open' });
+    root.innerHTML = `
+      <pre data-diff><code data-code><div data-content>
+        <div data-line="1" data-line-type="change-addition">
+          <span style="color:#F67576">const</span>
+        </div>
+      </div></code></pre>`;
+
+    // Bounded backoff retry discovers the newly attached shadowRoot and paints it.
+    jest.advanceTimersByTime(600);
+    settle();
+
+    expect(root.querySelectorAll(`style[${DIFF_STYLE_ATTRIBUTE}]`)).toHaveLength(1);
+    const keyword = span(root, 'const');
+    expect(keyword.dataset.woodfishOverlayToken).toBe('true');
+    expect(keyword.style.getPropertyValue('--woodfish-overlay-gradient-base')).toBe(
+      'rgba(255, 46, 151, 1)'
+    );
+  });
+
+  it('stops retrying when a pending diffs-container never attaches a shadowRoot and cleans up on dispose', async () => {
+    document.documentElement.setAttribute('data-theme', 'dark');
+    document.body.innerHTML = '<main data-app-shell-main-surface></main>';
+    const overlay = startCodexOverlay({}, 'cdp', codeGradient(true));
+    settle();
+
+    const viewer = document.createElement('diffs-container');
+    document.querySelector('main')?.append(viewer);
+    await Promise.resolve();
+
+    // Exhaust the bounded exponential backoff ceiling (150+300+600+1200+2400+4800 ms).
+    jest.advanceTimersByTime(15000);
+    const queryAllSpy = jest.spyOn(document, 'querySelectorAll');
+    jest.advanceTimersByTime(10000);
+    expect(queryAllSpy.mock.calls.filter(([s]) => s === 'diffs-container')).toHaveLength(0);
+
+    // A second pending host followed immediately by dispose() leaves no active retry timers.
+    const viewer2 = document.createElement('diffs-container');
+    document.querySelector('main')?.append(viewer2);
+    await Promise.resolve();
+    jest.advanceTimersByTime(150);
+    overlay.dispose();
+    const lateRoot = viewer2.attachShadow({ mode: 'open' });
+    lateRoot.innerHTML =
+      '<pre data-diff><div data-line="1"><span style="color:#F67576">let</span></div></pre>';
+    jest.advanceTimersByTime(5000);
+    expect(lateRoot.querySelectorAll(`style[${DIFF_STYLE_ATTRIBUTE}]`)).toHaveLength(0);
+  });
 });

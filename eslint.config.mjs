@@ -6,7 +6,11 @@ import prettierConfig from 'eslint-config-prettier';
 import globals from 'globals';
 
 const SOURCE_FILES = ['apps/*/src/**/*.ts', 'apps/*/browser/**/*.ts', 'packages/*/src/**/*.ts'];
-const TEST_FILES = ['apps/*/src/__tests__/**/*.ts', 'packages/*/src/__tests__/**/*.ts'];
+const TEST_FILES = [
+  'apps/*/src/__tests__/**/*.ts',
+  'apps/*/browser/__tests__/**/*.ts',
+  'packages/*/src/__tests__/**/*.ts',
+];
 
 export default [
   js.configs.recommended,

@@ -7,6 +7,7 @@
  */
 import {
   ACRYLIC_FILTER_ID,
+  ClipRect,
   EffectHostApi,
   EffectSource,
   EffectTheme,
@@ -84,13 +85,25 @@ function typedText(event: KeyboardEvent): string | null {
   return event.key.length === 1 ? event.key : null;
 }
 
+/** Visible clipping rectangle of a Monaco editor's viewport (`.overflow-guard`). */
+function editorClip(editor: Element): ClipRect {
+  const viewport = editor.querySelector('.overflow-guard') ?? editor;
+  const rect = viewport.getBoundingClientRect();
+  return {
+    left: rect.left,
+    top: rect.top,
+    right: Math.max(rect.left, rect.right),
+    bottom: Math.max(rect.top, rect.bottom),
+  };
+}
+
 /**
  * The focused editor's primary caret as caret events, and keystrokes followed by a caret
  * move as insert events. Monaco moves its cursor element by setting `top` / `left` (with
  * a CSS transition when smooth caret animation is on), so the target position is read
  * from those styles, not from the animated box.
  */
-function watchMonaco(host: EffectHostApi): () => void {
+export function watchMonaco(host: EffectHostApi): () => void {
   let editor: Element | null = null;
   let observer: MutationObserver | null = null;
   let frame = 0;
@@ -122,7 +135,7 @@ function watchMonaco(host: EffectHostApi): () => void {
     frame = 0;
     const cursor = editor?.classList.contains('focused') ? primaryCursor() : null;
     const layer = cursor?.parentElement;
-    if (!cursor || !layer) {
+    if (!editor || !cursor || !layer) {
       hide();
       return;
     }
@@ -131,7 +144,8 @@ function watchMonaco(host: EffectHostApi): () => void {
     const y = box.top + (Number.parseFloat(cursor.style.top) || 0);
     const width = cursor.offsetWidth || Number.parseFloat(cursor.style.width) || 2;
     const height = cursor.offsetHeight || Number.parseFloat(cursor.style.height) || 18;
-    const key = `${Math.round(x)},${Math.round(y)}`;
+    const clip = editorClip(editor);
+    const key = `${Math.round(x)},${Math.round(y)},${Math.round(clip.left)},${Math.round(clip.top)},${Math.round(clip.right)},${Math.round(clip.bottom)}`;
     if (key === lastKey) {
       return;
     }
@@ -158,7 +172,7 @@ function watchMonaco(host: EffectHostApi): () => void {
       });
       typed = null;
     }
-    host.caret({ x, y, width, height, source: 'user', visible: true });
+    host.caret({ owner: editor, x, y, width, height, source: 'user', visible: true, clip });
   }
 
   function schedule(): void {
@@ -167,10 +181,18 @@ function watchMonaco(host: EffectHostApi): () => void {
     }
   }
 
-  function follow(): void {
-    const next = document.activeElement?.closest('.monaco-editor') ?? null;
+  function follow(event?: Event): void {
+    const target =
+      event && event.type === 'focusout' && 'relatedTarget' in event
+        ? (event as FocusEvent).relatedTarget
+        : document.activeElement;
+    const next = target instanceof Element ? target.closest('.monaco-editor') : null;
     if (next !== editor) {
       observer?.disconnect();
+      observer = null;
+      typed = null;
+      hide();
+      lastKey = '';
       editor = next;
       const layer = editor?.querySelector('.cursors-layer');
       if (layer) {
@@ -223,6 +245,97 @@ function watchMonaco(host: EffectHostApi): () => void {
   };
 }
 
+/**
+ * Runs one initial load immediately, then polls every `intervalMs` only while the window
+ * is visible and focused. Stops the timer on `blur` / hidden `visibilitychange`, and
+ * resumes with a single poll on `focus` / visible `visibilitychange` without concurrent timers.
+ */
+export function startEffectsPoller(run: () => Promise<void>, intervalMs = POLL_MS): () => void {
+  let timer: ReturnType<typeof globalThis.setTimeout> | null = null;
+  let focused = document.hasFocus();
+  let inFlight = false;
+  let disposed = false;
+
+  const isVisible = (): boolean => !document.hidden && document.visibilityState !== 'hidden';
+  const isActive = (): boolean => isVisible() && focused;
+
+  function clearTimer(): void {
+    if (timer !== null) {
+      globalThis.clearTimeout(timer);
+      timer = null;
+    }
+  }
+
+  function scheduleNext(): void {
+    if (disposed || timer !== null || inFlight || !isActive()) {
+      return;
+    }
+    timer = globalThis.setTimeout(() => {
+      timer = null;
+      void poll();
+    }, intervalMs);
+  }
+
+  async function poll(): Promise<void> {
+    if (disposed || inFlight) {
+      return;
+    }
+    clearTimer();
+    inFlight = true;
+    try {
+      await run();
+    } finally {
+      inFlight = false;
+    }
+    scheduleNext();
+  }
+
+  function resume(): void {
+    if (disposed || !isActive()) {
+      clearTimer();
+      return;
+    }
+    if (inFlight) {
+      return;
+    }
+    clearTimer();
+    void poll();
+  }
+
+  function onFocus(): void {
+    focused = true;
+    resume();
+  }
+
+  function onBlur(): void {
+    focused = false;
+    clearTimer();
+  }
+
+  function onVisibilityChange(): void {
+    if (isActive()) {
+      resume();
+    } else {
+      clearTimer();
+    }
+  }
+
+  window.addEventListener('focus', onFocus);
+  window.addEventListener('blur', onBlur);
+  document.addEventListener('visibilitychange', onVisibilityChange);
+
+  // Always load once on startup so effects mount even if the window starts unfocused.
+  void poll();
+
+  return () => {
+    disposed = true;
+    clearTimer();
+    window.removeEventListener('focus', onFocus);
+    window.removeEventListener('blur', onBlur);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+  };
+}
+
 /** Starts the effect plugins when the payload points at them. */
 export function startEffects(): (() => void) | void {
   const base = effectsUrl();
@@ -251,44 +364,46 @@ export function startEffects(): (() => void) | void {
 
   let version = '';
   let reload: unknown;
-  let timer = 0;
   let disposed = false;
 
-  async function poll(): Promise<void> {
-    const active = document.visibilityState === 'visible' && document.hasFocus();
-    if (!disposed && (active || version === '')) {
-      try {
-        const response = await fetch(`${base}effects.json?t=${Date.now()}`, { cache: 'no-store' });
-        const next = (await response.json()) as { hash?: unknown; reload?: unknown };
-        const key = `${String(next.hash)}|${String(next.reload)}`;
-        if (response.ok && key !== version) {
-          const module = (await import(`${base}effects.mjs?v=${encodeURIComponent(key)}`)) as {
-            default?: unknown;
-            userCss?: unknown;
-          };
-          const list = Array.isArray(module.default) ? (module.default as EffectSource[]) : [];
-          if (next.reload !== reload) {
-            // A reload was asked for: every effect starts afresh, failed ones included.
-            host.apply([]);
-            reload = next.reload;
-          }
-          host.setUserCss(typeof module.userCss === 'string' ? module.userCss : '');
-          host.apply(list);
-          version = key;
-        }
-      } catch (error) {
-        console.warn('[Woodfish] 加载效果失败', error);
-      }
+  async function loadOnce(): Promise<void> {
+    if (disposed) {
+      return;
     }
-    if (!disposed) {
-      timer = window.setTimeout(() => void poll(), POLL_MS);
+    try {
+      const response = await fetch(`${base}effects.json?t=${Date.now()}`, { cache: 'no-store' });
+      const next = (await response.json()) as { hash?: unknown; reload?: unknown };
+      if (disposed) {
+        return;
+      }
+      const key = `${String(next.hash)}|${String(next.reload)}`;
+      if (response.ok && key !== version) {
+        const module = (await import(`${base}effects.mjs?v=${encodeURIComponent(key)}`)) as {
+          default?: unknown;
+          userCss?: unknown;
+        };
+        if (disposed) {
+          return;
+        }
+        const list = Array.isArray(module.default) ? (module.default as EffectSource[]) : [];
+        if (next.reload !== reload) {
+          // A reload was asked for: every effect starts afresh, failed ones included.
+          host.apply([]);
+          reload = next.reload;
+        }
+        host.setUserCss(typeof module.userCss === 'string' ? module.userCss : '');
+        host.apply(list);
+        version = key;
+      }
+    } catch (error) {
+      console.warn('[Woodfish] 加载效果失败', error);
     }
   }
-  void poll();
+  const stopPolling = startEffectsPoller(loadOnce, POLL_MS);
 
   return () => {
     disposed = true;
-    window.clearTimeout(timer);
+    stopPolling();
     themeObserver.disconnect();
     typing();
     host.dispose();
