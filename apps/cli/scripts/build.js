@@ -1,8 +1,6 @@
 #!/usr/bin/env node
 /*
  * Builds the Codex renderer bundles (Codex overlay, Codex++ user script) and the single-file CLI.
- * The native dsh plugin (`woodfish-dsh-plugin`) is built in memory from `apps/dsh-web/scripts/build.js`
- * and embedded into `out/woodfish.js` (reusing the bundled 《彩云》 picture so it is stored once).
  *
  *   node scripts/build.js           out/woodfish.js (renderer bundles built in memory)
  *   node scripts/build.js --assets  write assets/*.js (the committed Codex renderer bundles)
@@ -16,14 +14,8 @@ const esbuild = require('esbuild');
 const APP_ROOT = path.resolve(__dirname, '..');
 const REPO_ROOT = path.resolve(APP_ROOT, '..', '..');
 const CODEX_PACKAGES = ['theme-core', 'renderer-runtime', 'chatgpt-app'];
-// Chromium 155 ships in the tested Codex build; target an older baseline for safety.
 const BROWSER_TARGET = 'chrome120';
-
-/*
- * The default background 《彩云》, committed once in renderer-runtime. The CLI serves it to
- * the CDP overlay on request, puts it back into the Codex++ user script, and writes it into
- * the staged native dsh plugin directory.
- */
+const BACKGROUND_TOKEN = '__WOODFISH_DEFAULT_BACKGROUND_BASE64__';
 const DEFAULT_BACKGROUND_BASE64 = fs
   .readFileSync(path.join(REPO_ROOT, 'packages', 'renderer-runtime', 'assets', 'caiyun.webp'))
   .toString('base64');
@@ -31,9 +23,7 @@ const DEFAULT_BACKGROUND_BASE64 = fs
 const { readBuiltinEffectFiles } = require(
   path.join(REPO_ROOT, 'packages', 'effects', 'scripts', 'files.js')
 );
-const { buildPluginFiles } = require(
-  path.join(REPO_ROOT, 'apps', 'dsh-web', 'scripts', 'build.js')
-);
+const { buildPluginFiles } = require(path.join(REPO_ROOT, 'apps', 'dsh-web', 'scripts', 'build.js'));
 
 const ASSETS = [
   {
@@ -45,12 +35,8 @@ const ASSETS = [
   },
   {
     output: 'assets/codex-userscript.js',
-    entry: [
-      "import { bootFromUserScript } from '@woodfish/chatgpt-app/renderer';",
-      'const host = globalThis as Record<string, unknown>;',
-      'bootFromUserScript(host.__woodfishCodexUserScriptConfig, host.__woodfishCodexUserScriptEffects, host.__woodfishCodexUserScriptUserCss);',
-      '',
-    ].join('\n'),
+    entry:
+      "import { bootFromUserScript } from '@woodfish/chatgpt-app/renderer';\nconst host = globalThis as Record<string, unknown>;\nbootFromUserScript(host.__woodfishCodexUserScriptConfig, host.__woodfishCodexUserScriptEffects, host.__woodfishCodexUserScriptUserCss);\n",
     banner: 'Woodfish Codex overlay (Codex++ user script)',
     packages: CODEX_PACKAGES,
     buildDefine: '__WOODFISH_CODEX_BUILD__',
@@ -58,22 +44,17 @@ const ASSETS = [
   },
 ];
 
-function listFiles(directory) {
-  return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(directory, entry.name);
-    if (entry.isDirectory()) {
-      return entry.name === '__tests__' ? [] : listFiles(full);
-    }
-    return entry.name.endsWith('.ts') ? [full] : [];
+const listFiles = (dir) =>
+  fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) return e.name === '__tests__' ? [] : listFiles(full);
+    return e.name.endsWith('.ts') ? [full] : [];
   });
-}
 
-/** Hash of every renderer source file (normalized to LF), so the id is reproducible. */
 function computeBuildId(packages = CODEX_PACKAGES) {
   const hash = crypto.createHash('sha256');
   for (const name of packages) {
-    const workspaceRoot = name === 'chatgpt-app' ? 'apps' : 'packages';
-    const root = path.join(REPO_ROOT, workspaceRoot, name, 'src');
+    const root = path.join(REPO_ROOT, name === 'chatgpt-app' ? 'apps' : 'packages', name, 'src');
     for (const file of listFiles(root).sort()) {
       hash.update(path.relative(REPO_ROOT, file).split(path.sep).join('/'));
       hash.update(fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'));
@@ -83,7 +64,7 @@ function computeBuildId(packages = CODEX_PACKAGES) {
 }
 
 async function buildAsset(asset, buildId) {
-  const result = await esbuild.build({
+  const r = await esbuild.build({
     stdin: { contents: asset.entry, loader: 'ts', resolveDir: APP_ROOT, sourcefile: 'entry.ts' },
     absWorkingDir: APP_ROOT,
     bundle: true,
@@ -98,40 +79,43 @@ async function buildAsset(asset, buildId) {
     },
     charset: 'utf8',
     legalComments: 'none',
+    minifySyntax: true,
     logLevel: 'warning',
   });
-  return result.outputFiles[0].text;
+  return r.outputFiles[0].text;
 }
 
 async function buildAssets({ check, write }) {
+  const idCache = new Map();
+  const buildIdFor = (pkgs) => {
+    const key = pkgs.join(',');
+    let id = idCache.get(key);
+    if (!id) {
+      id = computeBuildId(pkgs);
+      idCache.set(key, id);
+    }
+    return id;
+  };
+  const texts = await Promise.all(ASSETS.map((a) => buildAsset(a, buildIdFor(a.packages))));
   let stale = false;
   const contents = {};
-  for (const asset of ASSETS) {
-    const text = await buildAsset(asset, computeBuildId(asset.packages));
+  ASSETS.forEach((asset, i) => {
+    const text = texts[i];
     contents[asset.output] = text;
     const file = path.join(APP_ROOT, asset.output);
     if (check) {
-      const current = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
-      if (current !== text) {
+      if ((fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null) !== text) {
         stale = true;
         console.error(`✗ ${asset.output} is out of date; run pnpm codex:build`);
       }
-      continue;
-    }
-    if (write) {
+    } else if (write) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, text, 'utf8');
       console.log(`✓ ${asset.output} (${text.length} bytes)`);
     }
-  }
+  });
   return { stale, contents };
 }
-
-/**
- * The Codex++ user script carries 《彩云》 as well. The CLI ships the picture once and puts it
- * back when it writes the user script (inject/payload.ts), which saves a third of the file.
- */
-const BACKGROUND_TOKEN = '__WOODFISH_DEFAULT_BACKGROUND_BASE64__';
 
 function withoutBackground(userscript) {
   if (userscript.split(DEFAULT_BACKGROUND_BASE64).length !== 2) {
@@ -140,26 +124,20 @@ function withoutBackground(userscript) {
   return userscript.replace(DEFAULT_BACKGROUND_BASE64, BACKGROUND_TOKEN);
 }
 
-/** Extracts text files of the native dsh plugin; binary 《彩云》 reuses `__WOODFISH_DEFAULT_BACKGROUND__`. */
 async function buildEmbeddedDshPlugin() {
   const { caiyunFileName, files } = await buildPluginFiles();
   const caiyunPath = `lib/assets/${caiyunFileName}`;
   const textFiles = {};
   for (const [rel, content] of Object.entries(files)) {
-    if (rel === caiyunPath) {
-      continue;
-    }
-    if (Buffer.isBuffer(content)) {
-      throw new Error(`unexpected binary file in dsh plugin: ${rel}`);
-    }
+    if (rel === caiyunPath) continue;
+    if (Buffer.isBuffer(content)) throw new Error(`unexpected binary file in dsh plugin: ${rel}`);
     textFiles[rel] = content;
   }
   return { textFiles, caiyunPath };
 }
 
-async function buildCli(contents) {
+async function buildCli(contents, dshPlugin) {
   const pkg = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8'));
-  const dshPlugin = await buildEmbeddedDshPlugin();
   await esbuild.build({
     entryPoints: [path.join(APP_ROOT, 'src', 'cli.ts')],
     absWorkingDir: APP_ROOT,
@@ -185,6 +163,8 @@ async function buildCli(contents) {
       js: '#!/usr/bin/env node\n/* Woodfish desktop CLI. Bundles smol-toml (BSD-3-Clause), see THIRD_PARTY_NOTICES.md. */',
     },
     legalComments: 'eof',
+    minifyWhitespace: true,
+    minifySyntax: true,
     logLevel: 'warning',
   });
   console.log('✓ out/woodfish.js');
@@ -193,19 +173,21 @@ async function buildCli(contents) {
 async function main() {
   const check = process.argv.includes('--check');
   const assetsOnly = process.argv.includes('--assets');
-  const { stale, contents } = await buildAssets({ check, write: assetsOnly });
-  if (check) {
-    process.exitCode = stale ? 1 : 0;
+  if (check || assetsOnly) {
+    const { stale } = await buildAssets({ check, write: assetsOnly });
+    if (check) process.exitCode = stale ? 1 : 0;
     return;
   }
-  if (!assetsOnly) {
-    await buildCli(contents);
-  }
+  const [{ contents }, dshPlugin] = await Promise.all([
+    buildAssets({ check: false, write: false }),
+    buildEmbeddedDshPlugin(),
+  ]);
+  await buildCli(contents, dshPlugin);
 }
 
 if (require.main === module) {
-  main().catch((error) => {
-    console.error(error);
+  main().catch((e) => {
+    console.error(e);
     process.exit(1);
   });
 }

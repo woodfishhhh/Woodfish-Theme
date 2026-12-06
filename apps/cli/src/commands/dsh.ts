@@ -15,6 +15,14 @@ export interface DshCommandDeps {
   runDsh?: DshCommandRunner;
 }
 
+function parseProfile(raw: string | undefined): string {
+  try {
+    return validateDshProfile(raw ?? 'web');
+  } catch (error) {
+    throw new CommandError((error as Error).message, EXIT.usage);
+  }
+}
+
 function requireDshBinary(env: NodeJS.ProcessEnv): string {
   const binary = resolveDshBinary(env);
   if (!binary) {
@@ -26,20 +34,11 @@ function requireDshBinary(env: NodeJS.ProcessEnv): string {
   return binary;
 }
 
-function formatProcessFailure(
-  action: string,
-  stdout: string,
-  stderr: string,
-  error?: Error
-): string {
+const formatFailure = (action: string, stdout: string, stderr: string, error?: Error): string => {
   const detail = [stderr.trim(), stdout.trim(), error?.message ?? ''].filter(Boolean).join('\n');
   return detail ? `${action}失败：\n${detail}` : `${action}失败`;
-}
+};
 
-/**
- * `woodfish dsh install [--profile <web|desktop>] [--package <spec>]`
- * Installs the official native Woodfish dsh plugin (`woodfish-dsh-plugin`) into a dsh profile.
- */
 export function dshInstallCommand(
   context: CommandContext,
   options: { profile?: string; packageSpec?: string },
@@ -47,24 +46,17 @@ export function dshInstallCommand(
 ): number {
   const env = deps.env ?? process.env;
   const runDsh = deps.runDsh ?? defaultDshRunner;
-  let profile: string;
-  try {
-    profile = validateDshProfile(options.profile ?? 'web');
-  } catch (error) {
-    throw new CommandError((error as Error).message, EXIT.usage);
-  }
+  const profile = parseProfile(options.profile);
   const dshBinary = requireDshBinary(env);
   const spec = options.packageSpec?.trim() || stageBundledDshPlugin(context.paths);
   context.io.out(
     '如果 Web 与 Desktop 共用同一 DSH_HOME，升级插件前请先停止正在运行的 dsh 宿主进程，再安装升级并重启宿主。'
   );
-
-  const result = runDsh(dshBinary, ['plugin', '--profile', profile, 'add', spec], env);
-  if (result.error || result.status !== 0) {
-    const combined = `${result.stderr}\n${result.stdout}`;
+  const r = runDsh(dshBinary, ['plugin', '--profile', profile, 'add', spec], env);
+  if (r.error || r.status !== 0) {
     if (
       profile === 'desktop' &&
-      /managed exclusively by the Electron application/i.test(combined)
+      /managed exclusively by the Electron application/i.test(`${r.stderr}\n${r.stdout}`)
     ) {
       throw new CommandError(
         `dsh desktop 的插件目录由 Electron 桌面端直接管理，请打开 dsh desktop → 插件 → 添加插件，填入包名 ${DSH_PLUGIN_NAME} 或本地目录：\n  ${spec}`,
@@ -72,50 +64,30 @@ export function dshInstallCommand(
       );
     }
     throw new CommandError(
-      formatProcessFailure(
-        `为 dsh (${profile}) 安装插件`,
-        result.stdout,
-        result.stderr,
-        result.error
-      ),
+      formatFailure(`为 dsh (${profile}) 安装插件`, r.stdout, r.stderr, r.error),
       EXIT.failure
     );
   }
-
   const cleaned = cleanupLegacyDshUserScriptFiles(context.paths);
   const status = readDshProfileStatus(profile, env);
-
   context.io.out(`已为 dsh（profile: ${profile}）安装原生插件 ${DSH_PLUGIN_NAME}`);
   if (status.version) {
     context.io.out(`插件版本：${status.version}（已激活：${status.enabled ? '是' : '否'}）`);
   }
   context.io.out(`Profile 目录：${status.profileDir}`);
-  if (cleaned.length > 0) {
-    context.io.out(`已清理旧版 dsh 油猴残留文件：${cleaned.join('、')}`);
-  }
+  if (cleaned.length) context.io.out(`已清理旧版 dsh 油猴残留文件：${cleaned.join('、')}`);
   context.io.out(
     `启动 dsh ${profile === 'desktop' ? 'desktop' : 'web'} 后，打开左下角「设置 → Woodfish」即可切换主题、上传背景图并实时调节全部效果参数。`
   );
   return EXIT.ok;
 }
 
-/**
- * `woodfish dsh status [--profile <web|desktop>] [--json]`
- * Reports whether `woodfish-dsh-plugin` is installed and enabled in the target dsh profile.
- */
 export function dshStatusCommand(
   context: CommandContext,
   options: { profile?: string; json: boolean },
   deps: DshCommandDeps = {}
 ): number {
-  const env = deps.env ?? process.env;
-  let profile: string;
-  try {
-    profile = validateDshProfile(options.profile ?? 'web');
-  } catch (error) {
-    throw new CommandError((error as Error).message, EXIT.usage);
-  }
-  const status = readDshProfileStatus(profile, env);
+  const status = readDshProfileStatus(parseProfile(options.profile), deps.env ?? process.env);
   if (options.json) {
     context.io.out(JSON.stringify(status, null, 2));
     return EXIT.ok;
@@ -123,7 +95,7 @@ export function dshStatusCommand(
   context.io.out(`dsh 可执行文件：${status.dshBinary ?? '未找到'}`);
   context.io.out(`DSH_HOME：${status.dshHome}`);
   context.io.out(`Profile：${status.profile}（${status.profileDir}）`);
-  const pluginState = status.installed
+  const state = status.installed
     ? `已安装${status.version ? ` v${status.version}` : ''}（${status.enabled ? '已启用' : '未启用'}）`
     : status.broken
       ? '已声明依赖，但实际包缺失或损坏'
@@ -132,14 +104,10 @@ export function dshStatusCommand(
         : status.packagePresent
           ? '未声明依赖，但实际包仍存在'
           : '未安装';
-  context.io.out(`Woodfish 插件（${DSH_PLUGIN_NAME}）：${pluginState}`);
+  context.io.out(`Woodfish 插件（${DSH_PLUGIN_NAME}）：${state}`);
   return EXIT.ok;
 }
 
-/**
- * `woodfish dsh uninstall [--profile <web|desktop>]`
- * Removes `woodfish-dsh-plugin` from the target dsh profile via `dsh plugin remove`.
- */
 export function dshUninstallCommand(
   context: CommandContext,
   options: { profile?: string },
@@ -147,45 +115,27 @@ export function dshUninstallCommand(
 ): number {
   const env = deps.env ?? process.env;
   const runDsh = deps.runDsh ?? defaultDshRunner;
-  let profile: string;
-  try {
-    profile = validateDshProfile(options.profile ?? 'web');
-  } catch (error) {
-    throw new CommandError((error as Error).message, EXIT.usage);
-  }
+  const profile = parseProfile(options.profile);
   const status = readDshProfileStatus(profile, env);
   const cleaned = cleanupLegacyDshUserScriptFiles(context.paths);
-
   if (!status.dependencyDeclared) {
     context.io.out(`dsh（profile: ${profile}）中未安装 ${DSH_PLUGIN_NAME}。`);
-    if (cleaned.length > 0) {
-      context.io.out(`已清理旧版残留文件：${cleaned.join('、')}`);
-    }
+    if (cleaned.length) context.io.out(`已清理旧版残留文件：${cleaned.join('、')}`);
     return EXIT.ok;
   }
-
-  const dshBinary = requireDshBinary(env);
-  const result = runDsh(
-    dshBinary,
+  const r = runDsh(
+    requireDshBinary(env),
     ['plugin', '--profile', profile, 'remove', DSH_PLUGIN_NAME],
     env
   );
-  if (result.error || result.status !== 0) {
+  if (r.error || r.status !== 0) {
     throw new CommandError(
-      formatProcessFailure(
-        `从 dsh (${profile}) 卸载插件`,
-        result.stdout,
-        result.stderr,
-        result.error
-      ),
+      formatFailure(`从 dsh (${profile}) 卸载插件`, r.stdout, r.stderr, r.error),
       EXIT.failure
     );
   }
-
   context.io.out(`已从 dsh（profile: ${profile}）卸载原生插件 ${DSH_PLUGIN_NAME}。`);
-  if (cleaned.length > 0) {
-    context.io.out(`已清理旧版残留文件：${cleaned.join('、')}`);
-  }
+  if (cleaned.length) context.io.out(`已清理旧版残留文件：${cleaned.join('、')}`);
   context.io.out('重启 dsh 后即完全恢复 dsh 原生界面。');
   return EXIT.ok;
 }

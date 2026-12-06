@@ -19,12 +19,17 @@ import {
   PlatformError,
 } from './types';
 
-// The Store and OpenAI's offline MSIX have the same stable package family.
 const CODEX_PACKAGE_NAMES = ['OpenAI.Codex', 'OpenAI.CodexBeta'];
 const CLASSIC_PACKAGE_NAME = 'OpenAI.ChatGPT-Desktop';
 const PUBLISHER_ID = '2p2nqsd0c76g0';
 const INSTALL_HINT =
   '请安装 OpenAI 官网的 ChatGPT（含 Codex）：可用 Microsoft Store（9PLM9XGG6VKS）或官方离线 MSIX。';
+const DEBUG_PORT_ARGUMENT = /--remote-debugging-port=(\d{2,5})(?:\s|"|$)/;
+const UNSAFE_CMD_CHARACTERS = /["%^&|<>!\r\n]/;
+const PROGRAMS_FOLDER = "[Environment]::GetFolderPath('Programs')";
+
+export const AUTOSTART_TASK_PATH = '\\Woodfish\\';
+export const AUTOSTART_TASK_NAME = 'Woodfish Codex';
 
 interface AppxRecord {
   Name: string;
@@ -42,49 +47,38 @@ interface ProcessRecord {
   AgeSeconds?: number | null;
 }
 
-/** Task Scheduler location of the logon task `woodfish codex autostart` registers. */
-export const AUTOSTART_TASK_PATH = '\\Woodfish\\';
-export const AUTOSTART_TASK_NAME = 'Woodfish Codex';
-
-function asArray<T>(value: T | T[] | null): T[] {
-  if (value === null) {
-    return [];
-  }
-  return Array.isArray(value) ? value : [value];
-}
+const asArray = <T>(value: T | T[] | null): T[] =>
+  value === null ? [] : Array.isArray(value) ? value : [value];
 
 function compareVersions(left: string, right: string): number {
   const a = left.split('.').map(Number);
   const b = right.split('.').map(Number);
-  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
-    const difference = (a[index] ?? 0) - (b[index] ?? 0);
-    if (difference !== 0) {
-      return difference;
-    }
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0);
+    if (diff !== 0) return diff;
   }
   return 0;
 }
 
-/** Prefer the stable package, then the newest version, independent of the install channel. */
 export function pickInstallation(records: readonly AppxRecord[]): CodexDiscovery {
-  const codex = records.filter((record) => CODEX_PACKAGE_NAMES.includes(record.Name));
+  const codex = records.filter((r) => CODEX_PACKAGE_NAMES.includes(r.Name));
   const sorted = codex
-    .filter((record) => record.PackageFamilyName === `${record.Name}_${PUBLISHER_ID}`)
+    .filter((r) => r.PackageFamilyName === `${r.Name}_${PUBLISHER_ID}`)
     .sort(
-      (left, right) =>
-        CODEX_PACKAGE_NAMES.indexOf(left.Name) - CODEX_PACKAGE_NAMES.indexOf(right.Name) ||
-        compareVersions(right.Version, left.Version)
+      (a, b) =>
+        CODEX_PACKAGE_NAMES.indexOf(a.Name) - CODEX_PACKAGE_NAMES.indexOf(b.Name) ||
+        compareVersions(b.Version, a.Version)
     );
-  for (const record of sorted) {
-    if (record.InstallLocation && record.Executable && record.AppId) {
+  for (const r of sorted) {
+    if (r.InstallLocation && r.Executable && r.AppId) {
       return {
         installation: {
-          name: record.Name,
-          familyName: record.PackageFamilyName,
-          version: record.Version,
-          installLocation: record.InstallLocation,
-          executable: path.win32.join(record.InstallLocation, record.Executable),
-          appId: record.AppId,
+          name: r.Name,
+          familyName: r.PackageFamilyName,
+          version: r.Version,
+          installLocation: r.InstallLocation,
+          executable: path.win32.join(r.InstallLocation, r.Executable),
+          appId: r.AppId,
         },
       };
     }
@@ -92,30 +86,27 @@ export function pickInstallation(records: readonly AppxRecord[]): CodexDiscovery
   return {
     installation: null,
     problem:
-      (codex.length > 0
+      (codex.length
         ? '发现 Codex 安装包，但它不是受支持的 OpenAI 包，或缺少可启动的 Codex 入口。'
-        : records.some((record) => record.Name === CLASSIC_PACKAGE_NAME)
+        : records.some((r) => r.Name === CLASSIC_PACKAGE_NAME)
           ? '检测到 ChatGPT Classic（旧版 Windows 应用），它不是带 Codex 工作区的 Electron 客户端。'
           : '当前 Windows 用户未注册 Codex 桌面版的 MSIX。浏览器/PWA、命令行版和解包版没有 Woodfish 所需的桌面应用包身份。') +
       INSTALL_HINT,
   };
 }
 
-const DEBUG_PORT_ARGUMENT = /--remote-debugging-port=(\d{2,5})(?:\s|"|$)/;
-
-/** Splits Codex processes into the main process and helpers; reads its debugging port. */
 export function summarizeProcesses(
   installation: CodexInstallation,
   records: readonly ProcessRecord[]
 ): CodexRuntimeState {
-  const executable = installation.executable.toLowerCase();
-  const own = records.filter((record) => record.ExecutablePath?.toLowerCase() === executable);
-  const mainRecord = own.find((record) => !(record.CommandLine ?? '').includes('--type='));
-  const main: CodexProcess | null = mainRecord
+  const exe = installation.executable.toLowerCase();
+  const own = records.filter((r) => r.ExecutablePath?.toLowerCase() === exe);
+  const mainRec = own.find((r) => !(r.CommandLine ?? '').includes('--type='));
+  const main: CodexProcess | null = mainRec
     ? {
-        pid: mainRecord.ProcessId,
-        commandLine: mainRecord.CommandLine ?? '',
-        ageSeconds: typeof mainRecord.AgeSeconds === 'number' ? mainRecord.AgeSeconds : null,
+        pid: mainRec.ProcessId,
+        commandLine: mainRec.CommandLine ?? '',
+        ageSeconds: typeof mainRec.AgeSeconds === 'number' ? mainRec.AgeSeconds : null,
       }
     : null;
   const match = main ? DEBUG_PORT_ARGUMENT.exec(main.commandLine) : null;
@@ -127,10 +118,6 @@ export function summarizeProcesses(
   };
 }
 
-/** Characters cmd.exe would interpret; reject them before writing a batch file. */
-const UNSAFE_CMD_CHARACTERS = /["%^&|<>!\r\n]/;
-
-/** The wrapper Invoke-CommandInDesktopPackage runs inside the package context. */
 export function buildLaunchWrapper(executable: string, port: number): string {
   if (!Number.isInteger(port) || port < 1024 || port > 65535) {
     throw new PlatformError(`端口无效：${port}`);
@@ -138,14 +125,9 @@ export function buildLaunchWrapper(executable: string, port: number): string {
   if (UNSAFE_CMD_CHARACTERS.test(executable) || !/^[A-Za-z]:\\/.test(executable)) {
     throw new PlatformError(`Codex 路径包含不安全的字符，已拒绝启动：${executable}`);
   }
-  return [
-    '@echo off',
-    `start "" /b "${executable}" --remote-debugging-port=${port} --remote-allow-origins=http://127.0.0.1:${port}`,
-    '',
-  ].join('\r\n');
+  return `@echo off\r\nstart "" /b "${executable}" --remote-debugging-port=${port} --remote-allow-origins=http://127.0.0.1:${port}\r\n`;
 }
 
-/** PowerShell that runs the wrapper inside the package so Codex keeps its identity. */
 export function buildLaunchScript(installation: CodexInstallation, wrapperPath: string): string {
   if (UNSAFE_CMD_CHARACTERS.test(wrapperPath)) {
     throw new PlatformError(`临时脚本路径包含不安全的字符：${wrapperPath}`);
@@ -160,20 +142,9 @@ export function buildLaunchScript(installation: CodexInstallation, wrapperPath: 
   ].join(' `\n');
 }
 
-/**
- * A batch file that runs `script` with PowerShell. Opened through `explorer.exe`, it runs in
- * the desktop shell's (non-elevated) context: started from an elevated shell, packaged Codex
- * does not reliably come up with the extra arguments.
- */
-export function buildDeelevatedRelay(): string {
-  return [
-    '@echo off',
-    'powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dpn0.ps1"',
-    '',
-  ].join('\r\n');
-}
+export const buildDeelevatedRelay = (): string =>
+  '@echo off\r\npowershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dpn0.ps1"\r\n';
 
-/** The logon task's argument string; every part is quoted for the task's command line. */
 export function buildAutostartArguments(args: readonly string[]): string {
   for (const arg of args) {
     if (arg.includes('"') || /[\r\n]/.test(arg)) {
@@ -183,7 +154,6 @@ export function buildAutostartArguments(args: readonly string[]): string {
   return args.map((arg) => (/\s/.test(arg) ? `"${arg}"` : arg)).join(' ');
 }
 
-/** PowerShell that registers and starts the logon task (normal rights, interactive session). */
 export function buildAutostartScript(command: AutostartCommand): string {
   return [
     `$action = New-ScheduledTaskAction -Execute ${psQuote(command.execute)} -Argument ${psQuote(buildAutostartArguments(command.args))}`,
@@ -199,12 +169,8 @@ export function buildAutostartScript(command: AutostartCommand): string {
 export interface WindowsPlatformOptions {
   runner?: PowerShellRunner;
   runtimeDir: string;
-  /** `%LOCALAPPDATA%`, where MSIX apps keep their data. */
   localAppData?: string;
 }
-
-/** Start menu programs folder, as `createShortcut` finds it. */
-const PROGRAMS_FOLDER = "[Environment]::GetFolderPath('Programs')";
 
 export function createWindowsPlatform(options: WindowsPlatformOptions): CodexPlatform {
   const runner = options.runner ?? runPowerShell;
@@ -212,7 +178,6 @@ export function createWindowsPlatform(options: WindowsPlatformOptions): CodexPla
 
   return {
     name: 'windows',
-
     discover(): CodexDiscovery {
       const names = [...CODEX_PACKAGE_NAMES, CLASSIC_PACKAGE_NAME].map(psQuote).join(',');
       const records = runPowerShellJson<AppxRecord | AppxRecord[]>(
@@ -220,8 +185,7 @@ export function createWindowsPlatform(options: WindowsPlatformOptions): CodexPla
         [
           `$packages = @(${names} | ForEach-Object { Get-AppxPackage -Name $_ })`,
           '$packages | ForEach-Object {',
-          '  $package = $_',
-          '  $app = $null',
+          '  $package = $_; $app = $null',
           `  if ($package.Name -ne ${psQuote(CLASSIC_PACKAGE_NAME)} -and $package.InstallLocation) {`,
           '    $apps = (Get-AppxPackageManifest -Package $package.PackageFullName).Package.Applications.Application',
           "    $app = $apps | Where-Object { $_.EntryPoint -eq 'Windows.FullTrustApplication' -and $_.Executable -and [IO.Path]::GetFileName($_.Executable) -eq 'ChatGPT.exe' } | Select-Object -First 1",
@@ -234,20 +198,28 @@ export function createWindowsPlatform(options: WindowsPlatformOptions): CodexPla
     },
 
     inspect(installation: CodexInstallation): CodexRuntimeState {
-      const records = runPowerShellJson<ProcessRecord | ProcessRecord[]>(
-        runner,
-        "Get-CimInstance Win32_Process -Filter \"Name='ChatGPT.exe'\" | Select-Object ProcessId, ExecutablePath, CommandLine, @{n='AgeSeconds';e={[int]((Get-Date) - $_.CreationDate).TotalSeconds}} | ConvertTo-Json -Compress"
+      return summarizeProcesses(
+        installation,
+        asArray(
+          runPowerShellJson<ProcessRecord | ProcessRecord[]>(
+            runner,
+            "Get-CimInstance Win32_Process -Filter \"Name='ChatGPT.exe'\" | Select-Object ProcessId, ExecutablePath, CommandLine, @{n='AgeSeconds';e={[int]((Get-Date) - $_.CreationDate).TotalSeconds}} | ConvertTo-Json -Compress"
+          )
+        )
       );
-      return summarizeProcesses(installation, asArray(records));
     },
 
     isRunning(): boolean {
-      const result = spawnSync(
+      const r = spawnSync(
         'tasklist.exe',
         ['/FI', 'IMAGENAME eq ChatGPT.exe', '/NH', '/FO', 'CSV'],
-        { encoding: 'utf8', windowsHide: true, timeout: 10000 }
+        {
+          encoding: 'utf8',
+          windowsHide: true,
+          timeout: 10000,
+        }
       );
-      return /"ChatGPT\.exe"/i.test(result.stdout ?? '');
+      return /"ChatGPT\.exe"/i.test(r.stdout ?? '');
     },
 
     launchWithPort(installation: CodexInstallation, port: number): void {
@@ -270,30 +242,20 @@ export function createWindowsPlatform(options: WindowsPlatformOptions): CodexPla
           runner(script);
         }
       } finally {
-        // The relay and cmd.exe read their scripts within seconds; the caller waits longer.
         setTimeout(() => {
-          fs.rmSync(wrapperPath, { force: true });
-          fs.rmSync(relayPath, { force: true });
-          fs.rmSync(relayScriptPath, { force: true });
+          for (const f of [wrapperPath, relayPath, relayScriptPath]) fs.rmSync(f, { force: true });
         }, 20000).unref();
       }
     },
 
     launchNormal(installation: CodexInstallation): void {
       runner(
-        `Start-Process -FilePath 'explorer.exe' -ArgumentList ${psQuote(
-          `shell:AppsFolder\\${installation.familyName}!${installation.appId}`
-        )}`
+        `Start-Process -FilePath 'explorer.exe' -ArgumentList ${psQuote(`shell:AppsFolder\\${installation.familyName}!${installation.appId}`)}`
       );
     },
 
     stop(_installation: CodexInstallation, state: CodexRuntimeState): void {
-      if (!state.main) {
-        return;
-      }
-      // taskkill reports failure when some child already exited, so its exit code is
-      // ignored; whether Codex is really gone is checked by the caller, which waits for the
-      // main process. Run directly, it ends Codex half a second sooner than via PowerShell.
+      if (!state.main) return;
       spawnSync('taskkill.exe', ['/PID', String(state.main.pid), '/T', '/F'], {
         stdio: 'ignore',
         windowsHide: true,
@@ -302,7 +264,6 @@ export function createWindowsPlatform(options: WindowsPlatformOptions): CodexPla
     },
 
     isElevated(): boolean {
-      // A process keeps its token, so one PowerShell round trip per run is enough.
       elevated ??=
         runner(
           '([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)'
@@ -311,36 +272,24 @@ export function createWindowsPlatform(options: WindowsPlatformOptions): CodexPla
     },
 
     createShortcut(name: string, target: string, args: readonly string[]): string {
-      const quotedArgs = args.map((arg) => (/\s/.test(arg) ? `"${arg}"` : arg)).join(' ');
-      const output = runner(
+      const quotedArgs = args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ');
+      return runner(
         [
-          `$programs = ${PROGRAMS_FOLDER}`,
-          `$link = Join-Path $programs ${psQuote(`${name}.lnk`)}`,
-          '$shell = New-Object -ComObject WScript.Shell',
-          '$shortcut = $shell.CreateShortcut($link)',
-          `$shortcut.TargetPath = ${psQuote(target)}`,
-          `$shortcut.Arguments = ${psQuote(quotedArgs)}`,
-          '$shortcut.WindowStyle = 7',
-          `$shortcut.Description = ${psQuote('用 Woodfish 效果启动 Codex')}`,
-          '$shortcut.Save()',
+          `$link = Join-Path (${PROGRAMS_FOLDER}) ${psQuote(`${name}.lnk`)}`,
+          '$s = (New-Object -ComObject WScript.Shell).CreateShortcut($link)',
+          `$s.TargetPath = ${psQuote(target)}; $s.Arguments = ${psQuote(quotedArgs)}; $s.WindowStyle = 7; $s.Description = ${psQuote('用 Woodfish 效果启动 Codex')}; $s.Save()`,
           'Write-Output $link',
         ].join('\n')
       );
-      return output;
     },
 
     removeShortcut(name: string): boolean {
-      const output = runner(
-        [
-          `$link = Join-Path (${PROGRAMS_FOLDER}) ${psQuote(`${name}.lnk`)}`,
-          "if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Force; 'removed' }",
-        ].join('\n')
-      );
-      return output.includes('removed');
+      return runner(
+        `$link = Join-Path (${PROGRAMS_FOLDER}) ${psQuote(`${name}.lnk`)}\nif (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Force; 'removed' }`
+      ).includes('removed');
     },
 
     userDataDir(installation: CodexInstallation): string | null {
-      // Codex keeps its Electron profile in %APPDATA%\Codex, which MSIX redirects here.
       const localAppData = options.localAppData ?? process.env.LOCALAPPDATA;
       return localAppData
         ? path.win32.join(
@@ -359,23 +308,14 @@ export function createWindowsPlatform(options: WindowsPlatformOptions): CodexPla
     },
 
     removeAutostart(): boolean {
-      const output = runner(
+      return runner(
         [
           `$task = Get-ScheduledTask -TaskPath ${psQuote(AUTOSTART_TASK_PATH)} -TaskName ${psQuote(AUTOSTART_TASK_NAME)} -ErrorAction SilentlyContinue`,
-          'if ($task) {',
-          '  $task | Stop-ScheduledTask -ErrorAction SilentlyContinue',
-          '  $task | Unregister-ScheduledTask -Confirm:$false',
-          "  'removed'",
-          '}',
-          // Leave nothing behind: drop the Woodfish folder once it is empty.
-          '$service = New-Object -ComObject Schedule.Service',
-          '$service.Connect()',
-          "try { $service.GetFolder('\\').DeleteFolder('Woodfish', 0) } catch { }",
-          // A missing task leaves $? false, which would turn into exit code 1.
+          "if ($task) { $task | Stop-ScheduledTask -ErrorAction SilentlyContinue; $task | Unregister-ScheduledTask -Confirm:$false; 'removed' }",
+          "$service = New-Object -ComObject Schedule.Service; $service.Connect(); try { $service.GetFolder('\\').DeleteFolder('Woodfish', 0) } catch { }",
           'exit 0',
         ].join('\n')
-      );
-      return output.includes('removed');
+      ).includes('removed');
     },
 
     readAutostart(): string | null {

@@ -44,11 +44,8 @@ const VALUE_FLAGS = new Set([
   'package',
 ]);
 
-function themesFor(mode: 'dark' | 'light'): string {
-  return CODEX_PALETTE_SLUGS.filter((slug) => codexPaletteMode(slug) === mode).join(' ');
-}
-const DARK_THEMES = themesFor('dark');
-const LIGHT_THEMES = themesFor('light');
+const themesFor = (mode: 'dark' | 'light'): string =>
+  CODEX_PALETTE_SLUGS.filter((slug) => codexPaletteMode(slug) === mode).join(' ');
 
 export const HELP = `Woodfish 桌面工具
 
@@ -105,8 +102,8 @@ Codex++
   uninstall-userscript
 
 主题
-  深色：${DARK_THEMES}
-  浅色：${LIGHT_THEMES}
+  深色：${themesFor('dark')}
+  浅色：${themesFor('light')}
 
 其他
   --version              版本号
@@ -135,7 +132,6 @@ export interface RunOptions {
   context?: Partial<CommandContext>;
 }
 
-/** Runs the CLI and returns the exit code (never calls process.exit itself). */
 export async function run(argv: readonly string[], options: RunOptions = {}): Promise<number> {
   const io = options.io ?? createConsoleIo();
   let args;
@@ -145,11 +141,10 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     io.err((error as Error).message);
     return EXIT.usage;
   }
-  // `woodfish reload` and `woodfish effects` are short for the codex commands.
   if (args.positionals[0] === 'reload' || args.positionals[0] === 'effects') {
     args.positionals.unshift('codex');
   }
-  const [scope, command, subcommand] = args.positionals;
+  const [scope, command, sub] = args.positionals;
   if (booleanFlag(args, 'version') || scope === 'version') {
     io.out(VERSION);
     return EXIT.ok;
@@ -164,11 +159,10 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
   }
 
   const paths = options.context?.paths ?? resolvePaths();
-  const context: CommandContext = {
+  const ctx: CommandContext = {
     paths,
     io,
     platform: () => currentPlatform(paths),
-    // The single-file exe is its own runtime: argv[1] repeats the exe path.
     cliPath: isSea() ? '' : (process.argv[1] ?? ''),
     nodePath: process.execPath,
     electronRunAsNode: Boolean(process.versions.electron),
@@ -180,29 +174,18 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
 
   try {
     if (scope === 'dsh') {
-      switch (command) {
-        case 'install':
-          return dshInstallCommand(context, {
-            profile: stringFlag(args, 'profile'),
-            packageSpec: stringFlag(args, 'package'),
-          });
-        case 'status':
-          return dshStatusCommand(context, {
-            profile: stringFlag(args, 'profile'),
-            json,
-          });
-        case 'uninstall':
-          return dshUninstallCommand(context, {
-            profile: stringFlag(args, 'profile'),
-          });
-        default:
-          throw new CommandError(`未知命令：dsh ${command}\n\n${HELP}`, EXIT.usage);
+      const profile = stringFlag(args, 'profile');
+      if (command === 'install') {
+        return dshInstallCommand(ctx, { profile, packageSpec: stringFlag(args, 'package') });
       }
+      if (command === 'status') return dshStatusCommand(ctx, { profile, json });
+      if (command === 'uninstall') return dshUninstallCommand(ctx, { profile });
+      throw new CommandError(`未知命令：dsh ${command}\n\n${HELP}`, EXIT.usage);
     }
     switch (command) {
       case 'theme':
-        if (subcommand === 'apply') {
-          return await themeApplyCommand(context, {
+        if (sub === 'apply') {
+          return await themeApplyCommand(ctx, {
             palette: stringFlag(args, 'palette'),
             dark: stringFlag(args, 'dark'),
             light: stringFlag(args, 'light'),
@@ -211,8 +194,8 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
             assumeYes,
           });
         }
-        if (subcommand === 'restore') {
-          return await themeRestoreCommand(context, {
+        if (sub === 'restore') {
+          return await themeRestoreCommand(ctx, {
             mode: stringFlag(args, 'mode'),
             restart,
             assumeYes,
@@ -220,79 +203,69 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
         }
         throw new CommandError('用法：woodfish codex theme apply|restore', EXIT.usage);
       case 'launch':
-        return await launchCommand(context, {
+        return await launchCommand(ctx, {
           assumeYes,
           acceptRisk: booleanFlag(args, 'accept-risk'),
         });
       case 'stop-inject':
-        return await stopInjectCommand(context);
+        return await stopInjectCommand(ctx);
       case 'relaunch':
         if (!booleanFlag(args, 'normal')) {
           throw new CommandError('用法：woodfish codex relaunch --normal', EXIT.usage);
         }
-        return await relaunchNormalCommand(context, assumeYes);
+        return await relaunchNormalCommand(ctx, assumeYes);
       case 'settings':
-        return settingsCommand(context, args.sets, { reset: booleanFlag(args, 'reset') });
+        return settingsCommand(ctx, args.sets, { reset: booleanFlag(args, 'reset') });
       case 'background':
-        return await backgroundCommand(context, subcommand, args.positionals[3]);
+        return await backgroundCommand(ctx, sub, args.positionals[3]);
       case 'effects':
-        return await effectsCommand(context, subcommand, args.positionals[3], {
+        return await effectsCommand(ctx, sub, args.positionals[3], {
           all: booleanFlag(args, 'all'),
         });
       case 'reload':
-        return await reloadCommand(context, booleanFlag(args, 'hard'));
+        return await reloadCommand(ctx, booleanFlag(args, 'hard'));
       case 'install-userscript':
-        return installUserScriptCommand(context, booleanFlag(args, 'force'));
+        return installUserScriptCommand(ctx, booleanFlag(args, 'force'));
       case 'uninstall-userscript':
-        return uninstallUserScriptCommand(context);
+        return uninstallUserScriptCommand(ctx);
       case 'status':
-        return await statusCommand(context, json);
+        return await statusCommand(ctx, json);
       case 'doctor':
-        return await doctorCommand(context, json);
+        return await doctorCommand(ctx, json);
       case 'shortcut':
-        return shortcutCommand(context);
+        return shortcutCommand(ctx);
       case 'uninstall':
-        return await uninstallCommand(context, {
-          keepSettings: booleanFlag(args, 'keep-settings'),
-        });
+        return await uninstallCommand(ctx, { keepSettings: booleanFlag(args, 'keep-settings') });
       case 'autostart':
-        return await autostartCommand(context, subcommand, {
-          acceptRisk: booleanFlag(args, 'accept-risk'),
-        });
+        return await autostartCommand(ctx, sub, { acceptRisk: booleanFlag(args, 'accept-risk') });
       case 'daemon':
-        return await daemonCommand(context);
+        return await daemonCommand(ctx);
       case 'watch': {
         const port = Number(stringFlag(args, 'port'));
         if (!Number.isInteger(port) || port < 1024 || port > 65535) {
           throw new CommandError('用法：woodfish codex watch --port <端口>', EXIT.usage);
         }
-        return await watchCommand(context, port);
+        return await watchCommand(ctx, port);
       }
       default:
         throw new CommandError(`未知命令：codex ${command}\n\n${HELP}`, EXIT.usage);
     }
   } catch (error) {
-    const exitCode = error instanceof CommandError ? error.exitCode : EXIT.failure;
     io.err(`错误：${(error as Error).message}`);
-    return exitCode;
+    return error instanceof CommandError ? error.exitCode : EXIT.failure;
   }
 }
 
-/**
- * The single-file exe opened without arguments, usually by a double-click: start Codex with
- * the effects, offer to keep them after restarts, and keep the window open to read.
- */
 export async function guidedLaunch(io: Io, options: RunOptions = {}): Promise<number> {
   io.out(`Woodfish ${VERSION}：为 Codex 桌面端换上 Woodfish 的配色和效果。全部命令：woodfish help`);
   io.out('');
   let code = await run(['codex', 'launch'], { ...options, io });
-  if (code === EXIT.ok) {
-    io.out('');
-    if (
-      await confirm(io, '登录 Windows 后自动恢复效果吗（Codex 重启、更新后也一直生效）？', false)
-    ) {
-      code = await run(['codex', 'autostart', 'on'], { ...options, io });
-    }
+  if (
+    code === EXIT.ok &&
+    (io.out(''),
+    await confirm(io, '登录 Windows 后自动恢复效果吗（Codex 重启、更新后也一直生效）？', false))
+  ) {
+    code = await run(['codex', 'autostart', 'on'], { ...options, io });
   }
   io.out('');
   await io.ask('按回车键关闭窗口');
@@ -300,9 +273,6 @@ export async function guidedLaunch(io: Io, options: RunOptions = {}): Promise<nu
 }
 
 if (require.main === module) {
-  // VS Code runs this file on its own Electron with ELECTRON_RUN_AS_NODE=1. Nothing else the
-  // CLI starts may inherit it (an Electron editor opening user.css would start as Node); the
-  // CLI's own children get it back (selfEnv).
   delete process.env.ELECTRON_RUN_AS_NODE;
   const argv = process.argv.slice(2);
   const io = createConsoleIo();

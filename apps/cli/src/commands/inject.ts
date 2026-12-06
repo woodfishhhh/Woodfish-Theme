@@ -52,7 +52,6 @@ export interface OverlayState {
   surface: string;
   styles: number;
   painted: number;
-  /** Every effect the page knows, with its state (empty for older overlays). */
   effects: Array<{
     id: string;
     name: string;
@@ -64,9 +63,7 @@ export interface OverlayState {
 
 export async function ensureConsent(context: CommandContext, acceptRisk: boolean): Promise<void> {
   const settings = loadSettings(context.paths);
-  if (settings.consent?.riskTextSha256 === RISK_TEXT_SHA256) {
-    return;
-  }
+  if (settings.consent?.riskTextSha256 === RISK_TEXT_SHA256) return;
   context.io.out(RISK_TEXT);
   context.io.out('');
   let accepted = acceptRisk;
@@ -79,9 +76,7 @@ export async function ensureConsent(context: CommandContext, acceptRisk: boolean
     }
     accepted = (await context.io.ask('输入 yes 表示同意并继续：')).toLowerCase() === 'yes';
   }
-  if (!accepted) {
-    throw new CommandError('未同意风险说明，已取消', EXIT.consentRequired);
-  }
+  if (!accepted) throw new CommandError('未同意风险说明，已取消', EXIT.consentRequired);
   saveSettings(context.paths, {
     ...settings,
     consent: { riskTextSha256: RISK_TEXT_SHA256, acceptedAt: new Date().toISOString() },
@@ -90,9 +85,7 @@ export async function ensureConsent(context: CommandContext, acceptRisk: boolean
 
 export function requireInstallation(platform: CodexPlatform): CodexInstallation {
   const { installation, problem } = platform.discover();
-  if (!installation) {
-    throw new CommandError(problem);
-  }
+  if (!installation) throw new CommandError(problem);
   return installation;
 }
 
@@ -100,13 +93,11 @@ export async function waitForExit(
   platform: CodexPlatform,
   installation: CodexInstallation
 ): Promise<void> {
-  const exited = await waitFor(() => platform.inspect(installation).main === null, 15000);
-  if (!exited) {
+  if (!(await waitFor(() => platform.inspect(installation).main === null, 15000))) {
     throw new CommandError('Codex 没有在 15 秒内退出，请手动从托盘退出后重试');
   }
 }
 
-/** Ends running Codex after confirmation. Returns false if the user declined. */
 async function stopCodex(
   context: CommandContext,
   platform: CodexPlatform,
@@ -115,15 +106,14 @@ async function stopCodex(
   assumeYes: boolean,
   reason: string
 ): Promise<boolean> {
-  if (!state.main) {
-    return true;
-  }
-  const ok = await confirm(
-    context.io,
-    `${reason}需要重启 Codex。关闭窗口只会缩到托盘，所以会结束 Codex 的全部进程，正在运行的任务可能被中断。继续吗？`,
-    assumeYes
-  );
-  if (!ok) {
+  if (!state.main) return true;
+  if (
+    !(await confirm(
+      context.io,
+      `${reason}需要重启 Codex。关闭窗口只会缩到托盘，所以会结束 Codex 的全部进程，正在运行的任务可能被中断。继续吗？`,
+      assumeYes
+    ))
+  ) {
     return false;
   }
   platform.stop(installation, state);
@@ -143,13 +133,11 @@ function spawnWatcher(context: CommandContext, port: number): number {
   });
   child.unref();
   fs.closeSync(log);
-  if (!child.pid) {
-    throw new CommandError('无法启动后台监视进程');
-  }
+  if (!child.pid) throw new CommandError('无法启动后台监视进程');
   return child.pid;
 }
 
-function stopWatcher(context: CommandContext): void {
+export function stopWatcher(context: CommandContext): void {
   const state = loadWatcherState(context.paths);
   if (state && isProcessAlive(state.pid)) {
     try {
@@ -170,7 +158,6 @@ export async function readOverlayStates(
   })) as OverlayState[];
 }
 
-/** Starts Codex (already stopped) on a random loopback port and waits for its main window. */
 export async function startCodexWithPort(
   context: CommandContext,
   platform: CodexPlatform,
@@ -192,8 +179,7 @@ export async function startCodexWithPort(
       'Codex 启动后没有打开调试端口，可能是 Codex 更新后不再支持。可改用 `woodfish codex theme apply`。'
     );
   }
-  const relaunched = platform.inspect(installation);
-  if (relaunched.debugPort !== port) {
+  if (platform.inspect(installation).debugPort !== port) {
     throw new CommandError(`端口 ${port} 上响应的不是刚启动的 Codex，已停止`);
   }
   return port;
@@ -204,7 +190,6 @@ export interface LaunchOptions {
   acceptRisk: boolean;
 }
 
-/** `woodfish codex launch`: start Codex with a debugging port and keep the overlay injected. */
 export async function launchCommand(
   context: CommandContext,
   options: LaunchOptions
@@ -229,21 +214,14 @@ export async function launchCommand(
     }
   } else {
     if (state.main && !options.assumeYes && !context.io.interactive) {
-      // Callers without a terminal (the VS Code extension) ask themselves and run again.
       throw new CommandError(
         '为开启注入，需要重启正在运行的 Codex（会结束它的全部进程，正在运行的任务可能被中断）。确认后加上 --yes 再运行',
         EXIT.confirmRequired
       );
     }
-    const stopped = await stopCodex(
-      context,
-      platform,
-      installation,
-      state,
-      options.assumeYes,
-      '为开启注入，'
-    );
-    if (!stopped) {
+    if (
+      !(await stopCodex(context, platform, installation, state, options.assumeYes, '为开启注入，'))
+    ) {
       context.io.out('已取消。');
       return EXIT.failure;
     }
@@ -252,16 +230,15 @@ export async function launchCommand(
 
   const bundleSha256 = sha256(loadOverlayBundle());
   const watcher = loadWatcherState(context.paths);
-  const reusable =
+  if (!(
     watcher &&
     watcher.port === port &&
     watcher.bundleSha256 === bundleSha256 &&
-    isProcessAlive(watcher.pid);
-  if (!reusable) {
+    isProcessAlive(watcher.pid)
+  )) {
     stopWatcher(context);
-    const pid = spawnWatcher(context, port);
     saveWatcherState(context.paths, {
-      pid,
+      pid: spawnWatcher(context, port),
       port,
       startedAt: new Date().toISOString(),
       bundleSha256,
@@ -271,17 +248,15 @@ export async function launchCommand(
   const states = await waitFor(async () => {
     try {
       const result = await readOverlayStates(context, port);
-      return result.length > 0 && result.every((page) => page.controller) ? result : undefined;
+      return result.length > 0 && result.every((p) => p.controller) ? result : undefined;
     } catch {
       return undefined;
     }
   }, 20000);
-  if (!states) {
+  if (!states)
     throw new CommandError(`效果没有在 20 秒内生效，请查看日志：${context.paths.watcherLog}`);
-  }
-  const userScript = states.some((page) => page.controller?.source === 'userscript');
   context.io.out(
-    userScript
+    states.some((p) => p.controller?.source === 'userscript')
       ? '已接入。当前由 Codex++ 用户脚本提供效果，Woodfish 注入会自动让位。'
       : `已开启 Woodfish 效果（${states.length} 个窗口）。修改设置：woodfish codex settings --set …`
   );
@@ -291,10 +266,6 @@ export async function launchCommand(
   return EXIT.ok;
 }
 
-/**
- * Injects into Codex on `port` until Codex closes the debugging connection. Used by the
- * hidden `watch` command and by the autostart daemon.
- */
 export async function runWatcher(
   context: CommandContext,
   port: number,
@@ -302,20 +273,15 @@ export async function runWatcher(
   signal?: AbortSignal
 ): Promise<void> {
   const bundle = loadOverlayBundle();
-  if (migrateSettings(context.paths)) {
-    log('已把 codex.json 里旧的效果设置搬进效果文件夹');
-  }
+  if (migrateSettings(context.paths)) log('已把 codex.json 里旧的效果设置搬进效果文件夹');
   const synced = ensureEffects(context.paths);
   if (synced.created.length + synced.updated.length > 0) {
     log(`效果文件夹已更新：新增 ${synced.created.length} 个文件，升级 ${synced.updated.length} 个`);
   }
-  if (synced.kept.length > 0) {
-    log(`这些效果文件你改过，没有覆盖：${synced.kept.join('、')}`);
-  }
-  if (synced.removed.length > 0) {
+  if (synced.kept.length) log(`这些效果文件你改过，没有覆盖：${synced.kept.join('、')}`);
+  if (synced.removed.length)
     log(`这些效果已不再随包提供，你没改过，已删除：${synced.removed.join('、')}`);
-  }
-  if (synced.retiredKept.length > 0) {
+  if (synced.retiredKept.length) {
     log(`这些效果已不再随包提供，你改过所以留着：${synced.retiredKept.join('、')}`);
   }
   const watcher = await startWatcher({
@@ -328,9 +294,7 @@ export async function runWatcher(
     watchEffects: watchEffectsDir(context.paths.effectsDir),
     saveSettingsPatch: (patch: unknown): void => {
       const changed = applyEffectsPatch(context.paths, patch);
-      if (changed.length > 0) {
-        log(`已保存效果参数：${changed.join('、')}`);
-      }
+      if (changed.length) log(`已保存效果参数：${changed.join('、')}`);
       const stored = loadSettings(context.paths);
       const codex = applyCodexSettingsPatch(stored.codex, patch);
       if (JSON.stringify(codex) !== JSON.stringify(stored.codex)) {
@@ -345,21 +309,13 @@ export async function runWatcher(
         forgetBackground(context, id);
       },
     },
-    userCss: {
-      open: () => openUserCss(context.paths),
-      reset: () => resetUserCss(context.paths),
-    },
+    userCss: { open: () => openUserCss(context.paths), reset: () => resetUserCss(context.paths) },
     log,
     fetchImpl: context.fetchImpl,
   });
-  const onAbort = (): void => {
-    void watcher.stop().catch(() => undefined);
-  };
-  if (signal?.aborted) {
-    onAbort();
-  } else {
-    signal?.addEventListener('abort', onAbort, { once: true });
-  }
+  const onAbort = (): void => void watcher.stop().catch(() => undefined);
+  if (signal?.aborted) onAbort();
+  else signal?.addEventListener('abort', onAbort, { once: true });
   saveWatcherState(context.paths, {
     pid: process.pid,
     port,
@@ -377,15 +333,11 @@ export async function runWatcher(
   }
 }
 
-/** Hidden `woodfish codex watch --port P`: the long-running injector. */
 export async function watchCommand(context: CommandContext, port: number): Promise<number> {
-  await runWatcher(context, port, (message) =>
-    context.io.out(`[${new Date().toISOString()}] ${message}`)
-  );
+  await runWatcher(context, port, (m) => context.io.out(`[${new Date().toISOString()}] ${m}`));
   return EXIT.ok;
 }
 
-/** `woodfish codex stop-inject`: remove the overlay now; the port closes on restart. */
 export async function stopInjectCommand(context: CommandContext): Promise<number> {
   const watcher = loadWatcherState(context.paths);
   stopWatcher(context);
@@ -396,10 +348,9 @@ export async function stopInjectCommand(context: CommandContext): Promise<number
   if (port && (await isDebugPortAlive(port, context.fetchImpl))) {
     await evaluateInMainWindows(port, DISPOSE_EXPRESSION, { fetchImpl: context.fetchImpl });
     const states = await readOverlayStates(context, port);
-    const leftovers = states.filter(
-      (page) => page.controller?.source === 'cdp' || (page.controller === null && page.styles > 0)
-    );
-    if (leftovers.length > 0) {
+    if (
+      states.some((p) => p.controller?.source === 'cdp' || (p.controller === null && p.styles > 0))
+    ) {
       throw new CommandError('部分窗口的效果没有完全撤下，请重启 Codex');
     }
     context.io.out('已撤下 Woodfish 注入效果。');
@@ -410,7 +361,6 @@ export async function stopInjectCommand(context: CommandContext): Promise<number
   return EXIT.ok;
 }
 
-/** `woodfish codex relaunch --normal`: restart Codex without a debugging port. */
 export async function relaunchNormalCommand(
   context: CommandContext,
   assumeYes: boolean
@@ -418,8 +368,16 @@ export async function relaunchNormalCommand(
   stopWatcher(context);
   const platform = context.platform();
   const installation = requireInstallation(platform);
-  const state = platform.inspect(installation);
-  if (!(await stopCodex(context, platform, installation, state, assumeYes, '为关闭调试端口，'))) {
+  if (
+    !(await stopCodex(
+      context,
+      platform,
+      installation,
+      platform.inspect(installation),
+      assumeYes,
+      '为关闭调试端口，'
+    ))
+  ) {
     context.io.out('已取消。');
     return EXIT.failure;
   }
@@ -428,39 +386,25 @@ export async function relaunchNormalCommand(
   return EXIT.ok;
 }
 
-/**
- * Restarts Codex if it is running (used after native theme changes). When the effects
- * are injected, Codex comes back with them; otherwise it restarts without a port.
- */
 export async function restartForNativeTheme(
   context: CommandContext,
   assumeYes: boolean
 ): Promise<void> {
   const platform = context.platform();
   const { installation } = platform.discover();
-  if (!installation) {
-    return;
-  }
+  if (!installation) return;
   const state = platform.inspect(installation);
-  if (!state.main) {
-    context.io.out('下次启动 Codex 时生效。');
-    return;
-  }
+  if (!state.main) return context.io.out('下次启动 Codex 时生效。');
   const watcher = loadWatcherState(context.paths);
   const injected = Boolean(watcher && isProcessAlive(watcher.pid));
   if (!(await stopCodex(context, platform, installation, state, assumeYes, '为让配色生效，'))) {
-    context.io.out('配色将在 Codex 下次重启后生效。');
-    return;
+    return context.io.out('配色将在 Codex 下次重启后生效。');
   }
   stopWatcher(context);
   if (injected) {
-    // Consent was given when the effects were first injected; Codex is already stopped.
     await launchCommand(context, { assumeYes: true, acceptRisk: false });
-    context.io.out('配色会在启动后十几秒内加载，Woodfish 效果保持开启。');
-    return;
+    return context.io.out('配色会在启动后十几秒内加载，Woodfish 效果保持开启。');
   }
   platform.launchNormal(installation);
   context.io.out('已重启 Codex，配色会在启动后十几秒内加载。');
 }
-
-export { stopWatcher };

@@ -6,7 +6,6 @@ import * as path from 'path';
 import { DSH_PLUGIN_NAME } from '@woodfish/dsh-web';
 import { WoodfishPaths } from '../paths';
 
-/** Staged plugin files embedded into the bundled CLI (`lib/assets/caiyun-*.webp` uses `__WOODFISH_DEFAULT_BACKGROUND__`). */
 declare const __WOODFISH_DSH_PLUGIN_FILES__: Record<string, string> | undefined;
 declare const __WOODFISH_DSH_PLUGIN_CAIYUN_PATH__: string | undefined;
 declare const __WOODFISH_DEFAULT_BACKGROUND__: string | undefined;
@@ -20,6 +19,15 @@ const REPO_CAIYUN = path.resolve(
   __dirname,
   '../../../../packages/renderer-runtime/assets/caiyun.webp'
 );
+const NPM_SHIM_PROLOGUE = [
+  'goto start',
+  ':find_dp0',
+  'set dp0=%~dp0',
+  'exit /b',
+  ':start',
+  'setlocal',
+  'call :find_dp0',
+];
 
 export interface DshCommandRunnerResult {
   status: number | null;
@@ -62,46 +70,28 @@ export function validateDshProfile(profile: string): string {
   return trimmed;
 }
 
-export function resolveDshHome(env: NodeJS.ProcessEnv = process.env): string {
-  const override = env.DSH_HOME?.trim();
-  if (override) {
-    return path.resolve(override);
-  }
-  return path.join(os.homedir(), '.dsh');
-}
+export const resolveDshHome = (env: NodeJS.ProcessEnv = process.env): string =>
+  env.DSH_HOME?.trim() ? path.resolve(env.DSH_HOME.trim()) : path.join(os.homedir(), '.dsh');
 
-export function resolveDshProfileDir(
+export const resolveDshProfileDir = (
   profile: string,
   env: NodeJS.ProcessEnv = process.env
-): string {
-  return path.join(resolveDshHome(env), 'profiles', validateDshProfile(profile));
-}
-
-// npm's jump skips the dp0 subroutine. Accept that complete prologue as a unit.
-const NPM_SHIM_PROLOGUE = [
-  'goto start',
-  ':find_dp0',
-  'set dp0=%~dp0',
-  'exit /b',
-  ':start',
-  'setlocal',
-  'call :find_dp0',
-];
+): string => path.join(resolveDshHome(env), 'profiles', validateDshProfile(profile));
 
 export function readDshCmdShim(command: string): string[] | null {
   const lines = fs
     .readFileSync(command, 'utf8')
     .split(/\r?\n/)
-    .map((line) => line.trim().replace(/^@/, ''))
-    .filter((line) => line && !/^(?:rem\s|::)[\w .-]*$/i.test(line));
+    .map((l) => l.trim().replace(/^@/, ''))
+    .filter((l) => l && !/^(?:rem\s|::)[\w .-]*$/i.test(l));
   if (lines[0]?.toLowerCase() === 'echo off') lines.shift();
-  const npm = NPM_SHIM_PROLOGUE.every((line, i) => lines[i]?.toLowerCase() === line);
+  const npm = NPM_SHIM_PROLOGUE.every((l, i) => lines[i]?.toLowerCase() === l);
   if (npm) lines.splice(0, NPM_SHIM_PROLOGUE.length);
   else if (lines[0]?.toLowerCase() === 'setlocal') lines.shift();
   const assignsDp0 = /^(?:set dp0=%~dp0|set "dp0=%~dp0")$/i.test(lines[0] ?? '');
   if (assignsDp0) lines.shift();
-  const directory = path.dirname(command);
-  const localNode = path.join(directory, 'node.exe');
+  const dir = path.dirname(command);
+  const localNode = path.join(dir, 'node.exe');
   let arm: 'then' | 'else' | undefined;
   let takeThen = false;
   let progSet = false;
@@ -135,24 +125,25 @@ export function readDshCmdShim(command: string): string[] | null {
       continue;
     }
     if (/^set PATHEXT=%PATHEXT:;\.JS;=;%$/i.test(line)) continue;
-    if (npm && progSet)
+    if (npm && progSet) {
       line = line.replace(
         /^endlocal & (?:goto #_undefined_# 2>NUL \|\| title %COMSPEC% & (?:set PATHEXT=%PATHEXT:;\.JS;=;% & )?)?"%_prog%"\s+/i,
         'node '
       );
-    const match =
+    }
+    const m =
       /^(node(?:\.exe)?|"node(?:\.exe)?"|"(?:%~dp0|%dp0%)[\\/]*node\.exe")\s+((?:--[\w-]+(?:=[\w.-]+)?\s+)*)"((?:(?:%~dp0|%dp0%)[\\/]*|[a-z]:[\\/])[^"%\r\n!]+\.[mc]?js)"\s+%\*$/i.exec(
         line
       );
-    if (!match) return null;
+    if (!m) return null;
     if (!active) continue;
-    if (result || (match[1].includes('%') && !fs.existsSync(localNode))) return null;
+    if (result || (m[1].includes('%') && !fs.existsSync(localNode))) return null;
     const entry = path.resolve(
-      directory,
-      match[3].replace(/^(?:%dp0%|%~dp0)[\\/]*/i, '').replace(/[\\/]/g, path.sep)
+      dir,
+      m[3].replace(/^(?:%dp0%|%~dp0)[\\/]*/i, '').replace(/[\\/]/g, path.sep)
     );
     if (!fs.statSync(entry, { throwIfNoEntry: false })?.isFile()) return null;
-    result = [...match[2].trim().split(/\s+/).filter(Boolean), entry];
+    result = [...m[2].trim().split(/\s+/).filter(Boolean), entry];
   }
   return arm ? null : result;
 }
@@ -162,28 +153,28 @@ function dshNodeBinary(
   env: NodeJS.ProcessEnv,
   runtime: { execPath: string; sea: boolean }
 ): string {
-  const executable = process.platform === 'win32' ? 'node.exe' : 'node';
+  const exe = process.platform === 'win32' ? 'node.exe' : 'node';
   const dirs = (env.PATH ?? env.Path ?? '').split(path.delimiter).filter(Boolean);
   const candidates = [
-    path.join(path.dirname(command), executable),
+    path.join(path.dirname(command), exe),
     env.WOODFISH_NODE_BIN,
-    ...dirs.map((dir) => path.join(dir.replace(/^"|"$/g, ''), executable)),
-    !runtime.sea && path.basename(runtime.execPath).toLowerCase() === executable
+    ...dirs.map((d) => path.join(d.replace(/^"|"$/g, ''), exe)),
+    !runtime.sea && path.basename(runtime.execPath).toLowerCase() === exe
       ? runtime.execPath
       : undefined,
   ];
-  const binary = candidates.find(
-    (file) =>
-      file &&
-      fs.statSync(file, { throwIfNoEntry: false })?.isFile() &&
+  const bin = candidates.find(
+    (f) =>
+      f &&
+      fs.statSync(f, { throwIfNoEntry: false })?.isFile() &&
       !(
         runtime.sea &&
-        fs.realpathSync(file).toLowerCase() === fs.realpathSync(runtime.execPath).toLowerCase()
+        fs.realpathSync(f).toLowerCase() === fs.realpathSync(runtime.execPath).toLowerCase()
       )
   );
-  if (!binary)
+  if (!bin)
     throw new Error('找不到运行 dsh 的 Node，请配置 WOODFISH_NODE_BIN 指向 Node 可执行文件');
-  return binary;
+  return bin;
 }
 
 export function defaultDshRunner(
@@ -195,82 +186,61 @@ export function defaultDshRunner(
   let shimArgs: string[] | null = null;
   if (process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(command)) {
     shimArgs = readDshCmdShim(command);
-    if (!shimArgs)
+    if (!shimArgs) {
       throw new Error(
         '无法安全识别 dsh 的 Node 启动脚本，请配置 DSH_BIN 指向 dsh 可执行文件或 Node 入口'
       );
-  } else if (/\.[mc]?js$/i.test(command)) {
-    shimArgs = [command];
-  }
-  const result = spawnSync(
+    }
+  } else if (/\.[mc]?js$/i.test(command)) shimArgs = [command];
+  const r = spawnSync(
     shimArgs ? dshNodeBinary(command, env, runtime) : command,
     shimArgs ? [...shimArgs, ...args] : [...args],
-    {
-      env,
-      encoding: 'utf8',
-      windowsHide: true,
-      shell: false,
-    }
+    { env, encoding: 'utf8', windowsHide: true, shell: false }
   );
   return {
-    status: result.status,
-    stdout: result.stdout ?? '',
-    stderr: result.stderr ?? '',
-    ...(result.error ? { error: result.error } : {}),
+    status: r.status,
+    stdout: r.stdout ?? '',
+    stderr: r.stderr ?? '',
+    ...(r.error ? { error: r.error } : {}),
   };
 }
 
-/** Finds the installed `dsh` CLI executable (`DSH_BIN` override, `~/.local/bin`, or `PATH`). */
 export function resolveDshBinary(
   env: NodeJS.ProcessEnv = process.env,
   exists: (candidate: string) => boolean = fs.existsSync
 ): string | null {
   const override = env.DSH_BIN?.trim();
-  if (override && exists(override)) {
-    return override;
-  }
+  if (override && exists(override)) return override;
   const home = os.homedir();
-  const localCandidates =
-    process.platform === 'win32'
-      ? [
-          path.join(home, '.local', 'bin', 'dsh.cmd'),
-          path.join(home, '.local', 'bin', 'dsh.exe'),
-          path.join(home, 'AppData', 'Local', 'Programs', 'dsh', 'dsh.cmd'),
-        ]
-      : [path.join(home, '.local', 'bin', 'dsh'), '/usr/local/bin/dsh'];
-  for (const candidate of localCandidates) {
-    if (exists(candidate)) {
-      return candidate;
-    }
-  }
-  const pathEntries = (env.PATH ?? env.Path ?? '').split(path.delimiter).filter(Boolean);
-  const names = process.platform === 'win32' ? ['dsh.cmd', 'dsh.exe', 'dsh'] : ['dsh'];
-  for (const dir of pathEntries) {
+  const win = process.platform === 'win32';
+  const local = win
+    ? [
+        path.join(home, '.local', 'bin', 'dsh.cmd'),
+        path.join(home, '.local', 'bin', 'dsh.exe'),
+        path.join(home, 'AppData', 'Local', 'Programs', 'dsh', 'dsh.cmd'),
+      ]
+    : [path.join(home, '.local', 'bin', 'dsh'), '/usr/local/bin/dsh'];
+  for (const c of local) if (exists(c)) return c;
+  const names = win ? ['dsh.cmd', 'dsh.exe', 'dsh'] : ['dsh'];
+  for (const dir of (env.PATH ?? env.Path ?? '').split(path.delimiter).filter(Boolean)) {
     for (const name of names) {
-      const candidate = path.join(dir, name);
-      if (exists(candidate)) {
-        return candidate;
-      }
+      const c = path.join(dir, name);
+      if (exists(c)) return c;
     }
   }
   return null;
 }
 
-/** Stable directory under Woodfish's data dir where the bundled native plugin is staged. */
-export function stagedDshPluginDir(paths: WoodfishPaths): string {
-  return path.join(paths.dataDir, 'dsh-plugin');
-}
+export const stagedDshPluginDir = (paths: WoodfishPaths): string =>
+  path.join(paths.dataDir, 'dsh-plugin');
 
 function listFilesRecursive(dir: string, base = dir): string[] {
-  if (!fs.existsSync(dir)) {
-    return [];
-  }
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      return listFilesRecursive(full, base);
-    }
-    return [path.relative(base, full).split(path.sep).join('/')];
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const full = path.join(dir, e.name);
+    return e.isDirectory()
+      ? listFilesRecursive(full, base)
+      : [path.relative(base, full).split(path.sep).join('/')];
   });
 }
 
@@ -288,7 +258,6 @@ function readBundledPluginFiles(): { files: Record<string, string | Buffer> } {
     }
     return { files };
   }
-  // Unbundled source runs (tests / dev): read the committed plugin directory directly.
   if (!fs.existsSync(path.join(REPO_PLUGIN_DIR, 'package.json'))) {
     throw new Error(
       `未找到构建好的 dsh 原生插件目录：${REPO_PLUGIN_DIR}（请先运行 pnpm dsh:build）`
@@ -300,7 +269,7 @@ function readBundledPluginFiles(): { files: Record<string, string | Buffer> } {
     files[rel] = rel.endsWith('.webp') ? fs.readFileSync(full) : fs.readFileSync(full, 'utf8');
   }
   if (
-    !Object.keys(files).some((key) => key.startsWith('lib/assets/caiyun-')) &&
+    !Object.keys(files).some((k) => k.startsWith('lib/assets/caiyun-')) &&
     fs.existsSync(REPO_CAIYUN)
   ) {
     files['lib/assets/caiyun.webp'] = fs.readFileSync(REPO_CAIYUN);
@@ -308,38 +277,21 @@ function readBundledPluginFiles(): { files: Record<string, string | Buffer> } {
   return { files };
 }
 
-/** Writes the self-contained native `woodfish-dsh-plugin` package into a stable directory. */
 export function stageBundledDshPlugin(paths: WoodfishPaths): string {
   const dir = stagedDshPluginDir(paths);
   const { files } = readBundledPluginFiles();
   const expected = new Set(Object.keys(files));
   for (const existing of listFilesRecursive(dir)) {
-    if (!expected.has(existing)) {
-      fs.unlinkSync(path.join(dir, ...existing.split('/')));
-    }
+    if (!expected.has(existing)) fs.unlinkSync(path.join(dir, ...existing.split('/')));
   }
   for (const [rel, content] of Object.entries(files)) {
     const target = path.join(dir, ...rel.split('/'));
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    if (Buffer.isBuffer(content)) {
-      fs.writeFileSync(target, content);
-    } else {
-      fs.writeFileSync(target, content, 'utf8');
-    }
+    fs.writeFileSync(target, content, Buffer.isBuffer(content) ? undefined : 'utf8');
   }
   return dir;
 }
 
-interface ProfilePackageJson {
-  dependencies?: Record<string, string>;
-  dsh?: {
-    profile?: {
-      bundles?: string[];
-    };
-  };
-}
-
-/** Reads whether `woodfish-dsh-plugin` is installed and active in one dsh profile. */
 export function readDshProfileStatus(
   profile: string,
   env: NodeJS.ProcessEnv = process.env
@@ -348,23 +300,24 @@ export function readDshProfileStatus(
   const dshHome = resolveDshHome(env);
   const profileDir = resolveDshProfileDir(valid, env);
   const dshBinary = resolveDshBinary(env);
-  const manifestPath = path.join(profileDir, 'package.json');
   let dependencySpec: string | null = null;
   let enabled = false;
   let version: string | null = null;
   let packagePresent = false;
 
+  const manifestPath = path.join(profileDir, 'package.json');
   if (fs.existsSync(manifestPath)) {
     try {
-      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as ProfilePackageJson;
-      const spec = manifest.dependencies?.[DSH_PLUGIN_NAME];
-      if (typeof spec === 'string') {
-        dependencySpec = spec;
+      const m = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
+        dependencies?: Record<string, string>;
+        dsh?: { profile?: { bundles?: string[] } };
+      };
+      if (typeof m.dependencies?.[DSH_PLUGIN_NAME] === 'string') {
+        dependencySpec = m.dependencies[DSH_PLUGIN_NAME];
       }
-      const bundles = manifest.dsh?.profile?.bundles;
-      enabled = Array.isArray(bundles) && bundles.includes(DSH_PLUGIN_NAME);
+      enabled = Boolean(m.dsh?.profile?.bundles?.includes(DSH_PLUGIN_NAME));
     } catch {
-      // Treat unreadable manifest as not installed.
+      // Unreadable manifest.
     }
   }
 
@@ -385,29 +338,29 @@ export function readDshProfileStatus(
         pkg.dsh?.client?.platform === 'web'
       ) {
         const dir = path.dirname(installedManifest);
-        const rootExport = pkg.exports?.['.'];
         const clientExport = pkg.exports?.['./client'];
-        const entries = [pkg.main, rootExport, clientExport, pkg.dsh.bundle?.patch];
-        const filesExist = entries.every(
-          (file) =>
-            typeof file === 'string' &&
-            !path.isAbsolute(file) &&
-            path.resolve(dir, file).startsWith(dir + path.sep) &&
-            fs.statSync(path.join(dir, file), { throwIfNoEntry: false })?.isFile()
+        const filesExist = [
+          pkg.main,
+          pkg.exports?.['.'],
+          clientExport,
+          pkg.dsh.bundle?.patch,
+        ].every(
+          (f) =>
+            typeof f === 'string' &&
+            !path.isAbsolute(f) &&
+            path.resolve(dir, f).startsWith(dir + path.sep) &&
+            fs.statSync(path.join(dir, f), { throwIfNoEntry: false })?.isFile()
         );
         const clientCode =
           typeof clientExport === 'string' && filesExist
             ? fs.readFileSync(path.join(dir, clientExport), 'utf8')
             : '';
-        const escapedPluginName = DSH_PLUGIN_NAME.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
-        const assetMatch = clientCode.match(
-          new RegExp('plugins/' + escapedPluginName + '/assets/([^"\\/]+)')
-        );
-        const assetPath = assetMatch?.[1] ? path.join(dir, 'lib', 'assets', assetMatch[1]) : '';
+        const escaped = DSH_PLUGIN_NAME.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
+        const asset = clientCode.match(new RegExp(`plugins/${escaped}/assets/([^"\\/]+)`))?.[1];
         packagePresent = Boolean(
           filesExist &&
-          Boolean(assetPath) &&
-          fs.statSync(assetPath, { throwIfNoEntry: false })?.isFile()
+          asset &&
+          fs.statSync(path.join(dir, 'lib', 'assets', asset), { throwIfNoEntry: false })?.isFile()
         );
         if (packagePresent) version = pkg.version;
       }
@@ -431,14 +384,10 @@ export function readDshProfileStatus(
   };
 }
 
-/** Removes any leftover legacy user-script files (`dsh.json`, `woodfish-dsh.user.js`). */
 export function cleanupLegacyDshUserScriptFiles(paths: WoodfishPaths): string[] {
-  const candidates = [
-    path.join(paths.dataDir, 'dsh.json'),
-    path.join(paths.dataDir, 'woodfish-dsh.user.js'),
-  ];
   const removed: string[] = [];
-  for (const file of candidates) {
+  for (const name of ['dsh.json', 'woodfish-dsh.user.js']) {
+    const file = path.join(paths.dataDir, name);
     if (fs.existsSync(file)) {
       fs.rmSync(file, { force: true });
       removed.push(file);
