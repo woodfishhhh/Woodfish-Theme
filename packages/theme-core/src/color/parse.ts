@@ -1,7 +1,7 @@
 import { RgbaColor } from './types';
 
 export function clamp(value: number, minimum = 0, maximum = 1): number {
-  return value < minimum ? minimum : value > maximum ? maximum : value;
+  return value >= minimum ? (value <= maximum ? value : maximum) : minimum;
 }
 
 function hexVal(code: number): number {

@@ -13,6 +13,7 @@ export function maxChromaInGamut(lightness: number, hue: number): number {
 }
 
 const cuspCache = new Map<number, OklchColor>();
+const CUSP_CACHE_LIMIT = 512;
 
 /**
  * The most saturated sRGB color of a hue (the gamut "cusp"): the lightness at which the
@@ -22,8 +23,7 @@ export function gamutCusp(hue: number): OklchColor {
   if (!Number.isFinite(hue)) {
     return { l: 0.5, c: 0, h: Number.NaN };
   }
-  const rounded = Math.round(normalizeHue(hue) * 2) / 2;
-  const key = rounded === 360 ? 0 : rounded;
+  const key = normalizeHue(hue);
   const cached = cuspCache.get(key);
   if (cached) {
     return { ...cached };
@@ -31,6 +31,9 @@ export function gamutCusp(hue: number): OklchColor {
   const rad = key * DEG_TO_RAD;
   const { l, c } = findCuspUnit(Math.cos(rad), Math.sin(rad));
   const best: OklchColor = { l, c, h: key };
+  if (cuspCache.size >= CUSP_CACHE_LIMIT) {
+    cuspCache.clear();
+  }
   cuspCache.set(key, best);
   return { ...best };
 }

@@ -8,7 +8,7 @@ public final class CssGradient {
     private CssGradient() {}
 
     public static double[] endpoints(double x, double y, double width, double height, double angleDeg) {
-        double deg = angleDeg % 360;
+        double deg = Double.isFinite(angleDeg) ? angleDeg % 360 : 0;
         if (deg < 0) deg += 360;
         double sin, cos;
         if (deg % 90 == 0) {
@@ -39,10 +39,10 @@ public final class CssGradient {
     }
 
     public static int colorAt(List<Color> stops, double t) {
-        if (!(t > 0)) return stops.getFirst().getRGB();
+        if (stops.size() <= 1 || !(t > 0)) return stops.getFirst().getRGB();
         if (t >= 1) return stops.getLast().getRGB();
         double idx = t * (stops.size() - 1);
-        int from = (int) idx;
+        int from = Math.min((int) idx, stops.size() - 2);
         return lerp(stops.get(from).getRGB(), stops.get(from + 1).getRGB(), idx - from);
     }
 

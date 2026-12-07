@@ -27,6 +27,8 @@ function validateAlpha(component: string | undefined, numeric: number | undefine
   return numeric !== undefined && numeric >= 0 && numeric <= max;
 }
 
+const NUMERIC_COMPONENT = /^[+-]?(?:\d+\.?\d*|\.\d+)%?$/;
+
 function isValidFunctionalColor(value: string): boolean {
   const match = /^(rgba?|hsla?)\((.*)\)$/i.exec(value);
   if (!match || !/^[\d+\-.,%/.\s]+$/.test(match[2])) return false;
@@ -40,6 +42,7 @@ function isValidFunctionalColor(value: string): boolean {
   if (components.length < 3 || components.length > 4 || expected !== components.length) {
     return false;
   }
+  if (!components.every((c) => NUMERIC_COMPONENT.test(c))) return false;
   const numeric = components.map((c) => Number.parseFloat(c));
   if (numeric.some((n) => !Number.isFinite(n))) return false;
   if (fn.startsWith('rgb')) {

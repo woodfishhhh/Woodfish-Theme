@@ -37,6 +37,7 @@ const UNSAFE_CSS_PATTERN =
   /<\/?script\b|<\/style\b|@import\b|url\s*\(|(?:-webkit-)?image-set\s*\(|\bimage\s*\(|(?:https?|data|file|ftp|blob):/i;
 
 export function containsUnsafeCss(value: string): boolean {
+  if (UNSAFE_CSS_PATTERN.test(value)) return true;
   const normalized = value
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/\\(?:\r\n|[\n\r\f])/g, '')

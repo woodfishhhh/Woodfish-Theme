@@ -111,6 +111,35 @@ export function computeMaxSaturation(a: number, b: number): number {
   return S;
 }
 
+const PULLBACK_EPS = [1e-11, 1e-9, 1e-7, 1e-5, 1e-3, 1e-1] as const;
+
+/**
+ * Pulls chroma back by the smallest representable step when IEEE-754 rounding places a linear
+ * channel outside [0, 1]. Uses oklchToRgb's exact arithmetic order so isInSrgbGamut(oklchToRgb(...))
+ * holds even as L approaches 1 where relative shifts fall below 1 ULP.
+ */
+function pullBackToGamut(L: number, C: number, a: number, b: number): number {
+  if (!(C > 0)) return 0;
+  let c = C;
+  for (let i = 0; i <= PULLBACK_EPS.length; i += 1) {
+    const ca = c * a;
+    const cb = c * b;
+    const l_ = L + 0.3963377774 * ca + 0.2158037573 * cb;
+    const m_ = L - 0.1055613458 * ca - 0.0638541728 * cb;
+    const s_ = L - 0.0894841775 * ca - 1.291485548 * cb;
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+    const r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    const g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    const bl = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s;
+    if (r >= 0 && r <= 1 && g >= 0 && g <= 1 && bl >= 0 && bl <= 1) return c;
+    if (i === PULLBACK_EPS.length) return 0;
+    c = Math.max(0, c - Math.max(c * PULLBACK_EPS[i], 1e-15));
+  }
+  return 0;
+}
+
 /** Analytic sRGB gamut cusp (L, C) for unit direction (a, b). */
 export function findCuspUnit(a: number, b: number): { l: number; c: number } {
   const S = computeMaxSaturation(a, b);
@@ -126,7 +155,7 @@ export function findCuspUnit(a: number, b: number): { l: number; c: number } {
   const g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
   const bl = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s;
   const L = Math.cbrt(1 / (r > g ? (r > bl ? r : bl) : g > bl ? g : bl));
-  return { l: L, c: L * S };
+  return { l: L, c: pullBackToGamut(L, L * S, a, b) };
 }
 
 /** Exact max in-gamut chroma at lightness `L` along unit direction `(a, b)`. */
@@ -184,35 +213,21 @@ export function maxChromaForUnit(L: number, a: number, b: number): number {
       C -= (f * f1) / (f1 * f1 - 0.5 * f * f2);
     }
   }
-  if (!(C > 0)) return 0;
-  // Pull back by a negligible epsilon if floating-point rounding places a linear channel outside [0, 1].
-  // Match oklchToRgb's exact arithmetic order so isInSrgbGamut(oklchToRgb(...)) never sees a -1e-12 overshoot.
-  for (let guard = 0; guard < 4; guard += 1) {
-    const ca = C * a;
-    const cb = C * b;
-    const l_ = L + 0.3963377774 * ca + 0.2158037573 * cb;
-    const m_ = L - 0.1055613458 * ca - 0.0638541728 * cb;
-    const s_ = L - 0.0894841775 * ca - 1.291485548 * cb;
-    const l = l_ * l_ * l_;
-    const m = m_ * m_ * m_;
-    const s = s_ * s_ * s_;
-    const r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
-    const g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
-    const bl = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s;
-    if (r >= 0 && r <= 1 && g >= 0 && g <= 1 && bl >= 0 && bl <= 1) return C;
-    C *= 1 - 1e-11;
-  }
-  return C > 0 ? C : 0;
+  return pullBackToGamut(L, C, a, b);
 }
 
 /** Keeps lightness and hue, pulling out-of-gamut chroma back to the sRGB boundary. */
 export function gamutMapOklch(color: OklchColor): RgbColor {
-  const rad = color.h * DEG_TO_RAD;
+  const L = color.l;
+  if (!Number.isFinite(L)) {
+    return { r: 0, g: 0, b: 0 };
+  }
+  const safeC = color.c > 0 && Number.isFinite(color.h) ? color.c : 0;
+  const rad = safeC > 0 ? color.h * DEG_TO_RAD : 0;
   const cosH = Math.cos(rad);
   const sinH = Math.sin(rad);
-  const L = color.l;
-  const a = color.c * cosH;
-  const b = color.c * sinH;
+  const a = safeC * cosH;
+  const b = safeC * sinH;
   let l_ = L + 0.3963377774 * a + 0.2158037573 * b;
   let m_ = L - 0.1055613458 * a - 0.0638541728 * b;
   let s_ = L - 0.0894841775 * a - 1.291485548 * b;
@@ -229,7 +244,9 @@ export function gamutMapOklch(color: OklchColor): RgbColor {
   const kM = -0.1055613458 * cosH - 0.0638541728 * sinH;
   const kS = -0.0894841775 * cosH - 1.291485548 * sinH;
   let low = 0;
-  let high = color.c;
+  // sRGB max chroma is < 0.33 across all hues, so capping extreme/infinite chroma at 0.5
+  // preserves precision without altering bisection on normal chroma values <= 0.5.
+  let high = safeC > 0.5 ? 0.5 : safeC;
   const baseL = L * L * L;
   let bestR = 4.0767416621 * baseL - 3.3077115913 * baseL + 0.2309699292 * baseL;
   let bestG = -1.2684380046 * baseL + 2.6097574011 * baseL - 0.3413193965 * baseL;
@@ -257,9 +274,14 @@ export function gamutMapOklch(color: OklchColor): RgbColor {
   return { r: linearToSrgb(bestR), g: linearToSrgb(bestG), b: linearToSrgb(bestB) };
 }
 
-/** Maps any hue angle to [0, 360). */
+/** Maps any hue angle to [0, 360) without losing precision on small positive hues. */
 export function normalizeHue(hue: number): number {
-  return ((hue % 360) + 360) % 360;
+  const mod = hue % 360;
+  if (mod < 0) {
+    const shifted = mod + 360;
+    return shifted === 360 ? 0 : shifted;
+  }
+  return mod === 0 ? 0 : mod;
 }
 
 /** Shortest angular distance between two hues, in degrees (0-180). */

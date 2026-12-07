@@ -20,10 +20,13 @@ function originalRadii(value: string): string {
       if (value[close] === '(') depth += 1;
       else if (value[close] === ')') depth -= 1;
     }
-    const raw = `var(${name}${originalRadii(value.slice(args, close - 1))})`;
+    const inner = depth === 0 ? value.slice(args, close - 1) : value.slice(args);
+    const raw = `var(${name}${originalRadii(inner)})`;
     out +=
       value.slice(end, m.index) +
-      (/radius/i.test(name) ? `var(--woodfish-original${name}, ${raw})` : raw);
+      (/radius/i.test(name) && !/^--woodfish-/i.test(name)
+        ? `var(--woodfish-original${name}, ${raw})`
+        : raw);
     end = variable.lastIndex = close;
   }
   return out + value.slice(end);
@@ -68,7 +71,7 @@ function splitTokens(v: string): string[] {
   for (let i = 0; i <= v.length; i += 1) {
     const ch = v[i];
     if (ch === '(') depth += 1;
-    else if (ch === ')') depth -= 1;
+    else if (ch === ')' && depth > 0) depth -= 1;
     if (!depth && (i === v.length || /\s/.test(ch))) {
       if (i > start) words.push(v.slice(start, i));
       start = i + 1;

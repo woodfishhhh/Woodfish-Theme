@@ -44,7 +44,7 @@ export function scaleCornerRadius(px: number): number {
 }
 
 const RADIUS_DECL =
-  /(?<![\w-])border-radius:\s*(inherit|[\d.]+(?:px|%)|var\(--[\w-]+(?:,\s*[\d.]+px)?\))\s*(!important)?;/g;
+  /(?<![\w-])border-radius:\s*(inherit|(?:\d+\.?\d*|\.\d+)(?:px|%)|var\(--[\w-]+(?:,\s*(?:\d+\.?\d*|\.\d+)px)?\))\s*(!important)?;/g;
 const cornerCache = new Map<string, string>();
 const CORNER_CACHE_LIMIT = 128;
 

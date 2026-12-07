@@ -1,4 +1,4 @@
-import { contrastRatio } from '../color/contrast';
+import { contrastRatio, relativeLuminance } from '../color/contrast';
 import { formatRgba } from '../color/format';
 import { gamutCusp, maxChromaInGamut } from '../color/gamut';
 import { findCuspUnit, gamutMapOklch, maxChromaForUnit, rgbToOklch } from '../color/oklch';
@@ -26,7 +26,7 @@ const LIGHT_GLOW_NEUTRAL_LIGHTNESS = 0.96;
 const LIGHT_GLOW_NEUTRAL_CHROMA = 0.02;
 const READABLE_CONTRAST = 4.5;
 const READABILITY_STEP = 0.01;
-const READABILITY_MAX_STEPS = 60;
+const READABILITY_MAX_STEPS = 100;
 
 export interface TokenGradientOptions {
   anchorHue: number;
@@ -77,19 +77,47 @@ function parseBackground(background: string | null | undefined): BgInfo | null {
   return { rgb: parsed, light, direction: light ? -1 : 1 };
 }
 
-function toReadableRgb(color: OklchColor, readability: Readability | null): RgbColor {
+function roundRgb(color: RgbColor): RgbColor {
+  return {
+    r: Math.round(clamp(color.r, 0, 255)),
+    g: Math.round(clamp(color.g, 0, 255)),
+    b: Math.round(clamp(color.b, 0, 255)),
+  };
+}
+
+function stepReadable(
+  color: OklchColor,
+  background: RgbColor,
+  minimum: number,
+  direction: 1 | -1
+): { rgb: RgbColor; ratio: number } {
   let l = color.l;
-  let rgb = gamutMapOklch(color);
-  if (!readability || contrastRatio(rgb, readability.background) >= readability.minimum) {
-    return rgb;
-  }
-  const { background, minimum, direction } = readability;
+  let bestRgb = gamutMapOklch(color);
+  let bestRatio = contrastRatio(roundRgb(bestRgb), background);
   for (let step = 0; step < READABILITY_MAX_STEPS; step += 1) {
-    l = clamp(l + direction * READABILITY_STEP);
-    rgb = gamutMapOklch({ l, c: color.c, h: color.h });
-    if (contrastRatio(rgb, background) >= minimum) break;
+    const nextL = clamp(l + direction * READABILITY_STEP);
+    if (nextL === l) break;
+    l = nextL;
+    const rgb = gamutMapOklch({ l, c: color.c, h: color.h });
+    const ratio = contrastRatio(roundRgb(rgb), background);
+    if (ratio > bestRatio) {
+      bestRgb = rgb;
+      bestRatio = ratio;
+    }
+    if (ratio >= minimum) return { rgb, ratio };
   }
-  return rgb;
+  return { rgb: bestRgb, ratio: bestRatio };
+}
+
+function toReadableRgb(color: OklchColor, readability: Readability | null): RgbColor {
+  const initial = gamutMapOklch(color);
+  if (!readability) return initial;
+  const { background, minimum, direction } = readability;
+  if (contrastRatio(roundRgb(initial), background) >= minimum) return initial;
+  const primary = stepReadable(color, background, minimum, direction);
+  if (primary.ratio >= minimum) return primary.rgb;
+  const fallback = stepReadable(color, background, minimum, direction === 1 ? -1 : 1);
+  return fallback.ratio > primary.ratio ? fallback.rgb : primary.rgb;
 }
 
 function deriveChromaticStops(
@@ -190,7 +218,7 @@ function deriveStops(
     ? {
         background: bg.rgb,
         minimum: Math.min(READABLE_CONTRAST, sourceContrast),
-        direction: bg.direction,
+        direction: relativeLuminance(parsed) >= relativeLuminance(bg.rgb) ? 1 : -1,
       }
     : null;
   let stops: OklchColor[];
@@ -251,7 +279,16 @@ export function deriveTokenGradient(
   const canCache = !options.preset;
   let cacheKey = '';
   if (canCache) {
-    cacheKey = `${cssColor}|${options.anchorHue}|${options.hueShift}|${options.lightnessDelta}|${options.neutralChroma}|${options.punctuation ? 1 : 0}|${options.background ?? ''}|${options.foreground ?? ''}`;
+    cacheKey = JSON.stringify([
+      cssColor,
+      options.anchorHue,
+      options.hueShift,
+      options.lightnessDelta,
+      options.neutralChroma,
+      options.punctuation ? 1 : 0,
+      options.background ?? '',
+      options.foreground ?? '',
+    ]);
     const cached = gradientCache.get(cacheKey);
     if (cached !== undefined) {
       return cached ? { ...cached, stops: [...cached.stops] } : null;

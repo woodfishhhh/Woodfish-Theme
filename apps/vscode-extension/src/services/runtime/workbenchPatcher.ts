@@ -72,6 +72,6 @@ export function injectWorkbenchPayload(htmlContent: string, payload: string): st
   const cleaned = removeWorkbenchPayload(htmlContent);
   const block = `${WOODFISH_MARKER_START}\n${payload}\n${WOODFISH_MARKER_END}`;
   return cleaned.includes('</html>')
-    ? cleaned.replace('</html>', `${block}\n</html>`)
+    ? cleaned.replace('</html>', () => `${block}\n</html>`)
     : `${cleaned}\n${block}`;
 }

@@ -10,7 +10,7 @@ export function formatRgba(color: RgbColor, alpha: number): string {
 
 /** Appends a two-digit alpha channel to a `#rrggbb` color. */
 export function withHexAlpha(hex: string, opacity: number): string {
-  return `${hex.slice(0, 7)}${Math.round(opacity * 255)
+  return `${hex.slice(0, 7)}${Math.round(clamp(opacity) * 255)
     .toString(16)
     .padStart(2, '0')
     .toUpperCase()}`;
