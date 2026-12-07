@@ -136,8 +136,12 @@ describe('Squircle & nativeCorner CSS safety and geometry properties', () => {
     const unclosed = nativeCorner('var(--radius-md');
     expect(unclosed.radius).toContain('var(--radius-md)');
 
-    // Malformed border-radius numeric tokens must not be rewritten into broken calc()
+    // Malformed border-radius numeric tokens (including trailing-dot 10.px) must not be rewritten
     expect(prepareCornerRadii('a { border-radius: ..px; }')).toBe('a { border-radius: ..px; }');
+    expect(prepareCornerRadii('a { border-radius: 10.px; }')).toBe('a { border-radius: 10.px; }');
+    expect(prepareCornerRadii('a { border-radius: var(--r, 10.px); }')).toBe(
+      'a { border-radius: var(--r, 10.px); }'
+    );
     expect(prepareCornerRadii('a { border-radius: 1.2.3px; }')).toBe(
       'a { border-radius: 1.2.3px; }'
     );

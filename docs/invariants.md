@@ -123,17 +123,19 @@ $$\mathrm{CR}(W, B) \cdot \mathrm{CR}(K, B) = \frac{1.05}{Y_B + 0.05} \cdot \fra
 
 **实测反例（CE-5, CE-6）与修复**：
 - **CE-5**：旧 `clamp(NaN, 0, 1)` 返回 `NaN`；`withHexAlpha('#112233', -0.5)` 返回 `'#112233-7F'`，`1.5` 返回 10 字符 `'#11223317F'`，`NaN` 返回 `'#112233NAN'`。修复为 `value >= minimum ? (value <= maximum ? value : maximum) : minimum` 并在 `withHexAlpha` 内 `clamp(opacity)`。
-- **CE-6**：旧 `isValidFunctionalColor` 用 `Number.parseFloat` 解析通道且未校验单通道词法，导致 `rgb(10.5.5, 0, 0)` 与 `hsl(120, 50%50%, 50%)` 误判为 `true`。修复为逐通道校验 `/^[+-]?(?:\d+\.?\d*|\.\d+)%?$/`。$\blacksquare$
+- **CE-6**：旧 `isValidFunctionalColor` 用 `Number.parseFloat` 解析通道且未校验单通道词法，也未区分 CSS Color 4 的逗号/空格语法，导致 `rgb(10.5.5, 0, 0)`、`rgb(10., 0, 0)`、`rgb(10,,,20,,,30)`、`hsl(120%, 50%, 50%)` 与 `hsl(120, 50%50%, 50%)` 误判为 `true`。修复为严格区分合法逗号语法与空格/`/` 语法、逐通道校验 `/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)%?$/`，并在 `hsl[a]()` 中禁止色相通道带 `%`。$\blacksquare$
 
 ---
 
-## INV-8：自定义 CSS 注入防护对 HTML5 RAWTEXT 的完备性
+## INV-8：自定义 CSS 注入防护对 HTML5 RAWTEXT 与 CSS Syntax Level 3 的完备性
 
-**形式化陈述**：对任意字符串 $s$，若 $s$ 在 `<style>` 元素内可能触发 HTML 标签逃逸（`</style`、`<script`）或在 CSS 解析后引入外部资源/协议（`@import`、`url(`、`image-set(`、`image(`、`https:`/`data:`/`file:`/`blob:`），则 `containsUnsafeCss(s) === true`。
+**形式化陈述**：对任意字符串 $s$，若 $s$ 在 `<style>` 元素内可能触发 HTML 标签逃逸（`</style`、`<script`）、HTML 注释或注入边界标记伪造（`<!--`、`-->`、`WOODFISH_THEME_START`、`WOODFISH_THEME_END`），或在 CSS Syntax Level 3 预处理与转义解码后引入外部资源/协议（`@import`、`url(`、`image-set(`、`image(`、`https:`/`data:`/`file:`/`blob:`），则 `containsUnsafeCss(s) === true`。
 
-**实测反例（CE-7）与修复**：
-- 旧实现先剥离 `/* ... */` 注释再匹配 `UNSAFE_CSS_PATTERN`，导致 `/* </style><script>alert(1)</script> */` 返回 `false`。在 HTML5 RAWTEXT 解析规范中，`<style>` 状态不识别 CSS 注释，该载荷会直接闭合 `<style>` 并执行脚本。
-- 修复：在注释剥离前先对原始输入执行 `UNSAFE_CSS_PATTERN.test(value)`，再对去注释与解码转义后的 `normalized` 执行校验，同时封堵原始 HTML 逃逸与注释拆分/十六进制转义绕过。$\blacksquare$
+**实测反例（CE-7 + R1 P1-1 / P1-2）与修复**：
+- **CE-7（HTML5 RAWTEXT 注释逃逸）**：旧实现先剥离 `/* ... */` 注释再匹配 `UNSAFE_CSS_PATTERN`，导致 `/* </style><script>alert(1)</script> */` 返回 `false`。在 HTML5 RAWTEXT 解析规范中，`<style>` 状态不识别 CSS 注释，该载荷会直接闭合 `<style>` 并执行脚本。
+- **R1 P1-1（CSS Syntax Level 3 CRLF hex-escape 绕过）**：CSS Syntax Level 3 §3.3 规定输入流预处理先将 `\r\n`、`\r`、`\f` 统一归一化为 `\n`，§4.3.7 规定 hex escape 后可消费单个空白（含 `\r\n`）。旧正则 `(?:[ \t\r\n\f])?` 遇 `\75\r\nrl(...)` 或 `@\69\r\nmport` 时仅消费 `\r` 留下 `\n`，导致绕过检查。
+- **R1 P1-2（多行注释伪造注入边界标记）**：`/* <!-- WOODFISH_THEME_END -->\n */` 原未被拒绝，传入 VS Code 注入链路会破坏边界定位。
+- **修复**：先对原始输入执行 `UNSAFE_CSS_PATTERN.test(value)`（新增拦截 `<!--`、`-->`、`WOODFISH_THEME_(?:START|END)`），再严格按 CSS Syntax Level 3 §3.3 先归一化 `\r\n|\r|\f -> \n`，随后剥离注释、移除续行 `\\\n` 并以 `/\\([0-9a-f]{1,6})[ \t\n]?|\\([^\n])/gi` 解码全部转义后复检。$\blacksquare$
 
 ---
 
@@ -170,20 +172,21 @@ $$\mathrm{CR}(W, B) \cdot \mathrm{CR}(K, B) = \frac{1.05}{Y_B + 0.05} \cdot \fra
   1. `nativeCorner('var(--woodfish-original--radius-md)')` 二次包装为 `--woodfish-original--woodfish-original--radius-md` → 在 `originalRadii` 排除 `^--woodfish-` 前缀；
   2. 未闭合 `var(--radius-md` 在 `depth > 0` 时误裁掉末字符 → 仅 `depth === 0` 时截去右括号；
   3. `splitTokens` 遇多余 `)` 时 `depth` 跌入负数 → `depth > 0` 时才递减；
-  4. `prepareCornerRadii` 将畸形 `border-radius: ..px;` 误改写为 `calc(..px * ...)` → 数值词法收紧为 `(?:\d+\.?\d*|\.\d+)`。$\blacksquare$
+  4. `prepareCornerRadii` 将畸形 `border-radius: ..px;` / `10.px` 误改写为 `calc(..px * ...)` → 数值词法收紧为 `(?:\d+(?:\.\d+)?|\.\d+)`。$\blacksquare$
 
 ---
 
 ## INV-11：VS Code `workbench.html` 注入-卸载往返幂等性
 
-**形式化陈述**：对任意不含 Woodfish 标记块的 HTML 文档 $H$ 及任意不含结束标记 `<!-- WOODFISH_THEME_END -->` 的载荷 $P, P_1, P_2$：
+**形式化陈述**：对任意不含 Woodfish 标记块的 HTML 文档 $H$ 及任意载荷 $P, P_1, P_2$（即使 $P$ 内含 `$&` / `$$` 元字符或伪造的 `WOODFISH_THEME_START` / `WOODFISH_THEME_END` 注释标记）：
 1. **载荷无损**：$\mathrm{inject}(H, P)$ 逐字包含 $P$；
 2. **往返还原**：$\mathrm{remove}(\mathrm{inject}(H, P)) = H$；
 3. **覆盖幂等**：$\mathrm{inject}(\mathrm{inject}(H, P_1), P_2) = \mathrm{inject}(H, P_2)$。
 
-**实测反例（CE-9）与修复**：
-- 旧实现使用 `cleaned.replace('</html>', `${block}\n</html>`)`。依据 ECMAScript 规范，字符串替换参数中的 `$&` 会被展开为匹配子串 `'</html>'`，导致含 `$&`、`$$`、`$'`, `` $` `` 的 CSS/JS 载荷被直接破坏（在 `<style>` 中部插入 `</html>`）。
-- 修复：改用函数替换器 `cleaned.replace('</html>', () => `${block}\n</html>`)`，彻底禁用 `$` 元字符展开。往返与覆盖幂等性由此对所有载荷成立。$\blacksquare$
+**实测反例（CE-9 + R1 P1-2）与修复**：
+- **CE-9（`$` 元字符展开）**：旧实现使用 `cleaned.replace('</html>', `${block}\n</html>`)`。依据 ECMAScript 规范，字符串替换参数中的 `$&` 会被展开为匹配子串 `'</html>'`，导致含 `$&`、`$$`、`$'`, `` $` `` 的 CSS/JS 载荷被直接破坏（在 `<style>` 中部插入 `</html>`）。
+- **R1 P1-2（伪造结束标记提前截断）**：旧 `removeWorkbenchPayload` 使用非贪婪正则 `[\s\S]*?`，若注入载荷中混入 `/* <!-- WOODFISH_THEME_END -->\n */`，卸载时会在伪造标记处提前截断，残留数 KB 损坏 HTML。
+- **双向加固**：层一在 `containsUnsafeCss` / `sanitizeCustomCssRules` 直接拒绝 `<!--`、`-->` 及 `WOODFISH_THEME_START` / `WOODFISH_THEME_END`；层二在 `workbenchPatcher.ts` 改用函数替换器并采用 `indexOf(WOODFISH_MARKER_START)` 与 `lastIndexOf(WOODFISH_MARKER_END)` 定位最外层真实边界块，精确消费紧邻换行符，彻底保证任意载荷下的字节级往返还原与覆盖幂等。$\blacksquare$
 
 ---
 
@@ -207,7 +210,7 @@ $$\mathrm{CR}(W, B) \cdot \mathrm{CR}(K, B) = \frac{1.05}{Y_B + 0.05} \cdot \fra
 
 **证明**：
 1. 入口校验 `width < 0 || height < 0 || (long) width * height > pixels.length`，避免 32-bit `width * height` 溢出；
-2. $\sigma$ 上限截断于 `MAX_SIGMA = 16384`，单 pass 最大盒半径 $r_{\max} \le \lceil \sqrt{4 \sigma^2 + 1}/2 \rceil \le 18919$，窗宽 $W = 2r_{\max}+1 \le 37839$，通道累加器最大值 $255 \times 37839 + 18919 \approx 9.67 \times 10^6 \ll 2^{31} - 1 = 2.147 \times 10^9$，故 32-bit `int` 严格无溢出；
+2. $\sigma$ 上限截断于 `MAX_SIGMA = 16384`。由 `PASSES = 3`，$\lfloor\sqrt{12\sigma^2 / 3 + 1}\rfloor = \lfloor\sqrt{4\sigma^2 + 1}\rfloor = 32768$，偶减 1 得 `lower = 32767`，故单 pass 最大盒半径 $r_{\max} = ((32767 + 2) - 1) / 2 = 16384$（三趟半径分别为 $16383, 16383, 16384$，总核半径 `kernelRadius(16384) = 49150`），窗宽 $W = 2r_{\max}+1 = 32769$，通道累加器最大值 $255 \times 32769 + 16384 = 8{,}372{,}479 \ll 2^{31} - 1 = 2{,}147{,}483{,}647$，故 32-bit `int` 严格无溢出；
 3. 对任意窗内像素序列，因每项满足 $0 \le c_k \le a_k \le 255$，求和得 $0 \le \sum c_k \le \sum a_k \le 255 W$，带四舍五入偏置 $r$ 整除 $W = 2r+1$ 后仍有
    $$0 \le \left\lfloor \frac{\sum c_k + r}{2r + 1} \right\rfloor \le \left\lfloor \frac{\sum a_k + r}{2r + 1} \right\rfloor \le \left\lfloor \frac{255(2r+1) + r}{2r + 1} \right\rfloor = 255,$$
    且当 $\sum a_k = 0$ 时显式输出 `0`。由此 3 趟水平+垂直卷积数学归纳保持预乘不变式。$\blacksquare$
@@ -226,6 +229,6 @@ $$\mathrm{CR}(W, B) \cdot \mathrm{CR}(K, B) = \frac{1.05}{Y_B + 0.05} \cdot \fra
    - 相邻段极大合并（不存在相邻两段颜色与字体样式同时相同）；
    - 裁剪窗口 $[a, b) \subseteq [A, B)$ 的合并结果逐字符等于全行合并在 $[a, b)$ 上的限制。
 
-**实测反例（CE-10）与证明**：
-- **反例 CE-10**：旧 `CssGradient.colorAt(List.of(Color.RED), 0.5)` 在 `stops.size() == 1` 且 $0 < t < 1$ 时计算 `from = 0` 后访问 `stops.get(from + 1)` 触发 `IndexOutOfBoundsException`；旧 `endpoints` 在 `angleDeg` 为 `NaN`/`Infinity` 时输出 4 个 `NaN`。修复为 `stops.size() <= 1` 早返回、`from = Math.min((int) idx, stops.size() - 2)` 及非有限角归零。
+**实测反例（CE-10 + R1 P2）与证明**：
+- **反例 CE-10 & R1 P2**：旧 `CssGradient.colorAt(List.of(Color.RED), 0.5)` 在 `stops.size() == 1` 且 $0 < t < 1$ 时计算 `from = 0` 后访问 `stops.get(from + 1)` 触发 `IndexOutOfBoundsException`；旧 `endpoints` 在 `angleDeg` 为 `NaN`/`Infinity` 时输出 4 个 `NaN`；旧 `positionAt` 在查询坐标为 `NaN` 或 `lenSq` 上溢为 `Infinity` 时返回 `NaN`。修复为 `stops.size() <= 1` 早返回、`from = Math.min((int) idx, stops.size() - 2)`、非有限角归零以及 `positionAt` 对非有限 `lenSq`/`t` 显式归一至 `[0, 1]`。
 - **`RunMerger` 证明**：在每次循环中，`next` 取所有未结束活动高亮器右端点、下一候选高亮器左端点、当前/下一词法段端点与 `applyEnd` 的最小值，因活动集合与词法指针均过滤掉 $\le \text{pos}$ 的端点，故必有 `next > pos` 且在 $[\text{pos}, \text{next})$ 内活动高亮器集合与当前词法段均为常量；全序比较 `compare`（按 `layer` 降序、长度升序、前景/背景标记）决定唯一颜色与样式，且不依赖窗口外区间边界，因此裁剪重绘与全行限制逐偏移等价。$\blacksquare$

@@ -40,6 +40,8 @@ describe('VS Code workbenchPatcher & multi-platform export properties', () => {
       "<style>/* $& $$ $' $` $1 */ .a { color: red; }</style>",
       '<script>const r = "x".replace(/x/, "$&$$");</script>',
       '<style>.a::after { content: "$&</html>"; }</style>',
+      '<style>/* <!-- WOODFISH_THEME_END -->\n */ .a { color: red; }</style>',
+      `<style>/* ${WOODFISH_MARKER_START} ${WOODFISH_MARKER_END} */</style>`,
       'plain payload',
     ];
     const htmlTemplates = [
@@ -58,11 +60,10 @@ describe('VS Code workbenchPatcher & multi-platform export properties', () => {
       const once = injectWorkbenchPayload(html, p1);
       expect(hasWoodfishPayload(once)).toBe(true);
       expect(once).toContain(p1);
-      expect(once.split(WOODFISH_MARKER_START)).toHaveLength(2);
-      expect(once.split(WOODFISH_MARKER_END)).toHaveLength(2);
 
-      // Exact remove(inject(html, p1)) === html roundtrip
+      // Exact remove(inject(html, p1)) === html roundtrip even with spoofed inner markers (R1 P1-2)
       expect(removeWorkbenchPayload(once)).toBe(html);
+      expect(hasWoodfishPayload(removeWorkbenchPayload(once))).toBe(false);
       // Removing from clean HTML is a no-op
       expect(removeWorkbenchPayload(html)).toBe(html);
 
@@ -95,7 +96,12 @@ describe('VS Code workbenchPatcher & multi-platform export properties', () => {
         squircleCorners: { enabled: rng() > 0.3 },
         syntaxGradient: {
           enabled: rng() > 0.2,
-          customRules: ['/* </style><script>x</script> */', '.valid { opacity: 1; }'],
+          customRules: [
+            '/* </style><script>x</script> */',
+            '/* <!-- WOODFISH_THEME_END -->\n */',
+            'body { background: \\75\r\nrl(evil); }',
+            '.valid { opacity: 1; }',
+          ],
         },
         glow: { enabled: rng() > 0.2, intensity: rng() * 10 - 2 },
       });

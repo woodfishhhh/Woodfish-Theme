@@ -58,6 +58,20 @@ class PropertyInvariantsTest {
             assertEquals(Color.RED.getRGB(), CssGradient.colorAt(single, t));
         }
 
+        // Explicit regression for positionAt NaN and overflow inputs (R1 P2)
+        for (double[] args : new double[][] {
+                {0, 0, 10, 0, Double.NaN, 0},
+                {0, 0, 10, 0, 0, Double.NaN},
+                {Double.NaN, 0, 10, 0, 5, 0},
+                {0, 0, 1e200, 1e200, 1e100, 1e100},
+                {0, 0, 1e10, 0, 1e308, 0},
+                {0, 0, 1e10, 0, -1e308, 0},
+                {0, 0, Double.POSITIVE_INFINITY, 0, 5, 0},
+        }) {
+            double pos = CssGradient.positionAt(args[0], args[1], args[2], args[3], args[4], args[5]);
+            assertTrue(Double.isFinite(pos) && pos >= 0 && pos <= 1, "positionAt must be finite in [0, 1]: " + pos);
+        }
+
         for (int i = 0; i < 300; i++) {
             double x = (rng.nextDouble() - 0.5) * 1000;
             double y = (rng.nextDouble() - 0.5) * 1000;

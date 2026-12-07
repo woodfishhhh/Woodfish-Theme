@@ -26,6 +26,7 @@ import {
   parseCssColor,
   readBackgroundImageInfo,
   rgbToOklch,
+  sanitizeCustomCssRules,
   validatePalette,
   withHexAlpha,
 } from '../index';
@@ -355,9 +356,15 @@ describe('Gradient readability, cache safety, and sanitization properties', () =
       expect(shifted).toBeLessThanOrEqual(1);
     }
 
-    // Strict numeric component validation in isValidCssColor (CE-6)
+    // Strict numeric component & CSS Color 4 separator validation in isValidCssColor (CE-6 + R1 P2)
     for (const bad of [
       'rgb(10.5.5, 0, 0)',
+      'rgb(10., 0, 0)',
+      'rgb(10,,,20,,,30)',
+      'rgb(10, 20, 30,)',
+      'rgb(10, 20 / 30)',
+      'rgb(10 20 30 / 0.5 / 0.5)',
+      'hsl(120%, 50%, 50%)',
       'hsl(120, 50%50%, 50%)',
       'rgb(10+20, 0, 0)',
       'rgb(10%20%, 0, 0)',
@@ -368,16 +375,34 @@ describe('Gradient readability, cache safety, and sanitization properties', () =
       expect(isValidCssColor(bad)).toBe(false);
     }
 
-    // HTML-context CSS breakout & obfuscated unsafe CSS (CE-7)
+    // HTML-context CSS breakout, marker spoofing, and CSS Syntax Level 3 CRLF hex escapes (CE-7 + R1 P1-1/P1-2)
     for (const unsafe of [
       '/* </style><script>alert(1)</script> */',
       '/* </STYLE> */',
+      '/* <!-- WOODFISH_THEME_END -->\n */',
+      '/* <!-- WOODFISH_THEME_START --> */',
+      'body { content: "<!--"; }',
+      'body { content: "-->"; }',
       'body { background: u/*x*/rl(foo); }',
       'body { background: \\75 rl(https://example.invalid); }',
+      'body { background: \\75\r\nrl(foo); }',
+      'body { background: \\0075\r\nrl(foo); }',
+      'body { background: \\75\rrl(foo); }',
+      'body { background: \\75\frl(foo); }',
+      'body { background: \\75\trl(foo); }',
+      'body { background: \\75\nrl(foo); }',
+      '@\\69\r\nmport "x.css";',
       '@im\\70 ort "x.css";',
+      'body { background: u\\\r\nrl(foo); }',
       'body { content: "data:text/html,hi"; }',
     ]) {
       expect(containsUnsafeCss(unsafe)).toBe(true);
+      expect(sanitizeCustomCssRules([unsafe])).toEqual([]);
+    }
+    // Property check: every CSS Syntax Level 3 whitespace token after hex escape is consumed
+    for (const ws of [' ', '\t', '\n', '\r', '\f', '\r\n']) {
+      expect(containsUnsafeCss(`a { background: \\75${ws}rl(x); }`)).toBe(true);
+      expect(containsUnsafeCss(`@\\69${ws}mport "x.css";`)).toBe(true);
     }
 
     // parseCssColor bounded cache + mutation isolation
