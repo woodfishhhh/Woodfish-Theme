@@ -72,6 +72,7 @@ export default [
     // Renderer and client UI code runs in host pages (VS Code workbench, Codex app, dsh).
     files: [
       'apps/*/browser/**/*.ts',
+      'apps/site/src/**/*.ts',
       'packages/renderer-runtime/src/**/*.ts',
       'apps/chatgpt-app/src/renderer/**/*.ts',
       'apps/dsh-web/src/renderer/**/*.ts',
@@ -98,6 +99,6 @@ export default [
     },
   },
   {
-    ignores: ['**/out/', '**/plugin/', '**/node_modules/', '**/*.js', ...TEST_FILES],
+    ignores: ['**/out/', '**/dist/', '**/plugin/', '**/node_modules/', '**/*.js', ...TEST_FILES],
   },
 ];

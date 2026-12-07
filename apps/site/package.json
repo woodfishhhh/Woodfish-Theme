@@ -1,0 +1,28 @@
+{
+  "name": "@woodfish/site",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Interactive OKLCH color, gradient and effect lab for Woodfish Theme.",
+  "license": "MIT",
+  "dependencies": {
+    "@woodfish/renderer-runtime": "workspace:*",
+    "@woodfish/theme-core": "workspace:*"
+  },
+  "devDependencies": {
+    "fast-check": "^4.1.1",
+    "vite": "^6.3.5",
+    "vitest": "^3.2.4"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "compile": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
+    "format": "prettier --write \"src/**/*.ts\"",
+    "format:check": "prettier --check \"src/**/*.ts\"",
+    "lint": "eslint src",
+    "test": "node scripts/run-tests.mjs",
+    "verify": "pnpm compile && pnpm format:check && pnpm lint && pnpm test && pnpm build"
+  }
+}
