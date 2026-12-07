@@ -67,6 +67,7 @@ export class StageCanvasEffects {
     this.ctx = canvas.getContext('2d');
     this.options = { ...options };
     this.resize();
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
   }
 
   public updateOptions(next: CanvasEffectOptions): void {
@@ -201,6 +202,7 @@ export class StageCanvasEffects {
 
   public dispose(): void {
     this.disposed = true;
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
@@ -209,6 +211,18 @@ export class StageCanvasEffects {
     this.particles = [];
     this.clearCanvas();
   }
+
+  private onVisibilityChange = (): void => {
+    if (this.disposed || document.hidden || this.options.reducedMotion) return;
+    const hasStream =
+      this.streamHost !== null &&
+      this.streamHost.isConnected &&
+      this.streamTextNode !== null &&
+      !this.streamPaused;
+    if (hasStream || this.trails.size > 0 || this.particles.length > 0) {
+      this.wake();
+    }
+  };
 
   private spawnBurst(x: number, y: number): void {
     const colors =

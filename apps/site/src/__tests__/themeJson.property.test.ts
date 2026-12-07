@@ -107,6 +107,21 @@ describe('VS Code theme JSON/JSONC parser property & security invariants', () =>
     expect(parsed.a).toBe(1);
   });
 
+  it('replaces block comments with whitespace so adjacent tokens never merge', () => {
+    const stripped = stripJsonc('{"x":1/*c*/2}');
+    expect(stripped).toBe('{"x":1 2}');
+    const res = parseVscodeThemeJson('{"colors":{"editor.background":"#112233"},"x":1/*c*/2}');
+    expect(res.ok).toBe(false);
+    expect(res.errorCode).toBe('invalid-json');
+  });
+
+  it('rejects JSON containing only a name and zero valid color entries', () => {
+    const res = parseVscodeThemeJson('{"name":"OnlyNameNoColors"}');
+    expect(res.ok).toBe(false);
+    expect(res.extractedCount).toBe(0);
+    expect(res.errorCode).toBe('no-colors');
+  });
+
   it('parses both built-in sample VS Code JSONC fixtures cleanly', () => {
     const darkRes = parseVscodeThemeJson(SAMPLE_VSCODE_JSON_DARK_MODERN);
     expect(darkRes.ok).toBe(true);

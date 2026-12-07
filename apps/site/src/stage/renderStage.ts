@@ -17,6 +17,16 @@ import { CODEX_SNIPPET_LINES, CODEX_STREAM_TEXT, CodeLine, SAMPLE_CODE_LINES } f
 
 const TOKEN_SELECTOR = '.wf-code-after .wf-code-token';
 
+/** Escapes HTML special characters for safe interpolation when plain text is rendered. */
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export function buildStageOverlayCss(state: LabState, palette: WoodfishPalette): string {
   const parts: string[] = [];
   const effectiveGradient = state.gradient && state.compare !== 'before';
@@ -196,8 +206,10 @@ function renderVscodeStage(
   editorArea.className = `vscode-code-area${state.compare === 'split' ? ' is-split' : ''}`;
 
   let caretEl: HTMLElement | null = null;
+  let statusCursorEl: HTMLElement | null = null;
+  let initialActiveRow: HTMLElement | null = null;
 
-  const moveCaretToRow = (row: HTMLElement): void => {
+  const placeCaretAtRow = (row: HTMLElement, emitTrail: boolean): void => {
     if (!caretEl) return;
     const allRows = editorArea.querySelectorAll('.wf-code-row');
     allRows.forEach((r) => r.classList.remove('is-active-line'));
@@ -208,14 +220,29 @@ function renderVscodeStage(
     if (!content || !pane) return;
     const contentRect = content.getBoundingClientRect();
     const paneRect = pane.getBoundingClientRect();
-    const targetX = Math.min(contentRect.width + 44, paneRect.width - 18);
+    if (paneRect.width <= 0 || contentRect.height <= 0) return;
+
+    const targetX = Math.max(
+      36,
+      Math.min(contentRect.right - paneRect.left + 2, paneRect.width - 14)
+    );
     const targetY = contentRect.top - paneRect.top;
     const h = Math.max(18, contentRect.height);
 
+    caretEl.style.transition = emitTrail ? '' : 'none';
     caretEl.style.height = `${h}px`;
     caretEl.style.transform = `translate3d(${targetX.toFixed(1)}px, ${targetY.toFixed(1)}px, 0)`;
+    caretEl.style.opacity = '1';
 
-    onCaretMove(paneRect.left + targetX, contentRect.top, h);
+    if (statusCursorEl) {
+      const lineNum = Number(row.dataset.lineIndex ?? '10') + 1;
+      const colNum = (content.textContent?.length ?? 0) + 1;
+      statusCursorEl.textContent = `Ln ${lineNum}, Col ${colNum}`;
+    }
+
+    if (emitTrail) {
+      onCaretMove(paneRect.left + targetX, contentRect.top, h);
+    }
   };
 
   if (state.compare === 'split') {
@@ -239,14 +266,15 @@ function renderVscodeStage(
     singlePane.className = `single-code-pane ${state.compare === 'before' ? 'wf-code-before' : 'wf-code-after'}`;
 
     const codeLines = createCodeLinesEl(SAMPLE_CODE_LINES, palette, (_idx, row) => {
-      moveCaretToRow(row);
+      placeCaretAtRow(row, true);
     });
+    initialActiveRow = codeLines.querySelector<HTMLElement>('.wf-code-row.is-active-line');
 
     caretEl = document.createElement('div');
     caretEl.className = 'wf-rainbow-caret';
     caretEl.style.width = `${state.caretWidth}px`;
     caretEl.style.backgroundImage = cursorGrad;
-    caretEl.style.transform = 'translate3d(268px, 210px, 0)';
+    caretEl.style.opacity = '0';
     caretEl.style.height = '20px';
 
     // Compact frosted completion card (hover / IntelliSense preview)
@@ -269,28 +297,51 @@ function renderVscodeStage(
     editorArea.appendChild(singlePane);
   }
 
-  // Status bar
+  // Status bar (external palette.label set via textContent, never innerHTML)
   const flags = [state.gradient ? 'A' : '', state.glow ? 'G' : '', 'C', state.bg ? 'F' : '']
     .filter(Boolean)
     .join(' ');
   const statusbar = document.createElement('div');
   statusbar.className = 'vscode-statusbar';
-  statusbar.innerHTML = `
-    <div class="status-left">
-      <span class="status-pill">${palette.label}</span>
-      <span>TypeScript</span>
-      <span>UTF-8</span>
-    </div>
-    <div class="status-right">
-      <span>Ln 11, Col 38</span>
-      <span class="status-woodfish">Woodfish ${state.compare === 'before' ? 'off' : 'on'} · ${flags}</span>
-    </div>
-  `;
+
+  const statusLeft = document.createElement('div');
+  statusLeft.className = 'status-left';
+  const statusPill = document.createElement('span');
+  statusPill.className = 'status-pill';
+  statusPill.textContent = palette.label;
+  const statusLang = document.createElement('span');
+  statusLang.textContent = 'TypeScript';
+  const statusEnc = document.createElement('span');
+  statusEnc.textContent = 'UTF-8';
+  statusLeft.append(statusPill, statusLang, statusEnc);
+
+  const statusRight = document.createElement('div');
+  statusRight.className = 'status-right';
+  const initialActiveCol =
+    (SAMPLE_CODE_LINES[10]?.reduce((sum, span) => sum + span.text.length, 0) ?? 0) + 1;
+  const statusPos = document.createElement('span');
+  statusPos.textContent = `Ln 11, Col ${initialActiveCol}`;
+  statusCursorEl = statusPos;
+  const statusWf = document.createElement('span');
+  statusWf.className = 'status-woodfish';
+  statusWf.textContent = `Woodfish ${state.compare === 'before' ? 'off' : 'on'} · ${flags}`;
+  statusRight.append(statusPos, statusWf);
+
+  statusbar.append(statusLeft, statusRight);
 
   editor.append(tabBar, editorArea);
   body.append(sidebar, editor);
   frame.append(titlebar, body, statusbar);
   root.appendChild(frame);
+
+  if (initialActiveRow && caretEl) {
+    const activeRow = initialActiveRow;
+    requestAnimationFrame(() => {
+      if (activeRow.isConnected) {
+        placeCaretAtRow(activeRow, false);
+      }
+    });
+  }
 
   return {
     caretEl,
@@ -514,11 +565,15 @@ function renderTerminalStage(root: HTMLElement, summary: ActiveThemeSummary): Re
     </div>
     <div class="term-line"><span style="color:${a[6]}">~/woodfish-theme</span><span style="color:${palette.ui.accent}"> &gt; </span><span>woodfish status</span></div>
     <div class="term-status-out">
-      <div><span style="color:${a[2]}">OK</span> palette=${palette.label} (${palette.type})</div>
+      <div><span style="color:${a[2]}">OK</span> palette=<span class="term-palette-label"></span> (${palette.type})</div>
       <div><span style="color:${a[4]}">INFO</span> foreground contrast=${summary.fgContrast.toFixed(2)}:1 · anchorHue=${Math.round(summary.anchorHue)}deg</div>
       <div><span style="color:${a[3]}">WARN</span> terminal palette uses 24-bit ANSI without shaders</div>
     </div>
   `;
+  const termPaletteLabel = body.querySelector<HTMLElement>('.term-palette-label');
+  if (termPaletteLabel) {
+    termPaletteLabel.textContent = palette.label;
+  }
 
   const ansiStrip = document.createElement('div');
   ansiStrip.className = 'term-ansi-strip';

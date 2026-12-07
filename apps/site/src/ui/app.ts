@@ -95,6 +95,7 @@ export class WoodfishLabApp {
   private reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   private softBgCache = new Map<number, string>();
   private softBgSource: HTMLImageElement | null = null;
+  private urlSyncTimer: number | null = null;
 
   private stageViewportEl: HTMLElement | null = null;
   private stageCanvasEl: HTMLCanvasElement | null = null;
@@ -178,7 +179,7 @@ export class WoodfishLabApp {
     const prevReveal = this.state.revealStyle;
 
     this.state = normalizeLabState({ ...this.state, ...patch });
-    this.syncUrl();
+    this.scheduleUrlSync();
 
     if (options?.rebuildShell || this.state.lang !== prevLang) {
       this.renderShell();
@@ -198,7 +199,21 @@ export class WoodfishLabApp {
     this.applyAll(stageChanged);
   }
 
+  private scheduleUrlSync(): void {
+    if (this.urlSyncTimer !== null) {
+      window.clearTimeout(this.urlSyncTimer);
+    }
+    this.urlSyncTimer = window.setTimeout(() => {
+      this.urlSyncTimer = null;
+      this.syncUrl();
+    }, 120);
+  }
+
   private syncUrl(): void {
+    if (this.urlSyncTimer !== null) {
+      window.clearTimeout(this.urlSyncTimer);
+      this.urlSyncTimer = null;
+    }
     const query = encodeUrlState(this.state);
     const nextUrl = `${window.location.pathname}?${query}${window.location.hash}`;
     try {
@@ -264,7 +279,6 @@ export class WoodfishLabApp {
     doc.dataset.embed = this.state.embed ? '1' : '0';
     doc.lang = this.state.lang === 'zh' ? 'zh-CN' : 'en';
 
-    const bgParsed = parseCssColor(palette.ui.bg);
     const accentParsed = parseCssColor(palette.ui.accent);
     const accentFg =
       accentParsed && contrastRatio(accentParsed, { r: 16, g: 20, b: 30 }) >= 4.5
@@ -275,22 +289,18 @@ export class WoodfishLabApp {
     doc.style.setProperty('--site-bg-alt', palette.ui.bgAlt);
     doc.style.setProperty('--site-bg-deep', palette.ui.bgDeep);
     doc.style.setProperty('--site-bg-widget', palette.ui.bgWidget);
-    doc.style.setProperty('--site-border', palette.ui.border);
     doc.style.setProperty('--site-fg', palette.ui.fg);
     doc.style.setProperty('--site-fg-muted', palette.ui.fgMuted);
     doc.style.setProperty('--site-fg-subtle', palette.ui.fgSubtle);
     doc.style.setProperty('--site-line-highlight', palette.ui.lineHighlight);
-    doc.style.setProperty('--site-selection', palette.ui.selection);
     doc.style.setProperty('--site-accent', palette.ui.accent);
     doc.style.setProperty('--site-accent-2', palette.ui.accent2);
     doc.style.setProperty('--site-accent-fg', accentFg);
     doc.style.setProperty('--site-tab-gradient', palette.meta.tabBorderGradient);
     doc.style.setProperty('--site-badge-gradient', palette.meta.activityBadgeGradient);
     doc.style.setProperty('--stage-bg-image', `url("${caiyunUrl}")`);
-    doc.style.setProperty('--stage-bg-opacity', this.state.bg ? String(this.state.bgOpacity) : '0');
     doc.style.setProperty('--stage-bg-mask', `${formatCssNumber(this.state.bgMask * 100)}%`);
     doc.style.setProperty('--stage-bg-saturate', `${this.state.bgSaturate}%`);
-    doc.style.setProperty('--stage-bg-blur', `${this.state.bgBlur}px`);
     doc.style.setProperty(
       '--stage-bg-veil',
       `${formatCssNumber((1 - (this.state.bg ? this.state.bgOpacity : 0)) * 100)}%`
@@ -300,14 +310,12 @@ export class WoodfishLabApp {
       this.state.squircle ? String(this.state.squircleScale) : '1'
     );
     doc.style.setProperty('--wf-ring-face', palette.type === 'light' ? '#FFFFFF' : '#10142A');
-    doc.style.setProperty('--wf-ring-face-hover', palette.type === 'light' ? '#EEF0F7' : '#171C36');
     doc.style.setProperty(
       '--wf-ring-stops',
       palette.type === 'light'
         ? '#e5432f, #ee7a1a, #e3a600, #1fa463, #109fa2, #3b6cf0, #7a52f0, #e5432f'
         : '#ff5f4e, #ff9b3d, #ffd25e, #4fd18b, #38c6c8, #5b8cff, #9b7bff, #ff5f4e'
     );
-    doc.style.setProperty('--site-is-light', bgParsed && palette.type === 'light' ? '1' : '0');
   }
 
   private applyAll(rerenderStage: boolean): void {
@@ -687,6 +695,16 @@ export class WoodfishLabApp {
         value: this.state.bgBlur,
         format: (v) => `${Math.round(v)}px`,
         onChange: (v) => this.setState({ bgBlur: v }),
+      }),
+      this.makeRangeControl({
+        id: 'ctrl-bg-saturate',
+        label: copy.lblBgSaturate,
+        min: 100,
+        max: 250,
+        step: 5,
+        value: this.state.bgSaturate,
+        format: (v) => `${Math.round(v)}%`,
+        onChange: (v) => this.setState({ bgSaturate: v }),
       })
     );
 

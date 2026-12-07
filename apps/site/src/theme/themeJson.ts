@@ -39,7 +39,7 @@ export interface ParsedVscodeThemeResult {
   ok: boolean;
   draft: CustomThemeDraft;
   extractedCount: number;
-  errorCode?: 'empty' | 'too-large' | 'invalid-json' | 'not-object';
+  errorCode?: 'empty' | 'too-large' | 'invalid-json' | 'not-object' | 'no-colors';
 }
 
 export interface TokenGradientMetric {
@@ -135,6 +135,7 @@ export function stripJsonc(input: string): string {
       i += 2;
       while (i + 1 < len && !(input[i] === '*' && input[i + 1] === '/')) i += 1;
       i = Math.min(len, i + 2);
+      out += ' ';
       continue;
     }
 
@@ -272,13 +273,12 @@ export function parseVscodeThemeJson(
   }
 
   const next: CustomThemeDraft = { ...safeFallback };
-  let extractedCount = 0;
+  let colorCount = 0;
 
   if (typeof parsed.name === 'string') {
     const cleanName = sanitizeDraftName(parsed.name, '');
     if (cleanName) {
       next.name = cleanName;
-      extractedCount += 1;
     }
   }
 
@@ -293,15 +293,15 @@ export function parseVscodeThemeJson(
       safeHex(colors['textLink.foreground']);
     if (bg) {
       next.bg = bg;
-      extractedCount += 1;
+      colorCount += 1;
     }
     if (fg) {
       next.fg = fg;
-      extractedCount += 1;
+      colorCount += 1;
     }
     if (accent) {
       next.accent = accent;
-      extractedCount += 1;
+      colorCount += 1;
     }
   }
 
@@ -318,15 +318,24 @@ export function parseVscodeThemeJson(
       if (role && !foundRoles.has(role)) {
         next[role] = color;
         foundRoles.add(role);
-        extractedCount += 1;
+        colorCount += 1;
       }
     }
   }
 
+  if (colorCount === 0) {
+    return {
+      ok: false,
+      draft: safeFallback,
+      extractedCount: 0,
+      errorCode: 'no-colors',
+    };
+  }
+
   return {
-    ok: extractedCount > 0,
+    ok: true,
     draft: normalizeCustomDraft(next),
-    extractedCount,
+    extractedCount: colorCount,
   };
 }
 

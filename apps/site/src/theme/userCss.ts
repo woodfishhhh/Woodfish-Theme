@@ -40,7 +40,9 @@ export function buildUserCss(inputState: LabState, palette: WoodfishPalette): st
     `  --woodfish-caret-trail-follow-theme: ${state.trailFollowTheme ? 1 : 0};`,
     `  --woodfish-stream-cursor-width: ${formatCssNumber(state.caretWidth)}px;`,
     `  --woodfish-text-reveal-style: ${state.revealStyle};`,
-    `  --woodfish-typing-particles-count: ${state.particles ? 8 : 0};`,
+    state.particles
+      ? '  --woodfish-typing-particles-count: 8;'
+      : '  /* typing-particles disabled: toggle off in host settings (min count is 1) */',
     '}',
   ];
 

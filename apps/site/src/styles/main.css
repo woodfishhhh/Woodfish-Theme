@@ -33,12 +33,10 @@
   --site-bg-alt: #161d29;
   --site-bg-deep: #111722;
   --site-bg-widget: #222b3d;
-  --site-border: rgba(208, 215, 228, 0.14);
   --site-fg: #d0d7e4;
   --site-fg-muted: #9aa2af;
   --site-fg-subtle: #70798b;
   --site-line-highlight: rgba(208, 215, 228, 0.06);
-  --site-selection: rgba(234, 205, 97, 0.22);
   --site-accent: #eacd61;
   --site-accent-2: #ea618e;
   --site-accent-fg: #10141e;
@@ -46,13 +44,11 @@
   --site-badge-gradient: linear-gradient(135deg, #eacd61, #ea618e);
   --stage-bg-image: none;
   --stage-bg-soft: none;
-  --stage-bg-opacity: 0.15;
   --stage-bg-mask: 35%;
   --stage-bg-saturate: 150%;
   --stage-bg-veil: 85%;
   --wf-radius-scale: 1.78;
   --wf-ring-face: #10142a;
-  --wf-ring-face-hover: #171c36;
   --wf-ring-stops: #ff5f4e, #ff9b3d, #ffd25e, #4fd18b, #38c6c8, #5b8cff, #9b7bff, #ff5f4e;
   --font-sans:
     'Inter', 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui,
@@ -425,6 +421,7 @@ button {
   background-size: auto, cover;
   background-position: center, center;
   background-repeat: no-repeat;
+  filter: saturate(var(--stage-bg-saturate, 150%));
 }
 
 .stage-viewport {

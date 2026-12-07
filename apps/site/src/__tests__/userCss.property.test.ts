@@ -1,5 +1,13 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import fc from 'fast-check';
-import { WOODFISH_PALETTES, containsUnsafeCss } from '@woodfish/theme-core';
+import {
+  WOODFISH_PALETTES,
+  containsUnsafeCss,
+  effectValuesFromCss,
+  normalizeEffectManifest,
+} from '@woodfish/theme-core';
 import { SQUIRCLE_SHAPES } from '@woodfish/renderer-runtime';
 import { getCopy } from '../i18n/copy';
 import {
@@ -64,6 +72,12 @@ describe('user.css safety guard & 7-host config invariants', () => {
         expect(css).toContain('--woodfish-caret-trail-length:');
         expect(css).not.toContain('NaN');
         expect(css).not.toContain('Infinity');
+        expect(css).not.toContain('--woodfish-typing-particles-count: 0');
+        if (state.particles) {
+          expect(css).toContain('--woodfish-typing-particles-count: 8;');
+        } else {
+          expect(css).not.toContain('--woodfish-typing-particles-count:');
+        }
       }),
       { numRuns: 200 }
     );
@@ -90,5 +104,38 @@ describe('user.css safety guard & 7-host config invariants', () => {
         expect(cfg.snippet).not.toMatch(forbidden);
       }
     }
+  });
+
+  it('aligns typing-particles CSS output with theme-core effect manifest semantics', () => {
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    const manifestPath = path.resolve(
+      __dirname,
+      '../../../../packages/effects/builtin/typing-particles/effect.json'
+    );
+    const manifest = normalizeEffectManifest(JSON.parse(fs.readFileSync(manifestPath, 'utf8')));
+
+    const parseCssVars = (css: string): Map<string, string> => {
+      const vars = new Map<string, string>();
+      for (const match of css.matchAll(/(--woodfish-[a-z0-9-]+)\s*:\s*([^;]+);/g)) {
+        vars.set(match[1], match[2].trim());
+      }
+      return vars;
+    };
+
+    const enabledState = normalizeLabState({ ...DEFAULT_LAB_STATE, particles: true });
+    const enabledVars = parseCssVars(
+      buildUserCss(enabledState, resolveActivePalette(enabledState))
+    );
+    expect(
+      effectValuesFromCss('typing-particles', manifest, (name) => enabledVars.get(name) ?? '')
+    ).toEqual({ count: 8 });
+
+    const disabledState = normalizeLabState({ ...DEFAULT_LAB_STATE, particles: false });
+    const disabledCss = buildUserCss(disabledState, resolveActivePalette(disabledState));
+    const disabledVars = parseCssVars(disabledCss);
+    expect(disabledVars.has('--woodfish-typing-particles-count')).toBe(false);
+    expect(
+      effectValuesFromCss('typing-particles', manifest, (name) => disabledVars.get(name) ?? '')
+    ).toEqual({});
   });
 });
