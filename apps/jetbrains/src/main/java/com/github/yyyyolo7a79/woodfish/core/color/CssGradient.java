@@ -27,8 +27,9 @@ public final class CssGradient {
 
     public static double positionAt(double x0, double y0, double x1, double y1, double x, double y) {
         double dx = x1 - x0, dy = y1 - y0, lenSq = dx * dx + dy * dy;
-        if (!(lenSq > 0)) return 0.5;
+        if (!(lenSq > 0) || !Double.isFinite(lenSq)) return 0.5;
         double t = ((x - x0) * dx + (y - y0) * dy) / lenSq;
+        if (!Double.isFinite(t)) return Double.isNaN(t) ? 0.5 : (t > 0 ? 1 : 0);
         return t <= 0 ? 0 : t >= 1 ? 1 : t;
     }
 

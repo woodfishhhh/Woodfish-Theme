@@ -34,15 +34,18 @@ export function sanitizeEnum<T extends string>(
 }
 
 const UNSAFE_CSS_PATTERN =
-  /<\/?script\b|<\/style\b|@import\b|url\s*\(|(?:-webkit-)?image-set\s*\(|\bimage\s*\(|(?:https?|data|file|ftp|blob):/i;
+  /<\/?script\b|<\/style\b|<!--|-->|WOODFISH_THEME_(?:START|END)|@import\b|url\s*\(|(?:-webkit-)?image-set\s*\(|\bimage\s*\(|(?:https?|data|file|ftp|blob):/i;
 
 export function containsUnsafeCss(value: string): boolean {
   if (UNSAFE_CSS_PATTERN.test(value)) return true;
+  // Follow CSS Syntax Level 3 §3.3 input preprocessing (\r\n, \r, \f -> \n) before comment
+  // stripping and §4.3.7 escape decoding so \75\r\nrl(...) and @\69\r\nmport cannot bypass checks.
   const normalized = value
+    .replace(/\r\n|\r|\f/g, '\n')
     .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/\\(?:\r\n|[\n\r\f])/g, '')
+    .replace(/\\\n/g, '')
     .replace(
-      /\\([0-9a-f]{1,6})(?:[ \t\r\n\f])?|\\([^\r\n\f])/gi,
+      /\\([0-9a-f]{1,6})[ \t\n]?|\\([^\n])/gi,
       (_m, hex: string | undefined, esc: string | undefined) => {
         if (!hex) return esc ?? '';
         const cp = Number.parseInt(hex, 16);

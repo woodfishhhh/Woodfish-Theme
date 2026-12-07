@@ -27,16 +27,23 @@ function validateAlpha(component: string | undefined, numeric: number | undefine
   return numeric !== undefined && numeric >= 0 && numeric <= max;
 }
 
-const NUMERIC_COMPONENT = /^[+-]?(?:\d+\.?\d*|\.\d+)%?$/;
+const NUMERIC_COMPONENT = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)%?$/;
 
 function isValidFunctionalColor(value: string): boolean {
-  const match = /^(rgba?|hsla?)\((.*)\)$/i.exec(value);
-  if (!match || !/^[\d+\-.,%/.\s]+$/.test(match[2])) return false;
-  const components = match[2]
-    .replace(/\s*\/\s*/, ',')
-    .replace(/\s+/g, ',')
-    .split(',')
-    .filter(Boolean);
+  const match = /^(rgba?|hsla?)\(\s*([^()]+?)\s*\)$/i.exec(value);
+  if (!match) return false;
+  const body = match[2];
+  let components: string[];
+  if (body.includes(',')) {
+    if (body.includes('/')) return false;
+    components = body.split(/\s*,\s*/);
+  } else {
+    const slashParts = body.split(/\s*\/\s*/);
+    if (slashParts.length > 2) return false;
+    const channels = slashParts[0].split(/\s+/);
+    if (channels.length !== 3) return false;
+    components = slashParts.length === 2 ? [...channels, slashParts[1]] : channels;
+  }
   const fn = match[1].toLowerCase();
   const expected = fn.endsWith('a') ? 4 : components.length;
   if (components.length < 3 || components.length > 4 || expected !== components.length) {
@@ -54,6 +61,7 @@ function isValidFunctionalColor(value: string): boolean {
     );
   }
   return (
+    !components[0].endsWith('%') &&
     numeric[1] >= 0 &&
     numeric[1] <= 100 &&
     components[1].endsWith('%') &&

@@ -1,10 +1,6 @@
 export const WOODFISH_MARKER_START = '<!-- WOODFISH_THEME_START -->';
 export const WOODFISH_MARKER_END = '<!-- WOODFISH_THEME_END -->';
 
-const BLOCK_SOURCE = `${WOODFISH_MARKER_START}[\\s\\S]*?${WOODFISH_MARKER_END}`;
-const WOODFISH_BLOCK_PATTERN = new RegExp(BLOCK_SOURCE, 'g');
-const BLOCK_WITH_TRAILING_NEWLINE = new RegExp(`${BLOCK_SOURCE}\\r?\\n`, 'g');
-const BLOCK_WITH_LEADING_NEWLINE = new RegExp(`\\r?\\n?${BLOCK_SOURCE}`, 'g');
 const STYLE_TAG_PATTERN = /<style\b[^>]*>[\s\S]*?<\/style>/gi;
 const LINK_TAG_PATTERN = /<link\b[^>]*>/gi;
 const LEGACY_CONTEXT = ['bearded theme', 'bearded%20theme', 'woodfish-theme'];
@@ -58,14 +54,32 @@ export function removeKnownLegacyWoodfishPayloads(
 }
 
 export function hasWoodfishPayload(htmlContent: string): boolean {
-  WOODFISH_BLOCK_PATTERN.lastIndex = 0;
-  return WOODFISH_BLOCK_PATTERN.test(htmlContent);
+  const start = htmlContent.indexOf(WOODFISH_MARKER_START);
+  return start !== -1 && htmlContent.lastIndexOf(WOODFISH_MARKER_END) > start;
 }
 
 export function removeWorkbenchPayload(htmlContent: string): string {
-  return hasWoodfishPayload(htmlContent)
-    ? htmlContent.replace(BLOCK_WITH_TRAILING_NEWLINE, '').replace(BLOCK_WITH_LEADING_NEWLINE, '')
-    : htmlContent;
+  const start = htmlContent.indexOf(WOODFISH_MARKER_START);
+  const end = htmlContent.lastIndexOf(WOODFISH_MARKER_END);
+  if (start === -1 || end <= start) return htmlContent;
+  const afterEnd = end + WOODFISH_MARKER_END.length;
+  if (htmlContent[afterEnd] === '\r' && htmlContent[afterEnd + 1] === '\n') {
+    return htmlContent.slice(0, start) + htmlContent.slice(afterEnd + 2);
+  }
+  if (htmlContent[afterEnd] === '\n') {
+    return htmlContent.slice(0, start) + htmlContent.slice(afterEnd + 1);
+  }
+  let removeFrom = start;
+  if (
+    removeFrom >= 2 &&
+    htmlContent[removeFrom - 2] === '\r' &&
+    htmlContent[removeFrom - 1] === '\n'
+  ) {
+    removeFrom -= 2;
+  } else if (removeFrom >= 1 && htmlContent[removeFrom - 1] === '\n') {
+    removeFrom -= 1;
+  }
+  return htmlContent.slice(0, removeFrom) + htmlContent.slice(afterEnd);
 }
 
 export function injectWorkbenchPayload(htmlContent: string, payload: string): string {
