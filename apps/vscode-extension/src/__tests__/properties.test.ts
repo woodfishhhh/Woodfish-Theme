@@ -85,14 +85,16 @@ describe('VS Code workbenchPatcher & multi-platform export properties', () => {
     const rng = makeRng(0x5e71);
     for (let i = 0; i < 60; i += 1) {
       const norm = normalizeRuntimeSettings({
-        overlay: { enabled: rng() > 0.2 },
-        squircleCorners: { enabled: rng() > 0.3 },
-        syntaxGradient: {
+        overlay: {
           enabled: rng() > 0.2,
           hueShift: (rng() - 0.5) * 400,
           lightnessDelta: (rng() - 0.5) * 2,
           neutralChroma: (rng() - 0.5) * 2,
           angle: rng() * 720 - 180,
+        },
+        squircleCorners: { enabled: rng() > 0.3 },
+        syntaxGradient: {
+          enabled: rng() > 0.2,
           customRules: ['/* </style><script>x</script> */', '.valid { opacity: 1; }'],
         },
         glow: { enabled: rng() > 0.2, intensity: rng() * 10 - 2 },
