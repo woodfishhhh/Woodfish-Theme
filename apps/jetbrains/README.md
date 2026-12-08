@@ -29,8 +29,8 @@ See the [host notes](../../docs/hosts/jetbrains.md) and the [color comparison](.
 
 **Release zip.**
 
-1. Download `woodfish-theme-jetbrains-8.5.0.zip` from the
-   [GitHub Release](https://github.com/woodfishhhh/Woodfish-Theme/releases/tag/v8.5.0).
+1. Download `woodfish-theme-jetbrains-8.5.1.zip` from the
+   [GitHub Release](https://github.com/woodfishhhh/Woodfish-Theme/releases/tag/v8.5.1).
 2. In the IDE open `Settings | Plugins | ⚙ | Install Plugin from Disk…` and pick the zip.
 
 Either way, restart if the IDE asks, then choose a Woodfish theme in `Settings | Appearance & Behavior | Appearance`.

@@ -8,6 +8,16 @@
 > 从 4.x 开始，Woodfish Theme 进入 integrated runtime 时代，主路径是内置 workbench 注入。
 > 旧版本 (3.x 及更早) 的记录保留历史事实，其中出现的 Custom CSS / 外部 Loader 相关描述仅代表当时实现。
 
+## [8.5.1] - 2026-12-08
+
+### 修复 / Fixes
+
+- **Windows 复用旧 PID 导致 Codex 守护进程误判存活并退出的根因修复（[#49](https://github.com/woodfishhhh/Woodfish-Theme/issues/49)）**：此前 `codex-daemon.json` 与 `codex-state.json` 仅通过 `process.kill(pid, 0)` 判断进程存活，Windows 重启或异常退出后旧 PID 被无关进程复用时，自启动守护进程会误判已运行而直接退出。现新增跨平台进程身份核验（Windows 采用零模块 .NET `System.Management.ManagementObjectSearcher` WMI 探针、15 秒冷启动超时与 `tasklist.exe` 兜底，零 `wmic.exe` 依赖；Linux 零子进程读取 `/proc/<pid>/cmdline`；macOS/POSIX 使用 `ps` 解析可执行路径与命令行），严格核验 Woodfish 独立可执行文件、Node/tsx 与 Electron（`ELECTRON_RUN_AS_NODE=1`）宿主进程，排除外壳进程（`conhost.exe` / `cmd.exe`）、短生命周期子命令与无关进程。
+- **启动自动恢复、原子写入重试与停止侧防误杀**：启动路径遇到已退出、PID 复用或损坏的旧状态文件时自动清理并恢复，同时为 `writeFileAtomic` 的 `fs.renameSync` 增加针对 `EPERM` / `EBUSY` / `EACCES` 瞬态文件锁的有界退避重试；停止路径（`stopDaemon` / `stopWatcher`）严格实施防误杀保护，仅终止已通过身份核验的 Woodfish 守护/监听进程，绝不向复用的无关 PID 发送终止信号。
+- **VS Code 扩展侧 Codex 守护进程恢复逻辑同步**：`apps/vscode-extension` 中的 `restartCodexDaemonIfStopped` 同步升级为零模块 .NET WMI 进程身份核验与 `tasklist.exe` 兜底规则（含对 Kiro 等编辑器的宿主可执行名识别及 `CommandLineToArgvW` 含单引号路径解析），保持 CLI 与扩展侧判定一致。
+- **核心色彩数学、渲染缓存与不变式加固**：优化 OKLCH 色域边界映射（Halley 收敛与 `gamutCusp` 边界保护）、有界隔离缓存及各宿主构建/渲染热路径性能，补充跨宿主属性测试与 `docs/invariants.md` 回归基线，并新增在线 OKLCH 配色与效果交互演示站（`apps/site`）。
+- **English Summary**: Fixed Windows PID reuse causing the Codex autostart daemon to misidentify an unrelated process as a live daemon and exit ([#49](https://github.com/woodfishhhh/Woodfish-Theme/issues/49)) by introducing cross-platform process identity verification (zero-module .NET WMI probe with 15s cold-start timeout, `tasklist.exe` fallback, and zero `wmic.exe` dependency on Windows; `/proc` on Linux; `ps` on macOS/POSIX); added automatic recovery from stale/reused/corrupted state files, bounded retry on transient Windows rename locks in `writeFileAtomic`, strict stop-side protection against killing unverified/reused PIDs, and synced the same verification logic into the VS Code extension's `restartCodexDaemonIfStopped`; also included OKLCH gamut/cache hardening, cross-host property-based invariant coverage, and the interactive OKLCH & effects playground site.
+
 ## [8.5.0] - 2026-12-06
 
 ### 改进与修复 / Improvements & Fixes
