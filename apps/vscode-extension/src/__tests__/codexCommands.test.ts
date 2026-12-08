@@ -244,8 +244,28 @@ describe('codexCli helpers', () => {
         stdout: '"kiro.exe","8881","Console","1","40,000 K"\r\n',
       }),
     });
+    expect(seenScript).toContain('ManagementObjectSearcher');
+    expect(seenScript).not.toContain('Get-CimInstance');
     expect(seenScript).not.toContain('-ErrorAction SilentlyContinue');
     expect(emptyAliveKiro).toBe(true);
+
+    // 1b. WF1 encoded .NET WMI output parses Woodfish daemon and null CommandLine accurately.
+    const b64 = (s: string): string => `b64:${Buffer.from(s, 'utf8').toString('base64')}`;
+    expect(
+      await verifyWindowsDaemonPidAsync(8880, {
+        signalCheck: () => 'alive',
+        runCimScript: async () => ({
+          error: null,
+          stdout: [
+            'WF1',
+            '8880',
+            b64('woodfish.exe'),
+            b64("C:\\Users\\O'Brien\\AppData\\Local\\Woodfish\\woodfish.exe"),
+            b64("C:\\Users\\O'Brien\\AppData\\Local\\Woodfish\\woodfish.exe codex daemon"),
+          ].join('\t'),
+        }),
+      })
+    ).toBe(true);
 
     // 2. CIM error falling back to tasklist detects obvious non-candidate PID reuse (svchost.exe).
     const cimErrReused = await verifyWindowsDaemonPidAsync(8882, {

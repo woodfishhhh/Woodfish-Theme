@@ -149,7 +149,7 @@ const EVAL_FLAGS = new Set(['-e', '--eval', '-p', '--print', '-c', '--check']);
 
 /** Grace window when comparing OS process creation time against recorded `startedAt`. */
 const CREATION_CLOCK_SKEW_MS = 60_000;
-const WINDOWS_PROBE_TIMEOUT_MS = 8_000;
+const WINDOWS_PROBE_TIMEOUT_MS = 15_000;
 const UNIX_PROBE_TIMEOUT_MS = 5_000;
 
 export function isValidPid(value: unknown): value is number {
@@ -545,12 +545,39 @@ export function parseTasklistImageName(stdout: string, expectedPid: number): str
   return null;
 }
 
-interface CimProcessRecord {
+interface WinProcessRecord {
   ProcessId?: number;
   Name?: string | null;
   ExecutablePath?: string | null;
   CommandLine?: string | null;
   CreationDate?: string | null;
+}
+
+function decodeProbeField(field: string | undefined): string | null {
+  if (!field || field === '-') return null;
+  if (field.startsWith('b64:')) {
+    return Buffer.from(field.slice(4), 'base64').toString('utf8');
+  }
+  return field;
+}
+
+export function parseWindowsProbeOutput(output: string): WinProcessRecord {
+  const trimmed = output.trim();
+  if (trimmed.startsWith('WF1\t')) {
+    const parts = trimmed.split('\t');
+    if (parts.length < 6) {
+      throw new Error('Windows 进程探针输出字段不完整');
+    }
+    const pid = Number(parts[1]);
+    return {
+      ProcessId: isValidPid(pid) ? pid : undefined,
+      Name: decodeProbeField(parts[2]),
+      ExecutablePath: decodeProbeField(parts[3]),
+      CommandLine: decodeProbeField(parts[4]),
+      CreationDate: parts[5] === '-' ? null : parts[5],
+    };
+  }
+  return JSON.parse(trimmed) as WinProcessRecord;
 }
 
 export interface WindowsProbeDeps {
@@ -560,8 +587,9 @@ export interface WindowsProbeDeps {
 }
 
 /**
- * Windows process probe using native PowerShell `Get-CimInstance Win32_Process` (no `wmic.exe`,
- * `windowsHide: true`, validated positive integer PID) with a `tasklist.exe` fallback when WMI fails.
+ * Windows process probe using zero-module .NET `System.Management.ManagementObjectSearcher`
+ * (no `wmic.exe`, no `CimCmdlets` or `ConvertTo-Json` module import, `windowsHide: true`,
+ * validated positive integer PID) with a `tasklist.exe` fallback when WMI fails.
  */
 export function probeWindowsProcess(pid: number, deps: WindowsProbeDeps = {}): ProcessProbeResult {
   if (!isValidPid(pid)) {
@@ -577,19 +605,24 @@ export function probeWindowsProcess(pid: number, deps: WindowsProbeDeps = {}): P
   }
 
   const psRunner = deps.psRunner ?? runPowerShell;
-  // Do NOT pass `-ErrorAction SilentlyContinue` here: `$ErrorActionPreference = 'Stop'` must
-  // surface WMI/CIM failures into the catch block so `tasklist.exe` fallback runs, whereas a
-  // genuinely nonexistent PID still returns `$null` with exit code 0.
+  // Query Win32_Process directly via .NET ManagementObjectSearcher to avoid cold-loading
+  // CimCmdlets / Microsoft.PowerShell.Utility modules on startup or slow CI runners.
+  // Never pass `-ErrorAction SilentlyContinue`: WMI failures must surface into the catch block
+  // so `tasklist.exe` fallback runs, while a genuinely nonexistent PID returns empty output.
   const script = [
-    `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"`,
-    'if ($null -ne $p) {',
-    '  [pscustomobject]@{',
-    '    ProcessId = $p.ProcessId',
-    '    Name = $p.Name',
-    '    ExecutablePath = $p.ExecutablePath',
-    '    CommandLine = $p.CommandLine',
-    "    CreationDate = if ($p.CreationDate) { $p.CreationDate.ToUniversalTime().ToString('o') } else { $null }",
-    '  } | ConvertTo-Json -Compress',
+    `$searcher = New-Object System.Management.ManagementObjectSearcher("SELECT ProcessId, Name, ExecutablePath, CommandLine, CreationDate FROM Win32_Process WHERE ProcessId = ${pid}")`,
+    'try {',
+    '  foreach ($p in $searcher.Get()) {',
+    '    $enc = [Text.Encoding]::UTF8',
+    "    $n = if ($null -ne $p['Name']) { 'b64:' + [Convert]::ToBase64String($enc.GetBytes([string]$p['Name'])) } else { '-' }",
+    "    $e = if ($null -ne $p['ExecutablePath']) { 'b64:' + [Convert]::ToBase64String($enc.GetBytes([string]$p['ExecutablePath'])) } else { '-' }",
+    "    $c = if ($null -ne $p['CommandLine']) { 'b64:' + [Convert]::ToBase64String($enc.GetBytes([string]$p['CommandLine'])) } else { '-' }",
+    "    $cd = if ($null -ne $p['CreationDate']) { [System.Management.ManagementDateTimeConverter]::ToDateTime([string]$p['CreationDate']).ToUniversalTime().ToString('o') } else { '-' }",
+    '    [Console]::WriteLine("WF1`t$([int]$p[\'ProcessId\'])`t$n`t$e`t$c`t$cd")',
+    '    break',
+    '  }',
+    '} finally {',
+    '  $searcher.Dispose()',
     '}',
   ].join('\n');
 
@@ -603,9 +636,9 @@ export function probeWindowsProcess(pid: number, deps: WindowsProbeDeps = {}): P
       if (recheck === 'eperm') {
         return { status: 'access-denied', reason: 'EPERM' };
       }
-      throw new Error('Get-CimInstance 返回空输出但目标进程仍在运行');
+      throw new Error('Win32_Process 查询返回空输出但目标进程仍在运行');
     }
-    const parsed = JSON.parse(output) as CimProcessRecord;
+    const parsed = parseWindowsProbeOutput(output);
     return {
       status: 'found',
       info: {

@@ -295,6 +295,40 @@ export interface VerifyWindowsDaemonDeps {
   runTasklist?: (pid: number) => Promise<{ error: Error | null; stdout: string }>;
 }
 
+function decodeProbeField(field: string | undefined): string | null {
+  if (!field || field === '-') {
+    return null;
+  }
+  if (field.startsWith('b64:')) {
+    return Buffer.from(field.slice(4), 'base64').toString('utf8');
+  }
+  return field;
+}
+
+function parseWindowsDaemonProbeOutput(output: string): {
+  Name?: string | null;
+  ExecutablePath?: string | null;
+  CommandLine?: string | null;
+} {
+  const trimmed = output.trim();
+  if (trimmed.startsWith('WF1\t')) {
+    const parts = trimmed.split('\t');
+    if (parts.length < 5) {
+      throw new Error('Windows daemon probe output incomplete');
+    }
+    return {
+      Name: decodeProbeField(parts[2]),
+      ExecutablePath: decodeProbeField(parts[3]),
+      CommandLine: decodeProbeField(parts[4]),
+    };
+  }
+  return JSON.parse(trimmed) as {
+    Name?: string | null;
+    ExecutablePath?: string | null;
+    CommandLine?: string | null;
+  };
+}
+
 function defaultRunCimScript(script: string): Promise<{ error: Error | null; stdout: string }> {
   const scriptFile = path.join(
     os.tmpdir(),
@@ -317,7 +351,7 @@ function defaultRunCimScript(script: string): Promise<{ error: Error | null; std
         '-File',
         scriptFile,
       ],
-      { encoding: 'utf8', windowsHide: true, timeout: 8000 },
+      { encoding: 'utf8', windowsHide: true, timeout: 15000 },
       (error, stdout) => {
         fs.rmSync(scriptFile, { force: true });
         resolve({ error: error ?? null, stdout: stdout ?? '' });
@@ -369,14 +403,24 @@ export async function verifyWindowsDaemonPidAsync(
     return true;
   };
 
-  // Do NOT pass `-ErrorAction SilentlyContinue` so WMI/CIM failures trigger tasklist fallback.
+  // Query Win32_Process via zero-module .NET ManagementObjectSearcher to avoid cold-loading
+  // CimCmdlets / ConvertTo-Json modules; never pass `-ErrorAction SilentlyContinue`.
   const script = [
     "$ErrorActionPreference = 'Stop'",
     "$ProgressPreference = 'SilentlyContinue'",
     '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-    `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"`,
-    'if ($null -ne $p) {',
-    '  [pscustomobject]@{ Name = $p.Name; ExecutablePath = $p.ExecutablePath; CommandLine = $p.CommandLine } | ConvertTo-Json -Compress',
+    `$searcher = New-Object System.Management.ManagementObjectSearcher("SELECT ProcessId, Name, ExecutablePath, CommandLine FROM Win32_Process WHERE ProcessId = ${pid}")`,
+    'try {',
+    '  foreach ($p in $searcher.Get()) {',
+    '    $enc = [Text.Encoding]::UTF8',
+    "    $n = if ($null -ne $p['Name']) { 'b64:' + [Convert]::ToBase64String($enc.GetBytes([string]$p['Name'])) } else { '-' }",
+    "    $e = if ($null -ne $p['ExecutablePath']) { 'b64:' + [Convert]::ToBase64String($enc.GetBytes([string]$p['ExecutablePath'])) } else { '-' }",
+    "    $c = if ($null -ne $p['CommandLine']) { 'b64:' + [Convert]::ToBase64String($enc.GetBytes([string]$p['CommandLine'])) } else { '-' }",
+    '    [Console]::WriteLine("WF1`t$([int]$p[\'ProcessId\'])`t$n`t$e`t$c")',
+    '    break',
+    '  }',
+    '} finally {',
+    '  $searcher.Dispose()',
     '}',
   ].join('\n');
 
@@ -393,11 +437,7 @@ export async function verifyWindowsDaemonPidAsync(
     return fallbackTasklist();
   }
   try {
-    const parsed = JSON.parse(trimmed) as {
-      Name?: string | null;
-      ExecutablePath?: string | null;
-      CommandLine?: string | null;
-    };
+    const parsed = parseWindowsDaemonProbeOutput(trimmed);
     if (parsed.CommandLine === null || parsed.CommandLine === undefined) {
       const exeBase = baseNameLower(parsed.ExecutablePath || parsed.Name);
       return exeBase ? isCandidateHostExecutableName(exeBase) : false;

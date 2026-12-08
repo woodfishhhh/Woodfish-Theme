@@ -22,6 +22,7 @@ import {
   parseDaemonState,
   parsePosixPsCommand,
   parseTasklistImageName,
+  parseWindowsProbeOutput,
   probeLinuxProcess,
   probePosixProcess,
   probeWindowsProcess,
@@ -631,20 +632,24 @@ describe('cross-platform process probes (unit)', () => {
     ).toEqual({ status: 'access-denied', reason: 'EPERM' });
     expect(psCalled).toBe(0);
 
-    // Normal CIM JSON response: must NOT pass -ErrorAction SilentlyContinue (P1-1).
+    // Normal zero-module .NET WMI response: must NOT use wmic, Get-CimInstance, or SilentlyContinue.
     const found = probeWindowsProcess(8888, {
       signalCheck: () => 'alive',
       psRunner: (script) => {
-        expect(script).toContain('ProcessId=8888');
+        expect(script).toContain('ProcessId = 8888');
+        expect(script).toContain('ManagementObjectSearcher');
         expect(script).not.toContain('wmic');
+        expect(script).not.toContain('Get-CimInstance');
         expect(script).not.toContain('SilentlyContinue');
-        return JSON.stringify({
-          ProcessId: 8888,
-          Name: 'woodfish.exe',
-          ExecutablePath: 'C:\\Local\\woodfish.exe',
-          CommandLine: '"C:\\Local\\woodfish.exe" codex daemon',
-          CreationDate: '2026-12-08T01:00:00.0000000Z',
-        });
+        const b64 = (s: string): string => `b64:${Buffer.from(s, 'utf8').toString('base64')}`;
+        return [
+          'WF1',
+          '8888',
+          b64('woodfish.exe'),
+          b64('C:\\Local\\woodfish.exe'),
+          b64('"C:\\Local\\woodfish.exe" codex daemon'),
+          '2026-12-08T01:00:00.0000000Z',
+        ].join('\t');
       },
     });
     expect(found).toEqual({
@@ -656,6 +661,16 @@ describe('cross-platform process probes (unit)', () => {
         commandLine: '"C:\\Local\\woodfish.exe" codex daemon',
         createdAt: '2026-12-08T01:00:00.0000000Z',
       },
+    });
+
+    // WF1 decoder handles UTF-8 paths and null (`-`) fields accurately.
+    const b64Utf8 = `b64:${Buffer.from("C:\\用户\\O'Brien\\woodfish.exe", 'utf8').toString('base64')}`;
+    expect(parseWindowsProbeOutput(`WF1\t8891\t-\t${b64Utf8}\t-\t-`)).toEqual({
+      ProcessId: 8891,
+      Name: null,
+      ExecutablePath: "C:\\用户\\O'Brien\\woodfish.exe",
+      CommandLine: null,
+      CreationDate: null,
     });
 
     // Empty CIM output while process is STILL alive must NOT return not-found; it must fall back
@@ -1089,7 +1104,7 @@ describe('end-to-end daemon & watcher stale-PID recovery and stop safety', () =>
 const describeWin32 = process.platform === 'win32' ? describe : describe.skip;
 
 describeWin32('live Windows process probe self-test', () => {
-  it('inspects current Node process with windowsHide and rejects it as a Woodfish daemon', () => {
+  it('inspects current Node process via .NET WMI with windowsHide and rejects it as a Woodfish daemon', () => {
     const live = probeWindowsProcess(process.pid);
     expect(live.status).toBe('found');
     if (live.status === 'found') {
@@ -1103,5 +1118,5 @@ describeWin32('live Windows process probe self-test', () => {
 
     const nonexistent = probeWindowsProcess(2147483640);
     expect(nonexistent).toEqual({ status: 'not-found' });
-  });
+  }, 25_000);
 });
