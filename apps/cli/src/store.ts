@@ -4,6 +4,7 @@ import * as path from 'path';
 import { CodexSettings, normalizeCodexSettings } from '@woodfish/chatgpt-app';
 import { ensureEffects, hasLegacyEffectSettings } from './codex/effects';
 import { WoodfishPaths } from './paths';
+import { ParsedStateResult, isRecordObject, isValidPid } from './platform/processIdentity';
 
 export function sha256(data: Buffer | string): string {
   return createHash('sha256').update(data).digest('hex');
@@ -101,10 +102,64 @@ export interface WatcherState {
   startedAt: string;
   /** sha256 of the overlay bundle the watcher injects; a new CLI build restarts it. */
   bundleSha256?: string;
+  role?: 'codex-watch' | 'codex-daemon';
+  processCreatedAt?: string;
+  executableName?: string;
+}
+
+export function parseWatcherState(
+  raw: unknown
+): Exclude<ParsedStateResult<WatcherState>, { status: 'missing' }> {
+  if (!isRecordObject(raw)) {
+    return { status: 'invalid', reason: '内容不是 JSON 对象' };
+  }
+  if (!isValidPid(raw.pid)) {
+    return { status: 'invalid', reason: 'PID 不是有效的正整数' };
+  }
+  if (
+    typeof raw.port !== 'number' ||
+    !Number.isInteger(raw.port) ||
+    raw.port < 1 ||
+    raw.port > 65535
+  ) {
+    return { status: 'invalid', reason: '端口无效' };
+  }
+  return {
+    status: 'ok',
+    state: {
+      pid: raw.pid,
+      port: raw.port,
+      startedAt: typeof raw.startedAt === 'string' ? raw.startedAt : '',
+      ...(typeof raw.bundleSha256 === 'string' ? { bundleSha256: raw.bundleSha256 } : {}),
+      ...(raw.role === 'codex-watch' || raw.role === 'codex-daemon' ? { role: raw.role } : {}),
+      ...(typeof raw.processCreatedAt === 'string'
+        ? { processCreatedAt: raw.processCreatedAt }
+        : {}),
+      ...(typeof raw.executableName === 'string' ? { executableName: raw.executableName } : {}),
+    },
+  };
+}
+
+export function readWatcherStateResult(paths: WoodfishPaths): ParsedStateResult<WatcherState> {
+  let text: string;
+  try {
+    text = fs.readFileSync(paths.stateFile, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { status: 'missing' };
+    }
+    return { status: 'invalid', reason: `读取失败：${(error as Error).message}` };
+  }
+  try {
+    return parseWatcherState(JSON.parse(text));
+  } catch (error) {
+    return { status: 'invalid', reason: `JSON 损坏：${(error as Error).message}` };
+  }
 }
 
 export function loadWatcherState(paths: WoodfishPaths): WatcherState | undefined {
-  return readJson<WatcherState>(paths.stateFile);
+  const parsed = readWatcherStateResult(paths);
+  return parsed.status === 'ok' ? parsed.state : undefined;
 }
 
 export function saveWatcherState(paths: WoodfishPaths, state: WatcherState | undefined): void {

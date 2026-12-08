@@ -37,9 +37,14 @@ import {
 } from '../codex/effects';
 import { loadUserScriptBundle } from '../inject/payload';
 import { loadSettings, loadWatcherState, migrateSettings, saveSettings } from '../store';
-import { CommandContext, CommandError, EXIT, installPrivateCopy, isProcessAlive } from './context';
+import { CommandContext, CommandError, EXIT, installPrivateCopy } from './context';
 import { removeAutostart } from './autostart';
-import { readOverlayStates, restartForNativeTheme, stopInjectCommand } from './inject';
+import {
+  isWatcherAlive,
+  readOverlayStates,
+  restartForNativeTheme,
+  stopInjectCommand,
+} from './inject';
 
 const MODE_LABELS: Readonly<Record<ManagedChangeId, string>> = {
   dark: '深色主题',
@@ -313,7 +318,7 @@ async function collectStatus(context: CommandContext): Promise<StatusReport> {
     running: Boolean(state?.main),
     debugPort: port,
     debugPortAlive: port ? await isDebugPortAlive(port, context.fetchImpl) : false,
-    watcher: watcher ? { ...watcher, alive: isProcessAlive(watcher.pid) } : null,
+    watcher: watcher ? { ...watcher, alive: isWatcherAlive(context) } : null,
     nativeTheme: listNativeThemeManifests(context.paths).map(({ id, value, appliedAt }) => ({
       id,
       value,

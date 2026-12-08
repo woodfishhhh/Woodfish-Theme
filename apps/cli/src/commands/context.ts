@@ -4,6 +4,7 @@ import * as path from 'path';
 import { Io } from '../cli/io';
 import { WoodfishPaths } from '../paths';
 import { CodexPlatform } from '../platform';
+import { ProcessProbe, isValidPid, probeProcess } from '../platform/processIdentity';
 
 export interface CommandContext {
   paths: WoodfishPaths;
@@ -13,6 +14,10 @@ export interface CommandContext {
   nodePath: string;
   electronRunAsNode?: boolean;
   fetchImpl?: typeof fetch;
+  /** Optional process probe override for deterministic tests. */
+  probeProcess?: ProcessProbe;
+  /** Optional process terminator override for deterministic tests. */
+  killProcess?: (pid: number) => void;
 }
 
 export const EXIT = {
@@ -119,10 +124,25 @@ export async function pickFreePort(random: () => number = Math.random): Promise<
 }
 
 export function isProcessAlive(pid: number): boolean {
+  if (!isValidPid(pid)) return false;
   try {
     process.kill(pid, 0);
     return true;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
+}
+
+export function getProcessProbe(context: CommandContext): ProcessProbe {
+  return context.probeProcess ?? probeProcess;
+}
+
+export function terminateProcess(context: CommandContext, pid: number): void {
+  if (!isValidPid(pid) || pid === process.pid) return;
+  const killer =
+    context.killProcess ??
+    ((targetPid: number): void => {
+      process.kill(targetPid);
+    });
+  killer(pid);
 }

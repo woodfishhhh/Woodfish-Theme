@@ -57,8 +57,13 @@ import type { CommandDeps } from '../commands/types';
 import { COMMANDS } from '../constants/commands';
 
 // The commands above use the mocked runner; the helpers are tested for real.
-const { codexCliError, codexCliUnsupported, locateCodexCli, restartCodexDaemonIfStopped } =
-  jest.requireActual<typeof import('../services/codexCli')>('../services/codexCli');
+const {
+  codexCliError,
+  codexCliUnsupported,
+  isWoodfishDaemonCommandLine,
+  locateCodexCli,
+  restartCodexDaemonIfStopped,
+} = jest.requireActual<typeof import('../services/codexCli')>('../services/codexCli');
 
 const deps = { extensionContext: { extensionPath: 'C:\\ext' } } as unknown as CommandDeps;
 const ok = { code: 0, stdout: '', stderr: '' };
@@ -158,18 +163,75 @@ describe('codexCli helpers', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('restarts the daemon task only when it ran on this editor and is gone', () => {
+  it('verifies Woodfish daemon command lines accurately', () => {
+    expect(
+      isWoodfishDaemonCommandLine(
+        'C:\\Users\\a\\AppData\\Local\\Woodfish\\woodfish.exe',
+        '"C:\\Users\\a\\AppData\\Local\\Woodfish\\woodfish.exe" codex daemon'
+      )
+    ).toBe(true);
+    expect(
+      isWoodfishDaemonCommandLine(
+        'C:\\Users\\a\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe',
+        '"C:\\Users\\a\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe" "C:\\Users\\a\\AppData\\Local\\Woodfish\\woodfish.js" codex daemon'
+      )
+    ).toBe(true);
+    expect(
+      isWoodfishDaemonCommandLine(
+        'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+        '"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --type=renderer'
+      )
+    ).toBe(false);
+    expect(
+      isWoodfishDaemonCommandLine(
+        'C:\\Windows\\System32\\conhost.exe',
+        'conhost.exe --headless "C:\\Users\\a\\AppData\\Local\\Woodfish\\woodfish.exe" codex daemon'
+      )
+    ).toBe(false);
+    expect(
+      isWoodfishDaemonCommandLine(
+        'C:\\Users\\a\\AppData\\Local\\Woodfish\\woodfish.exe',
+        '"C:\\Users\\a\\AppData\\Local\\Woodfish\\woodfish.exe" codex status'
+      )
+    ).toBe(false);
+  });
+
+  it('restarts the daemon task when gone, self-PID, corrupted, or reused by another process', async () => {
     const runtime = fs.mkdtempSync(path.join(os.tmpdir(), 'woodfish-run-'));
     const env = { WOODFISH_RUNTIME_DIR: runtime };
     const start = jest.fn();
-    expect(restartCodexDaemonIfStopped(env, start, 'win32')).toBe(false);
+    expect(restartCodexDaemonIfStopped(env, start, 'win32', () => true)).toBe(false);
     fs.writeFileSync(path.join(runtime, 'woodfish.cmd'), '');
+
+    // Verified live daemon (distinct PID such as process.ppid) -> do not restart.
+    const otherLivePid = process.ppid && process.ppid !== process.pid ? process.ppid : null;
+    if (otherLivePid !== null) {
+      fs.writeFileSync(
+        path.join(runtime, 'codex-daemon.json'),
+        JSON.stringify({ pid: otherLivePid })
+      );
+      expect(restartCodexDaemonIfStopped(env, start, 'win32', () => true)).toBe(false);
+      // Same live PID fails identity verification (reused by unrelated process) -> restart.
+      expect(restartCodexDaemonIfStopped(env, start, 'win32', () => false)).toBe(true);
+      expect(start).toHaveBeenCalledTimes(1);
+      // Async verification discovering PID reuse triggers restart without blocking.
+      expect(restartCodexDaemonIfStopped(env, start, 'win32', () => Promise.resolve(false))).toBe(
+        false
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(start).toHaveBeenCalledTimes(2);
+    }
+
+    // State pointing at current editor PID or corrupted JSON -> restart immediately.
+    const beforeSelf = start.mock.calls.length;
     fs.writeFileSync(path.join(runtime, 'codex-daemon.json'), JSON.stringify({ pid: process.pid }));
-    expect(restartCodexDaemonIfStopped(env, start, 'win32')).toBe(false);
+    expect(restartCodexDaemonIfStopped(env, start, 'win32', () => true)).toBe(true);
+    fs.writeFileSync(path.join(runtime, 'codex-daemon.json'), '{ corrupted');
+    expect(restartCodexDaemonIfStopped(env, start, 'win32', () => true)).toBe(true);
     fs.rmSync(path.join(runtime, 'codex-daemon.json'));
-    expect(restartCodexDaemonIfStopped(env, start, 'win32')).toBe(true);
-    expect(restartCodexDaemonIfStopped(env, start, 'darwin')).toBe(false);
-    expect(start).toHaveBeenCalledTimes(1);
+    expect(restartCodexDaemonIfStopped(env, start, 'win32', () => true)).toBe(true);
+    expect(restartCodexDaemonIfStopped(env, start, 'darwin', () => true)).toBe(false);
+    expect(start).toHaveBeenCalledTimes(beforeSelf + 3);
     fs.rmSync(runtime, { recursive: true, force: true });
   });
 });

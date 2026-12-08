@@ -1,4 +1,5 @@
 import { execFile } from 'child_process';
+import { randomBytes } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -69,13 +70,212 @@ export function codexCliError(result: CodexCliResult): string {
   return last.replace(/^错误：/, '') || `退出码 ${result.code}`;
 }
 
-function isAlive(pid: number): boolean {
+const WRAPPER_SHELLS = new Set([
+  'conhost.exe',
+  'cmd.exe',
+  'powershell.exe',
+  'pwsh.exe',
+  'schtasks.exe',
+  'explorer.exe',
+]);
+
+function isValidPid(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+function checkPidSignal(pid: number): 'alive' | 'not-found' | 'eperm' {
+  if (!isValidPid(pid)) {
+    return 'not-found';
+  }
   try {
     process.kill(pid, 0);
-    return true;
+    return 'alive';
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
+    return (error as NodeJS.ErrnoException).code === 'EPERM' ? 'eperm' : 'not-found';
   }
+}
+
+function tokenizeWinCommandLine(commandLine: string): string[] {
+  const tokens: string[] = [];
+  let current = '';
+  let inToken = false;
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < commandLine.length; i += 1) {
+    const ch = commandLine[i];
+    if (quote === '"') {
+      if (ch === '\\' && commandLine[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else if (ch === '"') {
+        quote = null;
+      } else {
+        current += ch;
+      }
+    } else if (quote === "'") {
+      if (ch === "'") {
+        quote = null;
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      inToken = true;
+    } else if (/\s/.test(ch)) {
+      if (inToken) {
+        tokens.push(current);
+        current = '';
+        inToken = false;
+      }
+    } else {
+      current += ch;
+      inToken = true;
+    }
+  }
+  if (inToken) {
+    tokens.push(current);
+  }
+  return tokens;
+}
+
+function baseNameLower(raw: string | null | undefined): string {
+  const normalized = (raw ?? '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+  const idx = normalized.lastIndexOf('/');
+  return (idx >= 0 ? normalized.slice(idx + 1) : normalized).toLowerCase();
+}
+
+const FLAGS_WITH_VALUE = new Set([
+  '-r',
+  '--require',
+  '--import',
+  '--loader',
+  '--experimental-loader',
+  '-C',
+  '--conditions',
+  '--env-file',
+  '--env-file-if-exists',
+]);
+
+/** Matches Woodfish standalone exe or Node/Electron host running `woodfish.js codex daemon`. */
+export function isWoodfishDaemonCommandLine(
+  executablePath: string | null | undefined,
+  commandLine: string | null | undefined
+): boolean {
+  const tokens = tokenizeWinCommandLine(commandLine ?? '');
+  if (tokens.length < 3) {
+    return false;
+  }
+  const exe = baseNameLower(executablePath || tokens[0]);
+  if (!exe || WRAPPER_SHELLS.has(exe)) {
+    return false;
+  }
+  if (
+    /^woodfish(?:[-._][a-z0-9._-]+)?(?:\.exe)?$/.test(exe) &&
+    tokens[1]?.toLowerCase() === 'codex' &&
+    tokens[2]?.toLowerCase() === 'daemon'
+  ) {
+    return true;
+  }
+  const isScriptToken = (token: string): boolean => {
+    const base = baseNameLower(token);
+    const normalized = token.replace(/\\/g, '/').toLowerCase();
+    return (
+      /^woodfish(?:\.(?:js|cjs|mjs))?$/.test(base) ||
+      normalized.endsWith('/apps/cli/src/cli.ts') ||
+      normalized.endsWith('/apps/cli/out/cli.js')
+    );
+  };
+  for (let i = 1; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    if (token === '--') {
+      const script = tokens[i + 1];
+      return Boolean(
+        script &&
+        isScriptToken(script) &&
+        tokens[i + 2]?.toLowerCase() === 'codex' &&
+        tokens[i + 3]?.toLowerCase() === 'daemon'
+      );
+    }
+    if (token === '-e' || token === '--eval' || token === '-p' || token === '--print') {
+      return false;
+    }
+    if (FLAGS_WITH_VALUE.has(token)) {
+      i += 1;
+      continue;
+    }
+    if (token.startsWith('-')) {
+      continue;
+    }
+    return (
+      isScriptToken(token) &&
+      tokens[i + 1]?.toLowerCase() === 'codex' &&
+      tokens[i + 2]?.toLowerCase() === 'daemon'
+    );
+  }
+  return false;
+}
+
+function verifyWindowsDaemonPidAsync(pid: number): Promise<boolean> {
+  if (!isValidPid(pid)) {
+    return Promise.resolve(false);
+  }
+  const scriptFile = path.join(
+    os.tmpdir(),
+    `woodfish-probe-${process.pid}-${randomBytes(6).toString('hex')}.ps1`
+  );
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    "$ProgressPreference = 'SilentlyContinue'",
+    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+    `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" -ErrorAction SilentlyContinue`,
+    'if ($null -ne $p) {',
+    '  [pscustomobject]@{ ExecutablePath = $p.ExecutablePath; CommandLine = $p.CommandLine } | ConvertTo-Json -Compress',
+    '}',
+  ].join('\n');
+  try {
+    fs.writeFileSync(scriptFile, `\uFEFF${script}`, { encoding: 'utf8', flag: 'wx' });
+  } catch {
+    return Promise.resolve(true);
+  }
+  return new Promise((resolve) => {
+    execFile(
+      'powershell.exe',
+      [
+        '-NoLogo',
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        scriptFile,
+      ],
+      { encoding: 'utf8', windowsHide: true, timeout: 8000 },
+      (error, stdout) => {
+        fs.rmSync(scriptFile, { force: true });
+        if (error) {
+          resolve(true);
+          return;
+        }
+        const trimmed = stdout.trim();
+        if (!trimmed) {
+          resolve(false);
+          return;
+        }
+        try {
+          const parsed = JSON.parse(trimmed) as {
+            ExecutablePath?: string | null;
+            CommandLine?: string | null;
+          };
+          if (parsed.CommandLine === null || parsed.CommandLine === undefined) {
+            resolve(false);
+            return;
+          }
+          resolve(isWoodfishDaemonCommandLine(parsed.ExecutablePath, parsed.CommandLine));
+        } catch {
+          resolve(true);
+        }
+      }
+    );
+  });
 }
 
 /** The CLI's runtime folder (`%LOCALAPPDATA%\Woodfish`): private copy, daemon state, logs. */
@@ -100,15 +300,19 @@ export function codexRunsOnEditor(
   }
 }
 
+export type DaemonPidVerifier = (pid: number) => boolean | Promise<boolean>;
+
 /**
  * VS Code's updater ends every process that runs its Code.exe, including the Codex daemon
  * 「为 Codex 启用 Woodfish」 runs on it (its batch file `woodfish.cmd` is the sign). When
- * the editor starts and the daemon is gone, the logon task is started again.
+ * the editor starts and the daemon is gone (or its recorded PID was reused by another process),
+ * the logon task is started again.
  */
 export function restartCodexDaemonIfStopped(
   env: NodeJS.ProcessEnv = process.env,
   startTask: () => void = startDaemonTask,
-  platform: NodeJS.Platform = process.platform
+  platform: NodeJS.Platform = process.platform,
+  verifyDaemonPid: DaemonPidVerifier = verifyWindowsDaemonPidAsync
 ): boolean {
   if (platform !== 'win32') {
     return false;
@@ -121,11 +325,26 @@ export function restartCodexDaemonIfStopped(
     const state = JSON.parse(
       fs.readFileSync(path.join(runtimeDir, 'codex-daemon.json'), 'utf8')
     ) as { pid?: unknown };
-    if (typeof state.pid === 'number' && isAlive(state.pid)) {
-      return false;
+    if (isValidPid(state.pid) && state.pid !== process.pid) {
+      const sig = checkPidSignal(state.pid);
+      if (sig === 'alive') {
+        const verified = verifyDaemonPid(state.pid);
+        if (typeof verified === 'boolean') {
+          if (verified) {
+            return false;
+          }
+        } else {
+          void verified.then((alive) => {
+            if (!alive) {
+              startTask();
+            }
+          });
+          return false;
+        }
+      }
     }
   } catch {
-    // No daemon has run yet, or `autostart off` removed its state: the task decides.
+    // No daemon has run yet, state is corrupted, or `autostart off` removed it: the task decides.
   }
   startTask();
   return true;

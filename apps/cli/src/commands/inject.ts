@@ -1,5 +1,6 @@
 import { spawn } from 'child_process';
 import * as fs from 'fs';
+import * as path from 'path';
 import { applyCodexSettingsPatch } from '@woodfish/chatgpt-app';
 import { RISK_TEXT, RISK_TEXT_SHA256 } from '../cli/consent';
 import { confirm } from '../cli/io';
@@ -20,9 +21,15 @@ import {
 import { startWatcher, watchFile } from '../inject/watcher';
 import { CodexInstallation, CodexPlatform, CodexRuntimeState } from '../platform';
 import {
+  decideProcessStop,
+  isVerifiedWoodfishProcess,
+  verifyRecordedProcess,
+} from '../platform/processIdentity';
+import {
   loadSettings,
   loadWatcherState,
   migrateSettings,
+  readWatcherStateResult,
   saveSettings,
   saveWatcherState,
   sha256,
@@ -32,10 +39,11 @@ import {
   CommandContext,
   CommandError,
   EXIT,
-  isProcessAlive,
+  getProcessProbe,
   pickFreePort,
   selfCommand,
   selfEnv,
+  terminateProcess,
   waitFor,
 } from './context';
 
@@ -137,16 +145,32 @@ function spawnWatcher(context: CommandContext, port: number): number {
   return child.pid;
 }
 
+export function isWatcherAlive(context: CommandContext): boolean {
+  const verification = verifyRecordedProcess(
+    readWatcherStateResult(context.paths),
+    'watcher',
+    getProcessProbe(context)
+  );
+  return isVerifiedWoodfishProcess(verification);
+}
+
 export function stopWatcher(context: CommandContext): void {
-  const state = loadWatcherState(context.paths);
-  if (state && isProcessAlive(state.pid)) {
+  const verification = verifyRecordedProcess(
+    readWatcherStateResult(context.paths),
+    'watcher',
+    getProcessProbe(context)
+  );
+  const decision = decideProcessStop(verification);
+  if (decision.action === 'kill' && verification.pid !== undefined) {
     try {
-      process.kill(state.pid);
+      terminateProcess(context, verification.pid);
     } catch {
       // Already gone.
     }
   }
-  saveWatcherState(context.paths, undefined);
+  if (decision.action === 'kill' || decision.action === 'cleanup-only') {
+    saveWatcherState(context.paths, undefined);
+  }
 }
 
 export async function readOverlayStates(
@@ -234,7 +258,7 @@ export async function launchCommand(
     watcher &&
     watcher.port === port &&
     watcher.bundleSha256 === bundleSha256 &&
-    isProcessAlive(watcher.pid)
+    isWatcherAlive(context)
   )) {
     stopWatcher(context);
     saveWatcherState(context.paths, {
@@ -242,6 +266,8 @@ export async function launchCommand(
       port,
       startedAt: new Date().toISOString(),
       bundleSha256,
+      role: 'codex-watch',
+      executableName: path.basename(context.nodePath || process.execPath),
     });
   }
 
@@ -316,11 +342,16 @@ export async function runWatcher(
   const onAbort = (): void => void watcher.stop().catch(() => undefined);
   if (signal?.aborted) onAbort();
   else signal?.addEventListener('abort', onAbort, { once: true });
+  const now = new Date();
+  const createdMs = now.getTime() - Math.max(0, Math.round(process.uptime() * 1000));
   saveWatcherState(context.paths, {
     pid: process.pid,
     port,
-    startedAt: new Date().toISOString(),
+    startedAt: now.toISOString(),
     bundleSha256: sha256(bundle),
+    role: process.argv.includes('daemon') ? 'codex-daemon' : 'codex-watch',
+    processCreatedAt: new Date(createdMs).toISOString(),
+    executableName: path.basename(process.execPath),
   });
   log(`监视进程已启动，端口 ${port}，已注入 ${watcher.pages()} 个窗口`);
   try {
@@ -395,8 +426,7 @@ export async function restartForNativeTheme(
   if (!installation) return;
   const state = platform.inspect(installation);
   if (!state.main) return context.io.out('下次启动 Codex 时生效。');
-  const watcher = loadWatcherState(context.paths);
-  const injected = Boolean(watcher && isProcessAlive(watcher.pid));
+  const injected = isWatcherAlive(context);
   if (!(await stopCodex(context, platform, installation, state, assumeYes, '为让配色生效，'))) {
     return context.io.out('配色将在 Codex 下次重启后生效。');
   }

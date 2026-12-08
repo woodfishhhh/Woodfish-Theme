@@ -2,9 +2,27 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { RISK_TEXT_SHA256 } from '../cli/consent';
 import { isDebugPortAlive } from '../cdp/http';
-import { readJson, writeJson, loadSettings, loadWatcherState } from '../store';
+import { loadSettings, readWatcherStateResult, writeJson } from '../store';
 import { CodexInstallation, CodexPlatform, CodexRuntimeState } from '../platform';
-import { CommandContext, CommandError, EXIT, installPrivateCopy, isProcessAlive } from './context';
+import {
+  ProcessProbe,
+  buildDaemonState,
+  checkPidSignal,
+  decideDaemonStartup,
+  decideProcessStop,
+  isVerifiedWoodfishProcess,
+  readDaemonStateFile,
+  verifyRecordedProcess,
+} from '../platform/processIdentity';
+import {
+  CommandContext,
+  CommandError,
+  EXIT,
+  getProcessProbe,
+  installPrivateCopy,
+  isProcessAlive,
+  terminateProcess,
+} from './context';
 import {
   ensureConsent,
   requireInstallation,
@@ -18,6 +36,7 @@ export const PORT_STARTUP_SECONDS = 45;
 const POLL_MS = 2000;
 export const IDLE_WATCH_POLL_MS = 15000;
 export const LEAVE_REVERIFY_MS = 90000;
+export const WATCHER_VERIFY_CACHE_MS = 30000;
 export const MAX_LOG_BYTES = 1024 * 1024;
 const LOG_STAT_CHECK_INTERVAL = 16;
 
@@ -41,11 +60,6 @@ export function decideDaemonAction(seen: DaemonObservation): DaemonAction {
   }
   if (seen.mainPid === seen.handledPid) return 'leave';
   return seen.ageSeconds !== null && seen.ageSeconds <= FRESH_START_SECONDS ? 'restart' : 'leave';
-}
-
-interface DaemonState {
-  pid: number;
-  startedAt: string;
 }
 
 export interface DaemonLogFs {
@@ -195,6 +209,7 @@ export interface DaemonCommandOptions {
   now?: () => number;
   signal?: AbortSignal;
   isProcessAlive?: (pid: number) => boolean;
+  probeProcess?: ProcessProbe;
   isDebugPortAlive?: (port: number, fetchImpl?: typeof fetch) => Promise<boolean>;
 }
 
@@ -203,6 +218,9 @@ export async function daemonCommand(
   options: DaemonCommandOptions = {}
 ): Promise<number> {
   const checkAlive = options.isProcessAlive ?? isProcessAlive;
+  const probe = options.probeProcess ?? getProcessProbe(context);
+  const useCustomAliveOnly =
+    Boolean(options.isProcessAlive) && !options.probeProcess && !context.probeProcess;
   const checkPort = options.isDebugPortAlive ?? isDebugPortAlive;
   const now = options.now ?? Date.now;
   const pollMs = options.pollMs ?? POLL_MS;
@@ -213,15 +231,19 @@ export async function daemonCommand(
     log('还没有同意调试端口的风险说明，常驻进程退出');
     return EXIT.consentRequired;
   }
-  const other = readJson<DaemonState>(context.paths.daemonStateFile);
-  if (other && other.pid !== process.pid && checkAlive(other.pid)) {
-    log(`常驻进程 ${other.pid} 已在运行，本进程退出`);
+  const existingDaemon = verifyRecordedProcess(
+    readDaemonStateFile(context.paths.daemonStateFile),
+    'daemon',
+    probe
+  );
+  const startup = decideDaemonStartup(existingDaemon);
+  if (startup.logMessage) {
+    log(startup.logMessage);
+  }
+  if (startup.action !== 'start') {
     return EXIT.ok;
   }
-  writeJson(context.paths.daemonStateFile, {
-    pid: process.pid,
-    startedAt: new Date().toISOString(),
-  });
+  writeJson(context.paths.daemonStateFile, buildDaemonState());
   log('常驻进程已启动');
 
   const platform = context.platform();
@@ -261,11 +283,31 @@ export async function daemonCommand(
 
   let handledPid: number | null = null;
   let steady: SteadyState | null = null;
+  let verifiedWatcher: { pid: number; startedAt: string; verifiedAt: number } | null = null;
   const isOtherWatcherAlive = (port: number | null): boolean => {
-    const w = loadWatcherState(context.paths);
-    return Boolean(
-      port !== null && w && w.pid !== process.pid && w.port === port && checkAlive(w.pid)
-    );
+    if (port === null) return false;
+    const parsed = readWatcherStateResult(context.paths);
+    if (parsed.status !== 'ok') {
+      verifiedWatcher = null;
+      return false;
+    }
+    const w = parsed.state;
+    if (w.pid === process.pid || w.port !== port) return false;
+    if (useCustomAliveOnly) {
+      return checkAlive(w.pid);
+    }
+    if (
+      verifiedWatcher &&
+      verifiedWatcher.pid === w.pid &&
+      verifiedWatcher.startedAt === w.startedAt &&
+      now() - verifiedWatcher.verifiedAt < WATCHER_VERIFY_CACHE_MS &&
+      checkPidSignal(w.pid) === 'alive'
+    ) {
+      return true;
+    }
+    const verified = isVerifiedWoodfishProcess(verifyRecordedProcess(parsed, 'watcher', probe));
+    verifiedWatcher = verified ? { pid: w.pid, startedAt: w.startedAt, verifiedAt: now() } : null;
+    return verified;
   };
 
   const checkSteady = async (): Promise<DaemonAction | null> => {
@@ -379,7 +421,8 @@ export async function daemonCommand(
     options.signal?.removeEventListener('abort', requestShutdown);
     naps.stop();
     try {
-      if (readJson<DaemonState>(context.paths.daemonStateFile)?.pid === process.pid) {
+      const latest = readDaemonStateFile(context.paths.daemonStateFile);
+      if (latest.status === 'ok' && latest.state.pid === process.pid) {
         fs.rmSync(context.paths.daemonStateFile, { force: true });
       }
     } catch {
@@ -389,16 +432,23 @@ export async function daemonCommand(
   return EXIT.ok;
 }
 
-function stopDaemon(context: CommandContext): void {
-  const state = readJson<DaemonState>(context.paths.daemonStateFile);
-  if (state && state.pid !== process.pid && isProcessAlive(state.pid)) {
+export function stopDaemon(context: CommandContext): void {
+  const verification = verifyRecordedProcess(
+    readDaemonStateFile(context.paths.daemonStateFile),
+    'daemon',
+    getProcessProbe(context)
+  );
+  const decision = decideProcessStop(verification);
+  if (decision.action === 'kill' && verification.pid !== undefined) {
     try {
-      process.kill(state.pid);
+      terminateProcess(context, verification.pid);
     } catch {
       // Already gone.
     }
   }
-  fs.rmSync(context.paths.daemonStateFile, { force: true });
+  if (decision.action === 'kill' || decision.action === 'cleanup-only') {
+    fs.rmSync(context.paths.daemonStateFile, { force: true });
+  }
 }
 
 export async function autostartCommand(
@@ -409,10 +459,14 @@ export async function autostartCommand(
   const platform = context.platform();
   if (mode === undefined) {
     const cmd = platform.readAutostart();
-    const daemon = readJson<DaemonState>(context.paths.daemonStateFile);
+    const daemon = verifyRecordedProcess(
+      readDaemonStateFile(context.paths.daemonStateFile),
+      'daemon',
+      getProcessProbe(context)
+    );
     context.io.out(cmd ? `自动恢复：已开启（${cmd}）` : '自动恢复：未开启');
     context.io.out(
-      `常驻进程：${daemon && isProcessAlive(daemon.pid) ? `${daemon.pid} 运行中` : '未运行'}`
+      `常驻进程：${isVerifiedWoodfishProcess(daemon) && daemon.pid !== undefined ? `${daemon.pid} 运行中` : '未运行'}`
     );
     return EXIT.ok;
   }

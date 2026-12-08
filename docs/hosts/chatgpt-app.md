@@ -102,7 +102,7 @@ VS Code 一侧在 1.144 的测试版里实测：工作台的 CSP 带 `require-tr
 
 结论：常驻进程从不改用户的快捷方式；它结束 Codex 时 Codex 还没出窗口（Codex 自己要 7 秒左右），所以用户看不到“闪一下”，只是窗口比原版晚 2～4 秒。慢得多的机器上 Codex 出窗口更晚，余量更大；如果 Codex 将来启动快到 2 秒内出窗口，才会重新看到一次闪烁。想完全省掉这次重启就用“Woodfish Codex”入口。
 
-`autostart off` 停止常驻进程、删除任务和空的 `\Woodfish\` 文件夹；`uninstall` 也会做这一步，并删掉“Woodfish Codex”开始菜单项。日志在 `%LOCALAPPDATA%\Woodfish\codex-daemon.log`（超过 1 MB 重新开始）。用 `taskkill /F` 结束常驻进程算任务失败，计划任务会在一分钟后把它拉起来（RestartCount 3）。
+`autostart off` 停止常驻进程、删除任务和空的 `\Woodfish\` 文件夹；`uninstall` 也会做这一步，并删掉“Woodfish Codex”开始菜单项。日志在 `%LOCALAPPDATA%\Woodfish\codex-daemon.log`（超过 1 MB 重新开始）。用 `taskkill /F` 结束常驻进程算任务失败，计划任务会在一分钟后把它拉起来（RestartCount 3）。常驻状态文件 `codex-daemon.json` 与监视状态文件 `codex-state.json` 在判活和停止前都会通过原生进程查询（Windows 用 `Get-CimInstance Win32_Process`，不依赖 `wmic.exe`，失败时降级 `tasklist.exe`）核验命令行身份：仅确认属于 Woodfish 对应角色才视作运行中或发送终止信号，遇到 Windows PID 复用、跨用户/高权限进程或损坏状态文件时会自动忽略并安全清理，既不死锁也不误杀无关进程。
 
 ### 编辑器运行时与单文件 exe 的坑
 

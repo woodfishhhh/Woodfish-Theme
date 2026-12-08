@@ -10,8 +10,8 @@ import { isDebugPortAlive } from '../cdp/http';
 import { ensureEffects, loadCodexEffects, userCssPath } from '../codex/effects';
 import { evaluateInMainWindows } from '../inject/pages';
 import { loadWatcherState, migrateSettings } from '../store';
-import { CommandContext, CommandError, EXIT, isProcessAlive, sleep } from './context';
-import { OverlayState, readOverlayStates } from './inject';
+import { CommandContext, CommandError, EXIT, sleep } from './context';
+import { OverlayState, isWatcherAlive, readOverlayStates } from './inject';
 
 type PageEffect = OverlayState['effects'][number];
 const STATE_LABELS: Readonly<Record<string, string>> = {
@@ -23,7 +23,7 @@ const STATE_LABELS: Readonly<Record<string, string>> = {
 
 async function livePort(context: CommandContext): Promise<number | null> {
   const watcher = loadWatcherState(context.paths);
-  if (!watcher || !isProcessAlive(watcher.pid)) return null;
+  if (!watcher || !isWatcherAlive(context)) return null;
   return (await isDebugPortAlive(watcher.port, context.fetchImpl)) ? watcher.port : null;
 }
 
