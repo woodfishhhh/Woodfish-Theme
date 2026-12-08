@@ -116,6 +116,8 @@ const CANDIDATE_HOST_EXECUTABLES = new Set([
   'antigravity.exe',
   'trae',
   'trae.exe',
+  'kiro',
+  'kiro.exe',
   'codium',
   'codium.exe',
   'vscodium',
@@ -215,38 +217,32 @@ export function buildDaemonState(
 }
 
 /**
- * Quote-aware command line tokenizer that preserves Windows backslashes inside paths while
- * supporting escaped double quotes (`\"`) and single-quoted tokens.
+ * Double-quote-aware command line tokenizer matching Win32 `CommandLineToArgvW` semantics:
+ * preserves Windows backslashes inside paths, handles escaped double quotes (`\"`), and treats
+ * single quotes (`'`) as literal characters so unquoted paths such as `C:\Users\O'Brien\...`
+ * are never corrupted.
  */
 export function tokenizeCommandLine(commandLine: string): string[] {
   const tokens: string[] = [];
   let current = '';
   let inToken = false;
-  let quote: '"' | "'" | null = null;
+  let inDoubleQuote = false;
 
   for (let i = 0; i < commandLine.length; i += 1) {
     const ch = commandLine[i];
-    if (quote === '"') {
+    if (inDoubleQuote) {
       if (ch === '\\' && commandLine[i + 1] === '"') {
         current += '"';
         i += 1;
       } else if (ch === '"') {
-        quote = null;
+        inDoubleQuote = false;
       } else {
         current += ch;
       }
       continue;
     }
-    if (quote === "'") {
-      if (ch === "'") {
-        quote = null;
-      } else {
-        current += ch;
-      }
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
+    if (ch === '"') {
+      inDoubleQuote = true;
       inToken = true;
       continue;
     }
@@ -289,11 +285,7 @@ export function isCandidateHostExecutableName(exeBase: string): boolean {
 }
 
 export function isWoodfishScriptPath(arg: string): boolean {
-  const cleaned = arg
-    .trim()
-    .replace(/^["']|["']$/g, '')
-    .replace(/\\/g, '/')
-    .toLowerCase();
+  const cleaned = arg.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').toLowerCase();
   if (!cleaned) return false;
   const idx = cleaned.lastIndexOf('/');
   const base = idx >= 0 ? cleaned.slice(idx + 1) : cleaned;
@@ -585,8 +577,11 @@ export function probeWindowsProcess(pid: number, deps: WindowsProbeDeps = {}): P
   }
 
   const psRunner = deps.psRunner ?? runPowerShell;
+  // Do NOT pass `-ErrorAction SilentlyContinue` here: `$ErrorActionPreference = 'Stop'` must
+  // surface WMI/CIM failures into the catch block so `tasklist.exe` fallback runs, whereas a
+  // genuinely nonexistent PID still returns `$null` with exit code 0.
   const script = [
-    `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" -ErrorAction SilentlyContinue`,
+    `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"`,
     'if ($null -ne $p) {',
     '  [pscustomobject]@{',
     '    ProcessId = $p.ProcessId',
@@ -601,7 +596,14 @@ export function probeWindowsProcess(pid: number, deps: WindowsProbeDeps = {}): P
   try {
     const output = psRunner(script, WINDOWS_PROBE_TIMEOUT_MS);
     if (!output) {
-      return { status: 'not-found' };
+      const recheck = signalCheck(pid);
+      if (recheck === 'not-found') {
+        return { status: 'not-found' };
+      }
+      if (recheck === 'eperm') {
+        return { status: 'access-denied', reason: 'EPERM' };
+      }
+      throw new Error('Get-CimInstance 返回空输出但目标进程仍在运行');
     }
     const parsed = JSON.parse(output) as CimProcessRecord;
     return {
@@ -707,6 +709,120 @@ export function probeLinuxProcess(pid: number, deps: LinuxProbeDeps = {}): Proce
 export interface PosixProbeDeps {
   signalCheck?: (pid: number) => 'alive' | 'not-found' | 'eperm';
   runPs?: (pid: number) => string;
+  runPsComm?: (pid: number) => string;
+}
+
+const MACOS_APP_BUNDLE_BINARY_PREFIX =
+  /^(\/[^\r\n]*?\.app\/Contents\/(?:[^\s/]+\/)*MacOS\/[^\s]+)(?=\s|$)/;
+
+/**
+ * Splits a POSIX `ps -o command=` line into argv tokens while preserving unquoted macOS
+ * executable paths containing spaces (e.g. `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`)
+ * and unquoted Woodfish script paths containing spaces (e.g. `.../Application Support/.../woodfish.js`).
+ */
+export function parsePosixPsCommand(
+  commandLine: string,
+  comm?: string | null
+): { executablePath: string | null; argv: string[] } {
+  const trimmed = commandLine.trim();
+  if (!trimmed) {
+    return { executablePath: null, argv: [] };
+  }
+
+  let exe: string | null = null;
+  let rest = '';
+  const cleanComm = (comm ?? '').trim();
+
+  if (
+    cleanComm &&
+    trimmed.startsWith(cleanComm) &&
+    (trimmed.length === cleanComm.length || /\s/.test(trimmed[cleanComm.length]))
+  ) {
+    exe = cleanComm;
+    rest = trimmed.slice(cleanComm.length).trim();
+  } else {
+    const bundleMatch = MACOS_APP_BUNDLE_BINARY_PREFIX.exec(trimmed);
+    if (bundleMatch) {
+      exe = bundleMatch[1];
+      rest = trimmed.slice(exe.length).trim();
+    }
+  }
+
+  let restTokens: string[];
+  if (exe === null) {
+    const tokens = tokenizeCommandLine(trimmed);
+    if (tokens.length === 0) {
+      return { executablePath: null, argv: [] };
+    }
+    exe = tokens[0];
+    restTokens = tokens.slice(1);
+  } else {
+    restTokens = rest ? tokenizeCommandLine(rest) : [];
+  }
+
+  if (restTokens.length === 0) {
+    return { executablePath: exe.startsWith('/') ? exe : null, argv: [exe] };
+  }
+  // If an unquoted script path after runtime flags contains spaces (e.g. `Application Support`),
+  // reassemble it when the remainder starts with `/` and is followed by `codex daemon|watch`.
+  const prefixFlags: string[] = [];
+  let flagEndIndex = 0;
+  for (let i = 0; i < restTokens.length; i += 1) {
+    const token = restTokens[i];
+    if (token === '--' || EVAL_FLAGS.has(token)) {
+      return {
+        executablePath: exe.startsWith('/') ? exe : null,
+        argv: [exe, ...restTokens],
+      };
+    }
+    if (FLAGS_WITH_VALUE.has(token)) {
+      prefixFlags.push(token);
+      if (i + 1 < restTokens.length) {
+        prefixFlags.push(restTokens[i + 1]);
+        i += 1;
+      }
+      flagEndIndex = i + 1;
+      continue;
+    }
+    if (token.startsWith('-')) {
+      prefixFlags.push(token);
+      flagEndIndex = i + 1;
+      continue;
+    }
+    break;
+  }
+
+  const tailTokens = restTokens.slice(flagEndIndex);
+  if (
+    tailTokens.length >= 3 &&
+    !isWoodfishScriptPath(tailTokens[0]) &&
+    tailTokens[0].startsWith('/')
+  ) {
+    for (let i = 1; i <= tailTokens.length - 2; i += 1) {
+      if (
+        tailTokens[i].toLowerCase() === 'codex' &&
+        (tailTokens[i + 1].toLowerCase() === 'daemon' ||
+          tailTokens[i + 1].toLowerCase() === 'watch')
+      ) {
+        const candidateParts = tailTokens.slice(0, i);
+        if (!candidateParts.some((part) => part.startsWith('-'))) {
+          const candidatePath = candidateParts.join(' ');
+          if (isWoodfishScriptPath(candidatePath)) {
+            return {
+              executablePath: exe.startsWith('/') ? exe : null,
+              argv: [exe, ...prefixFlags, candidatePath, ...tailTokens.slice(i)],
+            };
+          }
+        }
+        break;
+      }
+    }
+  }
+
+  return {
+    executablePath: exe.startsWith('/') ? exe : null,
+    argv: [exe, ...restTokens],
+  };
 }
 
 /** macOS / POSIX process probe using `execFileSync('ps', ['-p', String(pid), '-o', 'command='])`. */
@@ -727,6 +843,16 @@ export function probePosixProcess(pid: number, deps: PosixProbeDeps = {}): Proce
         timeout: UNIX_PROBE_TIMEOUT_MS,
         windowsHide: true,
       }));
+  const runPsComm =
+    deps.runPsComm ??
+    (deps.runPs
+      ? undefined
+      : (targetPid: number): string =>
+          execFileSync('ps', ['-p', String(targetPid), '-o', 'comm='], {
+            encoding: 'utf8',
+            timeout: UNIX_PROBE_TIMEOUT_MS,
+            windowsHide: true,
+          }));
   try {
     const commandLine = runPs(pid).trim();
     if (!commandLine) {
@@ -734,12 +860,22 @@ export function probePosixProcess(pid: number, deps: PosixProbeDeps = {}): Proce
         ? { status: 'not-found' }
         : { status: 'error', reason: 'ps 未返回命令行' };
     }
+    let comm: string | null = null;
+    if (runPsComm) {
+      try {
+        comm = runPsComm(pid).trim() || null;
+      } catch {
+        comm = null;
+      }
+    }
+    const parsed = parsePosixPsCommand(commandLine, comm);
     return {
       status: 'found',
       info: {
         pid,
-        executablePath: null,
+        executablePath: parsed.executablePath,
         commandLine,
+        argv: parsed.argv,
       },
     };
   } catch (error) {

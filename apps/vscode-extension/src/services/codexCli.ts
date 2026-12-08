@@ -75,8 +75,45 @@ const WRAPPER_SHELLS = new Set([
   'cmd.exe',
   'powershell.exe',
   'pwsh.exe',
+  'pwsh',
+  'sh',
+  'bash',
+  'zsh',
+  'fish',
   'schtasks.exe',
+  'taskkill.exe',
   'explorer.exe',
+]);
+
+const CANDIDATE_HOST_EXECUTABLES = new Set([
+  'node',
+  'node.exe',
+  'nodejs',
+  'bun',
+  'bun.exe',
+  'deno',
+  'deno.exe',
+  'tsx',
+  'tsx.exe',
+  'electron',
+  'electron.exe',
+  'code',
+  'code.exe',
+  'code - insiders.exe',
+  'cursor',
+  'cursor.exe',
+  'windsurf',
+  'windsurf.exe',
+  'antigravity',
+  'antigravity.exe',
+  'trae',
+  'trae.exe',
+  'kiro',
+  'kiro.exe',
+  'codium',
+  'codium.exe',
+  'vscodium',
+  'vscodium.exe',
 ]);
 
 function isValidPid(value: unknown): value is number {
@@ -95,30 +132,28 @@ function checkPidSignal(pid: number): 'alive' | 'not-found' | 'eperm' {
   }
 }
 
+/**
+ * Win32-compatible double-quote tokenizer: preserves backslashes and treats single quotes (`'`)
+ * as literal characters so unquoted paths like `C:\Users\O'Brien\...\woodfish.exe` stay intact.
+ */
 function tokenizeWinCommandLine(commandLine: string): string[] {
   const tokens: string[] = [];
   let current = '';
   let inToken = false;
-  let quote: '"' | "'" | null = null;
+  let inDoubleQuote = false;
   for (let i = 0; i < commandLine.length; i += 1) {
     const ch = commandLine[i];
-    if (quote === '"') {
+    if (inDoubleQuote) {
       if (ch === '\\' && commandLine[i + 1] === '"') {
         current += '"';
         i += 1;
       } else if (ch === '"') {
-        quote = null;
+        inDoubleQuote = false;
       } else {
         current += ch;
       }
-    } else if (quote === "'") {
-      if (ch === "'") {
-        quote = null;
-      } else {
-        current += ch;
-      }
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
+    } else if (ch === '"') {
+      inDoubleQuote = true;
       inToken = true;
     } else if (/\s/.test(ch)) {
       if (inToken) {
@@ -143,6 +178,32 @@ function baseNameLower(raw: string | null | undefined): string {
   return (idx >= 0 ? normalized.slice(idx + 1) : normalized).toLowerCase();
 }
 
+function isWoodfishExecutableName(exeBase: string): boolean {
+  return /^woodfish(?:[-._][a-z0-9._-]+)?(?:\.exe)?$/i.test(exeBase);
+}
+
+function isCandidateHostExecutableName(exeBase: string): boolean {
+  const lower = exeBase.toLowerCase();
+  return isWoodfishExecutableName(lower) || CANDIDATE_HOST_EXECUTABLES.has(lower);
+}
+
+function parseTasklistImageName(stdout: string, expectedPid: number): string | null {
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line.startsWith('"')) {
+      continue;
+    }
+    const match = /^"([^"]+)","(\d+)"/.exec(line);
+    if (!match) {
+      continue;
+    }
+    if (Number(match[2]) === expectedPid) {
+      return match[1];
+    }
+  }
+  return null;
+}
+
 const FLAGS_WITH_VALUE = new Set([
   '-r',
   '--require',
@@ -153,7 +214,16 @@ const FLAGS_WITH_VALUE = new Set([
   '--conditions',
   '--env-file',
   '--env-file-if-exists',
+  '--title',
+  '--redirect-warnings',
+  '--diagnostic-dir',
+  '--openssl-config',
+  '--icu-data-dir',
+  '--input-type',
+  '--max-old-space-size',
 ]);
+
+const EVAL_FLAGS = new Set(['-e', '--eval', '-p', '--print', '-c', '--check']);
 
 /** Matches Woodfish standalone exe or Node/Electron host running `woodfish.js codex daemon`. */
 export function isWoodfishDaemonCommandLine(
@@ -169,19 +239,24 @@ export function isWoodfishDaemonCommandLine(
     return false;
   }
   if (
-    /^woodfish(?:[-._][a-z0-9._-]+)?(?:\.exe)?$/.test(exe) &&
+    isWoodfishExecutableName(exe) &&
     tokens[1]?.toLowerCase() === 'codex' &&
     tokens[2]?.toLowerCase() === 'daemon'
   ) {
     return true;
   }
   const isScriptToken = (token: string): boolean => {
-    const base = baseNameLower(token);
-    const normalized = token.replace(/\\/g, '/').toLowerCase();
+    const cleaned = token.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').toLowerCase();
+    if (!cleaned) {
+      return false;
+    }
+    const base = baseNameLower(cleaned);
     return (
       /^woodfish(?:\.(?:js|cjs|mjs))?$/.test(base) ||
-      normalized.endsWith('/apps/cli/src/cli.ts') ||
-      normalized.endsWith('/apps/cli/out/cli.js')
+      cleaned === 'apps/cli/src/cli.ts' ||
+      cleaned.endsWith('/apps/cli/src/cli.ts') ||
+      cleaned === 'apps/cli/out/cli.js' ||
+      cleaned.endsWith('/apps/cli/out/cli.js')
     );
   };
   for (let i = 1; i < tokens.length; i += 1) {
@@ -195,7 +270,7 @@ export function isWoodfishDaemonCommandLine(
         tokens[i + 3]?.toLowerCase() === 'daemon'
       );
     }
-    if (token === '-e' || token === '--eval' || token === '-p' || token === '--print') {
+    if (EVAL_FLAGS.has(token)) {
       return false;
     }
     if (FLAGS_WITH_VALUE.has(token)) {
@@ -214,27 +289,21 @@ export function isWoodfishDaemonCommandLine(
   return false;
 }
 
-function verifyWindowsDaemonPidAsync(pid: number): Promise<boolean> {
-  if (!isValidPid(pid)) {
-    return Promise.resolve(false);
-  }
+export interface VerifyWindowsDaemonDeps {
+  signalCheck?: (pid: number) => 'alive' | 'not-found' | 'eperm';
+  runCimScript?: (script: string) => Promise<{ error: Error | null; stdout: string }>;
+  runTasklist?: (pid: number) => Promise<{ error: Error | null; stdout: string }>;
+}
+
+function defaultRunCimScript(script: string): Promise<{ error: Error | null; stdout: string }> {
   const scriptFile = path.join(
     os.tmpdir(),
     `woodfish-probe-${process.pid}-${randomBytes(6).toString('hex')}.ps1`
   );
-  const script = [
-    "$ErrorActionPreference = 'Stop'",
-    "$ProgressPreference = 'SilentlyContinue'",
-    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-    `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" -ErrorAction SilentlyContinue`,
-    'if ($null -ne $p) {',
-    '  [pscustomobject]@{ ExecutablePath = $p.ExecutablePath; CommandLine = $p.CommandLine } | ConvertTo-Json -Compress',
-    '}',
-  ].join('\n');
   try {
     fs.writeFileSync(scriptFile, `\uFEFF${script}`, { encoding: 'utf8', flag: 'wx' });
-  } catch {
-    return Promise.resolve(true);
+  } catch (error) {
+    return Promise.resolve({ error: error as Error, stdout: '' });
   }
   return new Promise((resolve) => {
     execFile(
@@ -251,31 +320,92 @@ function verifyWindowsDaemonPidAsync(pid: number): Promise<boolean> {
       { encoding: 'utf8', windowsHide: true, timeout: 8000 },
       (error, stdout) => {
         fs.rmSync(scriptFile, { force: true });
-        if (error) {
-          resolve(true);
-          return;
-        }
-        const trimmed = stdout.trim();
-        if (!trimmed) {
-          resolve(false);
-          return;
-        }
-        try {
-          const parsed = JSON.parse(trimmed) as {
-            ExecutablePath?: string | null;
-            CommandLine?: string | null;
-          };
-          if (parsed.CommandLine === null || parsed.CommandLine === undefined) {
-            resolve(false);
-            return;
-          }
-          resolve(isWoodfishDaemonCommandLine(parsed.ExecutablePath, parsed.CommandLine));
-        } catch {
-          resolve(true);
-        }
+        resolve({ error: error ?? null, stdout: stdout ?? '' });
       }
     );
   });
+}
+
+function defaultRunTasklist(pid: number): Promise<{ error: Error | null; stdout: string }> {
+  return new Promise((resolve) => {
+    execFile(
+      'tasklist.exe',
+      ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'],
+      { encoding: 'utf8', windowsHide: true, timeout: 5000 },
+      (error, stdout) => {
+        resolve({ error: error ?? null, stdout: stdout ?? '' });
+      }
+    );
+  });
+}
+
+export async function verifyWindowsDaemonPidAsync(
+  pid: number,
+  deps: VerifyWindowsDaemonDeps = {}
+): Promise<boolean> {
+  if (!isValidPid(pid)) {
+    return false;
+  }
+  const signalCheck = deps.signalCheck ?? checkPidSignal;
+  const runCimScript = deps.runCimScript ?? defaultRunCimScript;
+  const runTasklist = deps.runTasklist ?? defaultRunTasklist;
+
+  const fallbackTasklist = async (): Promise<boolean> => {
+    try {
+      const tl = await runTasklist(pid);
+      if (!tl.error) {
+        const imageName = parseTasklistImageName(tl.stdout, pid);
+        if (imageName) {
+          return isCandidateHostExecutableName(baseNameLower(imageName));
+        }
+        const recheck = signalCheck(pid);
+        if (recheck === 'not-found' || recheck === 'eperm') {
+          return false;
+        }
+      }
+    } catch {
+      // Conservative fallback below when both CIM and tasklist fail.
+    }
+    return true;
+  };
+
+  // Do NOT pass `-ErrorAction SilentlyContinue` so WMI/CIM failures trigger tasklist fallback.
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    "$ProgressPreference = 'SilentlyContinue'",
+    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+    `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"`,
+    'if ($null -ne $p) {',
+    '  [pscustomobject]@{ Name = $p.Name; ExecutablePath = $p.ExecutablePath; CommandLine = $p.CommandLine } | ConvertTo-Json -Compress',
+    '}',
+  ].join('\n');
+
+  const cim = await runCimScript(script);
+  if (cim.error) {
+    return fallbackTasklist();
+  }
+  const trimmed = cim.stdout.trim();
+  if (!trimmed) {
+    const recheck = signalCheck(pid);
+    if (recheck === 'not-found' || recheck === 'eperm') {
+      return false;
+    }
+    return fallbackTasklist();
+  }
+  try {
+    const parsed = JSON.parse(trimmed) as {
+      Name?: string | null;
+      ExecutablePath?: string | null;
+      CommandLine?: string | null;
+    };
+    if (parsed.CommandLine === null || parsed.CommandLine === undefined) {
+      const exeBase = baseNameLower(parsed.ExecutablePath || parsed.Name);
+      return exeBase ? isCandidateHostExecutableName(exeBase) : false;
+    }
+    return isWoodfishDaemonCommandLine(parsed.ExecutablePath || parsed.Name, parsed.CommandLine);
+  } catch {
+    return fallbackTasklist();
+  }
 }
 
 /** The CLI's runtime folder (`%LOCALAPPDATA%\Woodfish`): private copy, daemon state, logs. */
@@ -334,11 +464,13 @@ export function restartCodexDaemonIfStopped(
             return false;
           }
         } else {
-          void verified.then((alive) => {
-            if (!alive) {
-              startTask();
-            }
-          });
+          void verified
+            .then((alive) => {
+              if (!alive) {
+                startTask();
+              }
+            })
+            .catch(() => undefined);
           return false;
         }
       }

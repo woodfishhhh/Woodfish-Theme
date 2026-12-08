@@ -10,13 +10,48 @@ export function sha256(data: Buffer | string): string {
   return createHash('sha256').update(data).digest('hex');
 }
 
-/** Writes via a temp file and rename, so readers never see a half-written file. */
-export function writeFileAtomic(file: string, data: Buffer | string): void {
+const ATOMIC_RENAME_LOCK_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+const ATOMIC_RENAME_BACKOFF_MS = [10, 20, 40, 80] as const;
+
+export interface AtomicWriteDeps {
+  renameSync?: typeof fs.renameSync;
+  sleepMs?: (ms: number) => void;
+}
+
+const sleepSync = (ms: number): void => {
+  if (ms > 0) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  }
+};
+
+/**
+ * Writes via a temp file and rename, so readers never see a half-written file.
+ * Retries transient Windows lock errors (`EPERM` / `EBUSY` / `EACCES`) on rename with bounded
+ * short backoff while always cleaning up the temporary file.
+ */
+export function writeFileAtomic(
+  file: string,
+  data: Buffer | string,
+  deps: AtomicWriteDeps = {}
+): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  const renameSync = deps.renameSync ?? fs.renameSync;
+  const wait = deps.sleepMs ?? sleepSync;
   try {
     fs.writeFileSync(temp, data);
-    fs.renameSync(temp, file);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        renameSync(temp, file);
+        return;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code ?? '';
+        if (!ATOMIC_RENAME_LOCK_CODES.has(code) || attempt >= ATOMIC_RENAME_BACKOFF_MS.length) {
+          throw error;
+        }
+        wait(ATOMIC_RENAME_BACKOFF_MS[attempt]);
+      }
+    }
   } finally {
     fs.rmSync(temp, { force: true });
   }

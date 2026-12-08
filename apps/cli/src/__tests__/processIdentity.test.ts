@@ -16,9 +16,11 @@ import {
   buildDaemonState,
   decideDaemonStartup,
   decideProcessStop,
+  isCandidateHostExecutableName,
   isValidPid,
   matchesWoodfishCommand,
   parseDaemonState,
+  parsePosixPsCommand,
   parseTasklistImageName,
   probeLinuxProcess,
   probePosixProcess,
@@ -27,7 +29,12 @@ import {
   tokenizeCommandLine,
   verifyRecordedProcess,
 } from '../platform/processIdentity';
-import { parseWatcherState, readWatcherStateResult, saveWatcherState } from '../store';
+import {
+  parseWatcherState,
+  readWatcherStateResult,
+  saveWatcherState,
+  writeFileAtomic,
+} from '../store';
 
 function memoryIo(): Io & { stdout: string[]; stderr: string[] } {
   const stdout: string[] = [];
@@ -93,6 +100,49 @@ describe('tokenizeCommandLine & matchesWoodfishCommand', () => {
       'codex',
       'daemon',
     ]);
+    // Unquoted Windows path containing a literal apostrophe (P1-2 regression).
+    expect(
+      tokenizeCommandLine("C:\\Users\\O'Brien\\AppData\\Local\\Woodfish\\woodfish.exe codex daemon")
+    ).toEqual(["C:\\Users\\O'Brien\\AppData\\Local\\Woodfish\\woodfish.exe", 'codex', 'daemon']);
+  });
+
+  it("recognizes unquoted Windows paths with apostrophes (O'Brien) as valid Woodfish daemons", () => {
+    expect(
+      matchesWoodfishCommand(
+        {
+          pid: 1091,
+          executablePath: "C:\\Users\\O'Brien\\AppData\\Local\\Woodfish\\woodfish.exe",
+          commandLine: "C:\\Users\\O'Brien\\AppData\\Local\\Woodfish\\woodfish.exe codex daemon",
+        },
+        'daemon'
+      )
+    ).toBe(true);
+    expect(
+      matchesWoodfishCommand(
+        {
+          pid: 1092,
+          executablePath: 'C:\\Program Files\\nodejs\\node.exe',
+          commandLine:
+            '"C:\\Program Files\\nodejs\\node.exe" C:\\Users\\O\'Brien\\AppData\\Local\\Woodfish\\woodfish.js codex daemon',
+        },
+        'daemon'
+      )
+    ).toBe(true);
+  });
+
+  it('includes kiro / kiro.exe in candidate host executables (P2-3)', () => {
+    expect(isCandidateHostExecutableName('kiro')).toBe(true);
+    expect(isCandidateHostExecutableName('kiro.exe')).toBe(true);
+    const kiroFallback = verifyRecordedProcess(
+      { status: 'ok', state: { pid: 1099 } },
+      'daemon',
+      () => ({
+        status: 'found',
+        info: { pid: 1099, name: 'kiro.exe', executablePath: null, commandLine: null },
+      }),
+      9999
+    );
+    expect(kiroFallback.status).toBe('unverified');
   });
 
   it('accepts legitimate Woodfish daemon command lines across exe, Node, tsx, and Electron', () => {
@@ -581,12 +631,13 @@ describe('cross-platform process probes (unit)', () => {
     ).toEqual({ status: 'access-denied', reason: 'EPERM' });
     expect(psCalled).toBe(0);
 
-    // Normal CIM JSON response.
+    // Normal CIM JSON response: must NOT pass -ErrorAction SilentlyContinue (P1-1).
     const found = probeWindowsProcess(8888, {
       signalCheck: () => 'alive',
       psRunner: (script) => {
         expect(script).toContain('ProcessId=8888');
         expect(script).not.toContain('wmic');
+        expect(script).not.toContain('SilentlyContinue');
         return JSON.stringify({
           ProcessId: 8888,
           Name: 'woodfish.exe',
@@ -606,6 +657,42 @@ describe('cross-platform process probes (unit)', () => {
         createdAt: '2026-12-08T01:00:00.0000000Z',
       },
     });
+
+    // Empty CIM output while process is STILL alive must NOT return not-found; it must fall back
+    // to tasklist.exe (P1-1 regression).
+    let tasklistCalls = 0;
+    const emptyWhileAlive = probeWindowsProcess(8889, {
+      signalCheck: () => 'alive',
+      psRunner: () => '',
+      tasklist: () => {
+        tasklistCalls += 1;
+        return {
+          status: 0,
+          stdout: '"woodfish.exe","8889","Console","1","32,000 K"\r\n',
+        };
+      },
+    });
+    expect(tasklistCalls).toBe(1);
+    expect(emptyWhileAlive).toEqual({
+      status: 'found',
+      info: {
+        pid: 8889,
+        name: 'woodfish.exe',
+        executablePath: null,
+        commandLine: null,
+      },
+    });
+
+    // Empty CIM output when process actually exited during probe -> rechecked signal returns not-found.
+    let sigStep = 0;
+    const emptyWhenExited = probeWindowsProcess(8890, {
+      signalCheck: () => {
+        sigStep += 1;
+        return sigStep === 1 ? 'alive' : 'not-found';
+      },
+      psRunner: () => '',
+    });
+    expect(emptyWhenExited).toEqual({ status: 'not-found' });
 
     // WMI failure falls back to tasklist.exe and extracts image name.
     const fallback = probeWindowsProcess(7777, {
@@ -660,7 +747,7 @@ describe('cross-platform process probes (unit)', () => {
     ).toBe('stale-reused');
   });
 
-  it('probePosixProcess parses ps command output cleanly', () => {
+  it('probePosixProcess parses macOS unquoted .app and spaced script paths accurately (P2-4)', () => {
     const res = probePosixProcess(4567, {
       signalCheck: () => 'alive',
       runPs: () => '/usr/local/bin/node /Users/a/.local/woodfish.js codex daemon\n',
@@ -669,10 +756,110 @@ describe('cross-platform process probes (unit)', () => {
       status: 'found',
       info: {
         pid: 4567,
-        executablePath: null,
+        executablePath: '/usr/local/bin/node',
         commandLine: '/usr/local/bin/node /Users/a/.local/woodfish.js codex daemon',
+        argv: ['/usr/local/bin/node', '/Users/a/.local/woodfish.js', 'codex', 'daemon'],
       },
     });
+
+    // Unquoted macOS VS Code .app path without comm helper.
+    const macVscode = probePosixProcess(4568, {
+      signalCheck: () => 'alive',
+      runPs: () =>
+        '/Applications/Visual Studio Code.app/Contents/MacOS/Electron /path/to/apps/cli/out/cli.js codex daemon\n',
+    });
+    expect(macVscode.status).toBe('found');
+    if (macVscode.status === 'found') {
+      expect(macVscode.info.executablePath).toBe(
+        '/Applications/Visual Studio Code.app/Contents/MacOS/Electron'
+      );
+      expect(matchesWoodfishCommand(macVscode.info, 'daemon')).toBe(true);
+    }
+
+    // Both .app binary path and script path contain unquoted spaces (`Application Support`).
+    const macSpacedBoth = probePosixProcess(4569, {
+      signalCheck: () => 'alive',
+      runPs: () =>
+        '/Applications/Visual Studio Code.app/Contents/MacOS/Electron /Users/alice/Library/Application Support/Woodfish/woodfish.js codex daemon\n',
+      runPsComm: () => '/Applications/Visual Studio Code.app/Contents/MacOS/Electron\n',
+    });
+    expect(macSpacedBoth.status).toBe('found');
+    if (macSpacedBoth.status === 'found') {
+      expect(matchesWoodfishCommand(macSpacedBoth.info, 'daemon')).toBe(true);
+    }
+
+    // Normal VS Code renderer process on macOS must still be rejected.
+    const macRenderer = probePosixProcess(4570, {
+      signalCheck: () => 'alive',
+      runPs: () =>
+        '/Applications/Visual Studio Code.app/Contents/MacOS/Electron --type=renderer --app-path=/Applications/Visual Studio Code.app/Contents/Resources/app\n',
+    });
+    expect(macRenderer.status).toBe('found');
+    if (macRenderer.status === 'found') {
+      expect(matchesWoodfishCommand(macRenderer.info, 'daemon')).toBe(false);
+    }
+
+    // Direct parsePosixPsCommand check with Kiro .app bundle.
+    const kiroParsed = parsePosixPsCommand(
+      '/Applications/Kiro.app/Contents/MacOS/Electron /Users/alice/woodfish.js codex daemon'
+    );
+    expect(kiroParsed.argv).toEqual([
+      '/Applications/Kiro.app/Contents/MacOS/Electron',
+      '/Users/alice/woodfish.js',
+      'codex',
+      'daemon',
+    ]);
+  });
+
+  it('writeFileAtomic retries transient Windows rename locks and always cleans up temp files (P2-1)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'woodfish-atomic-'));
+    try {
+      const target = path.join(dir, 'codex-daemon.json');
+      const waits: number[] = [];
+      let attempts = 0;
+      writeFileAtomic(target, '{"pid":1}\n', {
+        renameSync: (src, dst) => {
+          attempts += 1;
+          if (attempts <= 2) {
+            throw Object.assign(new Error('EBUSY'), { code: attempts === 1 ? 'EBUSY' : 'EPERM' });
+          }
+          fs.renameSync(src, dst);
+        },
+        sleepMs: (ms) => waits.push(ms),
+      });
+      expect(attempts).toBe(3);
+      expect(waits).toEqual([10, 20]);
+      expect(fs.readFileSync(target, 'utf8')).toBe('{"pid":1}\n');
+      expect(fs.readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+
+      // Exhausting transient lock retries throws and removes temp file.
+      const exhaustedWaits: number[] = [];
+      expect(() =>
+        writeFileAtomic(target, '{"pid":2}\n', {
+          renameSync: () => {
+            throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+          },
+          sleepMs: (ms) => exhaustedWaits.push(ms),
+        })
+      ).toThrow('EACCES');
+      expect(exhaustedWaits).toEqual([10, 20, 40, 80]);
+      expect(fs.readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+
+      // Non-lock error fails immediately without sleeping/retrying.
+      const nonLockWaits: number[] = [];
+      expect(() =>
+        writeFileAtomic(target, '{"pid":3}\n', {
+          renameSync: () => {
+            throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+          },
+          sleepMs: (ms) => nonLockWaits.push(ms),
+        })
+      ).toThrow('ENOSPC');
+      expect(nonLockWaits).toEqual([]);
+      expect(fs.readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

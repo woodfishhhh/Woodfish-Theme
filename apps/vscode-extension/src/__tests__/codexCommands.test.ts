@@ -63,6 +63,7 @@ const {
   isWoodfishDaemonCommandLine,
   locateCodexCli,
   restartCodexDaemonIfStopped,
+  verifyWindowsDaemonPidAsync,
 } = jest.requireActual<typeof import('../services/codexCli')>('../services/codexCli');
 
 const deps = { extensionContext: { extensionPath: 'C:\\ext' } } as unknown as CommandDeps;
@@ -163,11 +164,18 @@ describe('codexCli helpers', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('verifies Woodfish daemon command lines accurately', () => {
+  it('verifies Woodfish daemon command lines accurately (including apostrophe paths and CLI flag parity)', () => {
     expect(
       isWoodfishDaemonCommandLine(
         'C:\\Users\\a\\AppData\\Local\\Woodfish\\woodfish.exe',
         '"C:\\Users\\a\\AppData\\Local\\Woodfish\\woodfish.exe" codex daemon'
+      )
+    ).toBe(true);
+    // P1-2: unquoted Windows path with apostrophe (O'Brien).
+    expect(
+      isWoodfishDaemonCommandLine(
+        "C:\\Users\\O'Brien\\AppData\\Local\\Woodfish\\woodfish.exe",
+        "C:\\Users\\O'Brien\\AppData\\Local\\Woodfish\\woodfish.exe codex daemon"
       )
     ).toBe(true);
     expect(
@@ -176,6 +184,32 @@ describe('codexCli helpers', () => {
         '"C:\\Users\\a\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe" "C:\\Users\\a\\AppData\\Local\\Woodfish\\woodfish.js" codex daemon'
       )
     ).toBe(true);
+    // P2-2: bare relative dev paths and value flags aligned with CLI.
+    expect(
+      isWoodfishDaemonCommandLine(
+        'C:\\Program Files\\nodejs\\node.exe',
+        'node --title my-daemon --max-old-space-size 4096 apps/cli/src/cli.ts codex daemon'
+      )
+    ).toBe(true);
+    expect(
+      isWoodfishDaemonCommandLine(
+        'C:\\Program Files\\nodejs\\node.exe',
+        'node apps\\cli\\out\\cli.js codex daemon'
+      )
+    ).toBe(true);
+    // P2-2: reject -c / --check inline syntax checks.
+    expect(
+      isWoodfishDaemonCommandLine(
+        'C:\\Program Files\\nodejs\\node.exe',
+        'node --check woodfish.js codex daemon'
+      )
+    ).toBe(false);
+    expect(
+      isWoodfishDaemonCommandLine(
+        'C:\\Program Files\\nodejs\\node.exe',
+        'node -c woodfish.js codex daemon'
+      )
+    ).toBe(false);
     expect(
       isWoodfishDaemonCommandLine(
         'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
@@ -193,6 +227,62 @@ describe('codexCli helpers', () => {
         'C:\\Users\\a\\AppData\\Local\\Woodfish\\woodfish.exe',
         '"C:\\Users\\a\\AppData\\Local\\Woodfish\\woodfish.exe" codex status'
       )
+    ).toBe(false);
+  });
+
+  it('verifyWindowsDaemonPidAsync omits SilentlyContinue, falls back to tasklist on empty/error CIM, and recognizes kiro.exe (P1-1, P2-2, P2-3)', async () => {
+    // 1. CIM script must not use -ErrorAction SilentlyContinue; empty stdout while alive falls back to tasklist.
+    let seenScript = '';
+    const emptyAliveKiro = await verifyWindowsDaemonPidAsync(8881, {
+      signalCheck: () => 'alive',
+      runCimScript: async (script) => {
+        seenScript = script;
+        return { error: null, stdout: '' };
+      },
+      runTasklist: async () => ({
+        error: null,
+        stdout: '"kiro.exe","8881","Console","1","40,000 K"\r\n',
+      }),
+    });
+    expect(seenScript).not.toContain('-ErrorAction SilentlyContinue');
+    expect(emptyAliveKiro).toBe(true);
+
+    // 2. CIM error falling back to tasklist detects obvious non-candidate PID reuse (svchost.exe).
+    const cimErrReused = await verifyWindowsDaemonPidAsync(8882, {
+      signalCheck: () => 'alive',
+      runCimScript: async () => ({ error: new Error('WMI down'), stdout: '' }),
+      runTasklist: async () => ({
+        error: null,
+        stdout: '"svchost.exe","8882","Services","0","12,000 K"\r\n',
+      }),
+    });
+    expect(cimErrReused).toBe(false);
+
+    // 3. Empty CIM stdout when process genuinely exited -> returns false.
+    const emptyExited = await verifyWindowsDaemonPidAsync(8883, {
+      signalCheck: () => 'not-found',
+      runCimScript: async () => ({ error: null, stdout: '' }),
+    });
+    expect(emptyExited).toBe(false);
+
+    // 4. Null CommandLine with candidate Name (kiro.exe) stays conservative (true); svchost.exe returns false.
+    expect(
+      await verifyWindowsDaemonPidAsync(8884, {
+        signalCheck: () => 'alive',
+        runCimScript: async () => ({
+          error: null,
+          stdout: JSON.stringify({ Name: 'kiro.exe', ExecutablePath: null, CommandLine: null }),
+        }),
+      })
+    ).toBe(true);
+    expect(
+      await verifyWindowsDaemonPidAsync(8885, {
+        signalCheck: () => 'alive',
+        runCimScript: async () => ({
+          error: null,
+          stdout: JSON.stringify({ Name: 'svchost.exe', ExecutablePath: null, CommandLine: null }),
+        }),
+      })
     ).toBe(false);
   });
 
@@ -218,6 +308,14 @@ describe('codexCli helpers', () => {
       expect(restartCodexDaemonIfStopped(env, start, 'win32', () => Promise.resolve(false))).toBe(
         false
       );
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(start).toHaveBeenCalledTimes(2);
+      // Rejected async verification must be swallowed safely without unhandled rejection or restart (P2-2).
+      expect(
+        restartCodexDaemonIfStopped(env, start, 'win32', () =>
+          Promise.reject(new Error('probe boom'))
+        )
+      ).toBe(false);
       await new Promise((resolve) => setImmediate(resolve));
       expect(start).toHaveBeenCalledTimes(2);
     }
