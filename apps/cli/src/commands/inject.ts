@@ -8,7 +8,16 @@ import { fetchTargets, isDebugPortAlive } from '../cdp/http';
 import { isMainWindowTarget, looksLikeCodexTargets } from '../cdp/targets';
 import { evaluateInMainWindows } from '../inject/pages';
 import { DISPOSE_EXPRESSION, OVERLAY_STATE_EXPRESSION, loadOverlayBundle } from '../inject/payload';
-import { listBackgrounds, readBackground, saveBackground } from '../codex/backgrounds';
+import {
+  cleanInterruptedVideoImports,
+  findBackgroundVideo,
+  listBackgrounds,
+  readBackground,
+  readVideoThumbnail,
+  saveBackground,
+  saveBackgroundVideo,
+  saveVideoThumbnail,
+} from '../codex/backgrounds';
 import {
   applyEffectsPatch,
   codexEffectsListScript,
@@ -189,7 +198,8 @@ export async function startCodexWithPort(
 ): Promise<number> {
   const port = await pickFreePort();
   context.io.out(`正在以本机调试端口 ${port} 启动 Codex……`);
-  platform.launchWithPort(installation, port);
+  const keepBackgroundRendering = !loadSettings(context.paths).codex.pauseVideoWhenUnfocused;
+  platform.launchWithPort(installation, port, keepBackgroundRendering);
   const ready = await waitFor(async () => {
     try {
       const targets = await fetchTargets(port, context.fetchImpl);
@@ -299,6 +309,11 @@ export async function runWatcher(
   signal?: AbortSignal
 ): Promise<void> {
   const bundle = loadOverlayBundle();
+  try {
+    cleanInterruptedVideoImports(context.paths);
+  } catch (error) {
+    log(`无法检查中断的视频导入：${(error as Error).message}`);
+  }
   if (migrateSettings(context.paths)) log('已把 codex.json 里旧的效果设置搬进效果文件夹');
   const synced = ensureEffects(context.paths);
   if (synced.created.length + synced.updated.length > 0) {
@@ -330,7 +345,11 @@ export async function runWatcher(
     backgrounds: {
       list: () => listBackgrounds(context.paths),
       get: (id: string) => readBackground(context.paths, id),
+      video: (id: string) => findBackgroundVideo(context.paths, id),
       save: (name: string, data: Buffer) => saveBackground(context.paths, data, name).id,
+      saveVideo: async (name, file) => (await saveBackgroundVideo(context.paths, file, name)).id,
+      getThumbnail: (id) => readVideoThumbnail(context.paths, id),
+      saveThumbnail: (id, data) => saveVideoThumbnail(context.paths, id, data),
       remove: (id: string): void => {
         forgetBackground(context, id);
       },

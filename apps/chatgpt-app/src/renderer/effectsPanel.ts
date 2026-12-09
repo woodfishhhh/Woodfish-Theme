@@ -1,6 +1,6 @@
 import { EffectStatus } from '@woodfish/renderer-runtime';
 import { EffectParamSpec } from '@woodfish/theme-core';
-import { Look, element, labelBlock } from './panelDom';
+import { Look, element, labelBlock, switchControl } from './panelDom';
 
 export interface EffectsPanelOptions {
   effects: () => EffectStatus[];
@@ -31,18 +31,6 @@ function toHex(value: string): string {
   const s = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(value);
   return s ? `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}` : '#ffffff';
 }
-
-const switchControl = (label: string, attrs: Record<string, string>): HTMLButtonElement =>
-  element(
-    'button',
-    'woodfish-settings-switch',
-    { type: 'button', role: 'switch', 'aria-checked': 'false', 'aria-label': label, ...attrs },
-    [
-      element('span', 'woodfish-settings-switch-track', { 'aria-hidden': 'true' }, [
-        element('span', 'woodfish-settings-switch-thumb'),
-      ]),
-    ]
-  );
 
 function paramControl(id: string, key: string, spec: EffectParamSpec): HTMLElement {
   const data = { 'data-woodfish-effect-param': key, 'data-woodfish-effect-id': id };

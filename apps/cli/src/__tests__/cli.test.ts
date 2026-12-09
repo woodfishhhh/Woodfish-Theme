@@ -314,6 +314,7 @@ describe('run', () => {
     expect(saved.codex).toEqual({
       palette: { dark: 'dracula', light: null },
       backgroundImage: 'gradient',
+      pauseVideoWhenUnfocused: true,
       customCss: [],
     });
   });

@@ -89,14 +89,25 @@ export type CodexBackgroundRequest =
   | { type: 'list'; nonce: string }
   | { type: 'get'; nonce: string; id: string }
   | { type: 'upload'; nonce: string; name: string; data: string }
+  | { type: 'upload-video'; nonce: string; name: string }
+  | { type: 'get-thumbnail'; nonce: string; id: string }
+  | { type: 'save-thumbnail'; nonce: string; id: string; data: string }
   | { type: 'remove'; nonce: string; id: string };
 
-/** A saved picture as the panel lists it. */
+/** A saved background as the panel lists it. */
 export interface CodexBackgroundEntry {
   id: string;
   name: string;
+  video?: true;
 }
 
 export type CodexBackgroundReply =
-  | { ok: true; entries?: CodexBackgroundEntry[]; id?: string; type?: string; data?: string }
+  | {
+      ok: true;
+      entries?: CodexBackgroundEntry[];
+      id?: string;
+      type?: string;
+      data?: string;
+      file?: true;
+    }
   | { ok: false; error: string };

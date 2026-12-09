@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import {
   CODEX_BACKGROUND_BINDING,
+  CODEX_CONTROLLER_KEY,
   CODEX_EFFECTS_RELOAD_KEY,
   CODEX_LOG_BINDING,
   CODEX_RELOAD_BINDING,
@@ -13,6 +14,7 @@ import {
   normalizeCodexSettings,
 } from '@woodfish/chatgpt-app';
 import { BACKGROUND_IMAGE_LIMITS } from '@woodfish/theme-core';
+import { VIDEO_THUMBNAIL_MAX_BYTES } from '../codex/backgrounds';
 import { CdpConnection, CdpEvent, WebSocketConstructor, evaluate } from '../cdp/client';
 import { fetchVersion } from '../cdp/http';
 import { isMainWindowTarget, validateDebuggerUrl } from '../cdp/targets';
@@ -59,15 +61,20 @@ interface RefreshRequest {
 }
 
 const SELF_WRITE_WINDOW_MS = 2500;
+const VIDEO_GPU_CHECK_MS = 2000;
 const MAX_BINDING_PAYLOAD = 4096;
-const MAX_BACKGROUND_PAYLOAD = Math.ceil((BACKGROUND_IMAGE_LIMITS.maxStoredBytes * 4) / 3) + 1024;
+const MAX_BACKGROUND_PAYLOAD = Math.ceil(BACKGROUND_IMAGE_LIMITS.maxStoredBytes / 3) * 4 + 1024;
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const NONCE = /^[A-Za-z0-9-]{1,64}$/;
 
 export interface WatcherBackgrounds {
   list: () => CodexBackgroundEntry[];
   get: (id: string) => { type: string; data: Buffer } | null;
+  video?: (id: string) => { type: string; file: string } | null;
   save: (name: string, data: Buffer) => string;
+  saveVideo?: (name: string, file: string) => Promise<string>;
+  getThumbnail?: (id: string) => Buffer | null;
+  saveThumbnail?: (id: string, data: Buffer) => void;
   remove: (id: string) => void;
 }
 
@@ -86,14 +93,19 @@ export function answerBackgroundRequest(
     if (type === 'list') {
       return {
         nonce,
-        reply: { ok: true, entries: store.list().map((e) => ({ id: e.id, name: e.name })) },
+        reply: {
+          ok: true,
+          entries: store
+            .list()
+            .map(({ id, name, video }) => ({ id, name, ...(video && { video }) })),
+        },
       };
     }
     if (type === 'get') {
       const pic = isCodexBackgroundId(id) ? store.get(id) : null;
       return pic
         ? { nonce, reply: { ok: true, type: pic.type, data: pic.data.toString('base64') } }
-        : fail('找不到这张背景图片');
+        : fail('找不到这个背景');
     }
     if (type === 'upload') {
       if (typeof data !== 'string' || !BASE64.test(data)) return fail('图片数据无效');
@@ -103,6 +115,24 @@ export function answerBackgroundRequest(
     if (type === 'remove') {
       if (!isCodexBackgroundId(id)) return fail('图片编号无效');
       store.remove(id);
+      return { nonce, reply: { ok: true } };
+    }
+    if (type === 'get-thumbnail' && isCodexBackgroundId(id) && store.getThumbnail) {
+      const thumbnail = store.getThumbnail(id);
+      return {
+        nonce,
+        reply: { ok: true, ...(thumbnail && { data: thumbnail.toString('base64') }) },
+      };
+    }
+    if (type === 'save-thumbnail' && isCodexBackgroundId(id) && store.saveThumbnail) {
+      if (
+        typeof data !== 'string' ||
+        data.length > Math.ceil(VIDEO_THUMBNAIL_MAX_BYTES / 3) * 4 ||
+        !BASE64.test(data)
+      ) {
+        return fail('视频缩略图无效');
+      }
+      store.saveThumbnail(id, Buffer.from(data, 'base64'));
       return { nonce, reply: { ok: true } };
     }
   } catch (error) {
@@ -190,6 +220,51 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
 
   let snapshot: WatcherSnapshot = { ...readDiskSnapshot(), revision: revisionCounter };
   let stopped = false;
+  let lastGpuCrashCount: number | undefined;
+  let checkedBackgroundId: string | undefined;
+  let watchingVideo = false;
+  let checkingGpu = false;
+
+  async function checkVideoGpu(): Promise<void> {
+    if (stopped || connection.isClosed || !options.backgrounds || checkingGpu) return;
+    const backgroundId = snapshot.settings.backgroundImage;
+    if (backgroundId !== checkedBackgroundId) {
+      watchingVideo = options.backgrounds
+        .list()
+        .some((entry) => entry.id === backgroundId && entry.video);
+      checkedBackgroundId = backgroundId;
+      lastGpuCrashCount = undefined;
+    }
+    if (!watchingVideo) return;
+
+    checkingGpu = true;
+    try {
+      const info = (await connection.send('SystemInfo.getInfo')) as {
+        gpu?: { auxAttributes?: { processCrashCount?: number } };
+      };
+      const count = info.gpu?.auxAttributes?.processCrashCount;
+      if (
+        stopped ||
+        snapshot.settings.backgroundImage !== backgroundId ||
+        typeof count !== 'number'
+      )
+        return;
+      const previous = lastGpuCrashCount;
+      lastGpuCrashCount = count;
+      if (previous === undefined || count <= previous) return;
+      log('检测到 Chromium GPU 进程重启，检查当前视频背景');
+      const expr = `globalThis.__woodfishCodexController?.fallbackVideoBackground?.(${toScriptLiteral(backgroundId)})`;
+      await Promise.allSettled(
+        [...pages.values()].map((page) => evaluate(connection, expr, page.sessionId))
+      );
+    } finally {
+      checkingGpu = false;
+    }
+  }
+
+  const pollVideoGpu = (): void => {
+    void checkVideoGpu().catch(() => undefined);
+  };
 
   const enqueuePageOp = (page: AttachedPage, task: () => Promise<void>): Promise<void> => {
     const next = page.queue.then(task, task);
@@ -226,22 +301,79 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
     void scheduleRefresh({ skipOriginSessionId: drifted ? null : originSessionId });
   }
 
-  function onBackgroundBinding(sessionId: string, payload: unknown): void {
-    if (!options.backgrounds || typeof payload !== 'string') return;
-    if (payload.length > MAX_BACKGROUND_PAYLOAD) return log('忽略过大的背景图片');
-    let req: unknown;
+  async function withBackgroundFile<T>(
+    sessionId: string,
+    nonce: string,
+    use: (objectId: string) => Promise<T>
+  ): Promise<T> {
+    const expression = `globalThis.${CODEX_CONTROLLER_KEY}?.backgroundFile?.(${toScriptLiteral(nonce)})`;
+    const response = await connection.send('Runtime.evaluate', { expression }, sessionId);
+    const objectId = (response.result as { objectId?: string } | undefined)?.objectId;
+    if (!objectId) throw new Error('找不到选中的背景文件');
     try {
-      req = JSON.parse(payload);
+      return await use(objectId);
+    } finally {
+      await connection
+        .send('Runtime.releaseObject', { objectId }, sessionId)
+        .catch(() => undefined);
+    }
+  }
+
+  async function handleBackgroundRequest(
+    store: WatcherBackgrounds,
+    sessionId: string,
+    req: Record<string, unknown>,
+    nonce: string
+  ): Promise<CodexBackgroundReply | undefined> {
+    if (req.type === 'get' && isCodexBackgroundId(req.id)) {
+      const video = store.video?.(req.id);
+      if (video) {
+        await withBackgroundFile(sessionId, nonce, (objectId) =>
+          connection.send('DOM.setFileInputFiles', { objectId, files: [video.file] }, sessionId)
+        );
+        return { ok: true, type: video.type, file: true };
+      }
+    }
+    if (req.type === 'upload-video' && store.saveVideo) {
+      const path = await withBackgroundFile(sessionId, nonce, async (objectId) => {
+        const result = await connection.send('DOM.getFileInfo', { objectId }, sessionId);
+        if (typeof result.path !== 'string' || !result.path) {
+          throw new Error('找不到选中的视频文件');
+        }
+        return result.path;
+      });
+      const id = await store.saveVideo(typeof req.name === 'string' ? req.name : '', path);
+      return { ok: true, id };
+    }
+    return answerBackgroundRequest(store, req)?.reply;
+  }
+
+  async function onBackgroundBinding(sessionId: string, payload: unknown): Promise<void> {
+    const store = options.backgrounds;
+    if (!store || typeof payload !== 'string') return;
+    if (payload.length > MAX_BACKGROUND_PAYLOAD) return log('忽略过大的背景请求');
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(payload);
     } catch {
       return;
     }
-    const answer = answerBackgroundRequest(options.backgrounds, req);
-    if (!answer) return;
-    const kind = (req as { type?: unknown }).type;
-    if (kind === 'upload' || kind === 'remove') {
-      log(answer.reply.ok ? `背景图片：${String(kind)} 完成` : `背景图片：${answer.reply.error}`);
+    if (!parsed || typeof parsed !== 'object') return;
+    const req = parsed as Record<string, unknown>;
+    const nonce = req.nonce;
+    if (typeof nonce !== 'string' || !NONCE.test(nonce)) return;
+    let reply: CodexBackgroundReply | undefined;
+    try {
+      reply = await handleBackgroundRequest(store, sessionId, req, nonce);
+    } catch (error) {
+      reply = { ok: false, error: (error as Error).message };
     }
-    const expr = `globalThis.__woodfishCodexController?.backgroundReply?.(${toScriptLiteral(answer.nonce)}, ${toScriptLiteral(answer.reply)})`;
+    if (!reply) return;
+    const kind = req.type;
+    if (kind === 'upload' || kind === 'upload-video' || kind === 'remove') {
+      log(reply.ok ? `背景素材：${kind} 完成` : `背景素材：${reply.error}`);
+    }
+    const expr = `globalThis.${CODEX_CONTROLLER_KEY}?.backgroundReply?.(${toScriptLiteral(nonce)}, ${toScriptLiteral(reply)})`;
     void evaluate(connection, expr, sessionId).catch((e: Error) =>
       log(`回复背景图片请求失败：${e.message}`)
     );
@@ -416,7 +548,7 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
       if (name === CODEX_SETTINGS_BINDING && event.sessionId) {
         onSettingsBinding(event.sessionId, event.params.payload);
       } else if (name === CODEX_BACKGROUND_BINDING && event.sessionId) {
-        onBackgroundBinding(event.sessionId, event.params.payload);
+        void onBackgroundBinding(event.sessionId, event.params.payload);
       } else if (name === CODEX_RELOAD_BINDING) onReloadBinding(event.params.payload);
       else if (name === CODEX_LOG_BINDING) onLogBinding(event.params.payload);
     } else if (event.method === 'Page.loadEventFired' && event.sessionId) {
@@ -435,6 +567,7 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
   });
 
   await connection.send('Target.setDiscoverTargets', { discover: true });
+  pollVideoGpu();
   const existing = await connection.send('Target.getTargets');
   for (const info of (existing.targetInfos as TargetInfo[] | undefined) ?? []) await attach(info);
 
@@ -442,6 +575,8 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
     for (const [id, page] of pages) void enqueuePageOp(page, () => ensureActiveNow(id, page));
   }, options.healthIntervalMs ?? 15000);
   healthTimer.unref();
+  const videoGpuTimer = setInterval(pollVideoGpu, VIDEO_GPU_CHECK_MS);
+  videoGpuTimer.unref();
 
   async function runRefresh(request: RefreshRequest): Promise<void> {
     let nextDisk: DiskSnapshot;
@@ -534,6 +669,7 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
   });
   const teardown = (): void => {
     clearInterval(healthTimer);
+    clearInterval(videoGpuTimer);
     unwatch?.();
     unwatchEffects?.();
   };

@@ -89,9 +89,9 @@ Codex 里 Woodfish 画的每个效果都是一个**插件文件夹**，放在 `%
 
 ### 窗口背景是怎么存的
 
-- 上传的图片先在 Codex 页面里用 canvas 缩到长边 2560 像素以内并转成 WebP，再通过一个**单独的** CDP binding（`__woodfishCodexBackground`）交给监视进程；设置用的 binding 仍然只收 4 KB 以内的改动。
-- 监视进程按文件内容校验（只认 JPG、PNG、WebP 的文件头，6 MB 以内，长边不超过 2560），按内容哈希命名后存进 `%APPDATA%\Woodfish\backgrounds\`，最多保存 30 张。不上传任何服务器；原图删了也不影响。
-- 设置里只记图片编号。页面需要哪张图时向监视进程要一次，转成 `blob:` 地址当作背景（Codex 的 CSP 允许 `img-src blob:`），不会每次改设置都把整张图塞进注入脚本。
+- 支持 JPG、PNG 和静态 WebP。设置面板会把图片缩到长边 2560 像素以内并转成静态 WebP。
+- 支持导入 216 MB 以内的 MP4、WebM、MOV 和 MKV。Woodfish 按块复制原文件，Codex 从本地副本按需读取，解码后静音循环播放。解码失败会弹窗提示。
+- 图片字节通过单独的 CDP binding（`__woodfishCodexBackground`）传输。视频通过该 binding 交换素材编号和文件引用，播放和首帧预览由 Chromium 从磁盘读取。素材按内容哈希存进 `%APPDATA%\Woodfish\backgrounds\`，最多保存 30 个。移动或删除原文件仍可使用背景。
 - **Codex++ 用户脚本模式**没有监视进程：脚本里自带《彩云》，可以切换《彩云》和彩云渐变、调三个滑块（存在 localStorage），不能上传自己的图片。
 
 ## 从源码构建
@@ -128,7 +128,7 @@ woodfish codex effects reset typing-particles   # 参数恢复默认
 woodfish codex effects restore caret       # 恢复自带的效果文件
 
 # 窗口背景
-woodfish codex background set D:\图片\海边.jpg   # 保存一张图片并使用（超大图片借助正在运行的 Codex 页面缩小）
+woodfish codex background set D:\图片\海边.jpg   # 保存并使用图片或视频
 woodfish codex background list                  # 当前背景和保存的图片（* 是正在用的）
 woodfish codex background use caiyun            # 切换：caiyun 是《彩云》，gradient 是彩云渐变，其他是图片编号
 woodfish codex background reset                 # 恢复《彩云》和默认数值

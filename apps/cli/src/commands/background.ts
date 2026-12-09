@@ -1,10 +1,13 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import {
+  BACKGROUND_FORMAT_HELP,
   CODEX_DEFAULT_BACKGROUND_ID,
   CODEX_GRADIENT_BACKGROUND_ID,
+  isAnimatedBackgroundWebp,
   isSavedBackgroundId,
   normalizeCodexSettings,
+  readBackgroundVideoFormat,
 } from '@woodfish/chatgpt-app';
 import { resetEffectValues, writeEffectValues } from '@woodfish/effects';
 import {
@@ -17,9 +20,12 @@ import { fetchTargets, isDebugPortAlive } from '../cdp/http';
 import { isMainWindowTarget, validateDebuggerUrl } from '../cdp/targets';
 import {
   BackgroundError,
+  StoredBackground,
   listBackgrounds,
+  readBackgroundFileHead,
   removeBackground,
   saveBackground,
+  saveBackgroundVideo,
 } from '../codex/backgrounds';
 import { installUserScript, isUserScriptInstalled } from '../codex/userScript';
 import { loadUserScriptBundle, toScriptLiteral } from '../inject/payload';
@@ -32,6 +38,13 @@ const BUILT_IN_NAMES: Readonly<Record<string, string>> = {
   [CODEX_DEFAULT_BACKGROUND_ID]: '《彩云》（默认）',
   [CODEX_GRADIENT_BACKGROUND_ID]: '彩云渐变（蓝、金、粉）',
 };
+
+function describeBackground(entry: StoredBackground): string {
+  const format = entry.video
+    ? path.extname(entry.file).slice(1).toUpperCase()
+    : `${entry.width}×${entry.height}`;
+  return `${format}，${Math.round(entry.bytes / 1024)} KB`;
+}
 
 function updateBackground(
   context: CommandContext,
@@ -96,31 +109,39 @@ async function compressInCodex(context: CommandContext, data: Buffer): Promise<B
 }
 
 async function setCommand(context: CommandContext, file: string | undefined): Promise<number> {
-  if (!file) throw new CommandError('用法：woodfish codex background set <图片路径>', EXIT.usage);
+  if (!file)
+    throw new CommandError('用法：woodfish codex background set <图片或视频路径>', EXIT.usage);
   const resolved = path.resolve(file);
-  let data: Buffer;
+  let head: Buffer;
   try {
-    if (fs.statSync(resolved).size > BACKGROUND_IMAGE_LIMITS.maxInputBytes) {
-      throw new CommandError('图片太大（超过 40 MB）');
-    }
-    data = fs.readFileSync(resolved);
+    head = readBackgroundFileHead(resolved);
   } catch (error) {
-    if (error instanceof CommandError) throw error;
-    throw new CommandError(`读取图片失败：${(error as Error).message}`);
-  }
-  const info = readBackgroundImageInfo(data);
-  if (!info) throw new CommandError('只支持 JPG、PNG 和 WebP 图片');
-  if (needsBackgroundCompression(info, data.length)) {
-    context.io.out(`图片较大（${info.width}×${info.height}），正在借助 Codex 页面缩小……`);
-    data = await compressInCodex(context, data);
+    throw new CommandError(`读取背景文件失败：${(error as Error).message}`);
   }
   try {
-    const entry = saveBackground(context.paths, data, path.parse(resolved).name);
+    const name = path.parse(resolved).name;
+    let entry: StoredBackground;
+    if (readBackgroundVideoFormat(head)) {
+      entry = await saveBackgroundVideo(context.paths, resolved, name);
+    } else {
+      if (isAnimatedBackgroundWebp(head)) throw new CommandError('不支持动态 WebP');
+      const info = readBackgroundImageInfo(head);
+      if (!info) throw new CommandError(BACKGROUND_FORMAT_HELP);
+      if (fs.statSync(resolved).size > BACKGROUND_IMAGE_LIMITS.maxInputBytes) {
+        throw new CommandError('图片文件太大（超过 40 MB）');
+      }
+      let data: Buffer = fs.readFileSync(resolved);
+      if (needsBackgroundCompression(info, data.length)) {
+        context.io.out(`图片较大（${info.width}×${info.height}），正在借助 Codex 页面缩小……`);
+        data = await compressInCodex(context, data);
+      }
+      entry = saveBackground(context.paths, data, name);
+    }
     updateBackground(context, { enabled: true, image: entry.id });
     context.io.out(
-      `已保存并使用背景“${entry.name}”（编号 ${entry.id}，${entry.width}×${entry.height}，${Math.round(entry.bytes / 1024)} KB）。`
+      `已保存并使用背景“${entry.name}”（编号 ${entry.id}，${describeBackground(entry)}）。`
     );
-    context.io.out('原图可以删除或移动，Woodfish 保留了自己的副本。');
+    context.io.out('原文件可以删除或移动，Woodfish 保留了自己的副本。');
   } catch (error) {
     if (error instanceof BackgroundError) throw new CommandError(error.message);
     throw error;
@@ -146,7 +167,7 @@ export async function backgroundCommand(
         ...Object.entries(BUILT_IN_NAMES),
         ...listBackgrounds(context.paths).map((e): [string, string] => [
           e.id,
-          `${e.name}（${e.width}×${e.height}，${Math.round(e.bytes / 1024)} KB）`,
+          `${e.name}（${describeBackground(e)}）`,
         ]),
       ]) {
         context.io.out(`${id === image ? '*' : ' '} ${id.padEnd(12)}  ${label}`);
@@ -180,7 +201,7 @@ export async function backgroundCommand(
     case 'clear':
       updateBackground(context, { enabled: false });
       context.io.out(
-        '已关闭窗口背景（保存的图片仍在，woodfish codex background use <编号> 可再打开）。'
+        '已关闭窗口背景（woodfish codex background use <编号> 可重新打开已保存的背景）。'
       );
       return EXIT.ok;
     case 'remove':
@@ -188,9 +209,9 @@ export async function backgroundCommand(
         throw new CommandError('用法：woodfish codex background remove <编号>', EXIT.usage);
       }
       if (!forgetBackground(context, argument)) {
-        throw new CommandError(`没有编号为 ${argument} 的背景图片`);
+        throw new CommandError(`没有编号为 ${argument} 的背景`);
       }
-      context.io.out('已删除这张背景图片。');
+      context.io.out('已删除该背景。');
       return EXIT.ok;
     default:
       throw new CommandError(

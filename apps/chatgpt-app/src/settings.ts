@@ -22,6 +22,7 @@ const PALETTE_BY_SLUG = new Map(WOODFISH_PALETTES.map((p) => [p.slug, p]));
 export interface CodexSettings {
   palette: { dark: CodexPaletteSlug | null; light: CodexPaletteSlug | null };
   backgroundImage: CodexBackgroundId;
+  pauseVideoWhenUnfocused: boolean;
   customCss: string[];
 }
 
@@ -70,6 +71,7 @@ export function normalizeCodexSettings(input: unknown = {}): CodexSettings {
   return {
     palette: { dark: paletteFor('dark', palette.dark), light: paletteFor('light', palette.light) },
     backgroundImage: isCodexBackgroundId(image) ? image : CODEX_DEFAULT_BACKGROUND_ID,
+    pauseVideoWhenUnfocused: loose.pauseVideoWhenUnfocused !== false,
     customCss: sanitizeCustomCssRules(loose.customCss),
   };
 }
@@ -148,7 +150,11 @@ export interface CodexCoreView {
   palette: CodexSettings['palette'];
   codeGradient: { enabled: boolean } & TextGradientParams;
   codeGlow: { enabled: boolean } & GlowParams;
-  background: { enabled: boolean; image: CodexBackgroundId } & BackgroundParams;
+  background: {
+    enabled: boolean;
+    image: CodexBackgroundId;
+    pauseVideoWhenUnfocused: boolean;
+  } & BackgroundParams;
   customCss: string[];
 }
 
@@ -173,6 +179,7 @@ export function composeCodexCoreView(
     background: {
       enabled: bg !== null,
       image: settings.backgroundImage,
+      pauseVideoWhenUnfocused: settings.pauseVideoWhenUnfocused,
       ...normalizeBackground(bg),
     },
     customCss: settings.customCss,
@@ -182,6 +189,7 @@ export function composeCodexCoreView(
 export interface CodexSettingsPatch {
   palette?: { dark?: CodexPaletteSlug | null; light?: CodexPaletteSlug | null };
   backgroundImage?: CodexBackgroundId;
+  pauseVideoWhenUnfocused?: boolean;
   effects?: Record<string, Record<string, unknown>>;
   reset?: string[];
 }
@@ -197,5 +205,7 @@ export function applyCodexSettingsPatch(settings: CodexSettings, patch: unknown)
   }
   const image = (patch as Loose).backgroundImage;
   if (isCodexBackgroundId(image)) next.backgroundImage = image;
+  const pause = (patch as Loose).pauseVideoWhenUnfocused;
+  if (typeof pause === 'boolean') next.pauseVideoWhenUnfocused = pause;
   return next;
 }

@@ -54,6 +54,7 @@ class FakeBrowser {
   private nextScript = 1;
   public port = 0;
   public commands: string[] = [];
+  public gpuCrashCount = 0;
   /** Optional gate invoked before replying to `Runtime.evaluate` (for concurrency tests). */
   public onEvaluate?: (expression: string, sessionId?: string) => Promise<void> | void;
 
@@ -128,6 +129,9 @@ class FakeBrowser {
     const reply = (result: Record<string, unknown>): void =>
       socket.send(JSON.stringify({ id: message.id, result, sessionId: message.sessionId }));
     switch (message.method) {
+      case 'SystemInfo.getInfo':
+        reply({ gpu: { auxAttributes: { processCrashCount: this.gpuCrashCount } } });
+        return;
       case 'Target.setDiscoverTargets':
       case 'Page.enable':
         reply({});
@@ -312,6 +316,36 @@ describe('CDP HTTP and client', () => {
 
 describe('startWatcher', () => {
   const settings = normalizeCodexSettings({ palette: { dark: 'neon' } });
+
+  it('asks the video background layer to fall back when the Chromium GPU restarts', async () => {
+    const id = '123456789abc';
+    const watcher = await startWatcher({
+      port: browser.port,
+      bundle: '/* bundle */',
+      loadSettings: () => normalizeCodexSettings({ backgroundImage: id }),
+      backgrounds: {
+        list: () => [{ id, name: 'video.mp4', video: true }],
+        get: () => null,
+        save: () => id,
+        remove: () => undefined,
+      },
+      WebSocketCtor,
+    });
+    try {
+      const [main, avatar] = browser.pages;
+      expect(main.evaluated.some((expr) => expr.includes('fallbackVideoBackground'))).toBe(false);
+      const requested = new Promise<string>((resolve) => {
+        browser.onEvaluate = (expression) => {
+          if (expression.includes('fallbackVideoBackground')) resolve(expression);
+        };
+      });
+      browser.gpuCrashCount += 1;
+      await expect(requested).resolves.toContain(`fallbackVideoBackground?.("${id}")`);
+      expect(avatar.evaluated).toEqual([]);
+    } finally {
+      await watcher.stop();
+    }
+  });
 
   it('injects only the main window, re-injects new main windows and stops cleanly', async () => {
     let current = settings;
