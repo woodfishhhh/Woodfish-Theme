@@ -623,13 +623,54 @@ onWindows('PowerShell ConstrainedLanguage mode compatibility', () => {
     ];
 
     try {
-      const readLines: string[] = ['$wsh = New-Object -ComObject WScript.Shell', '$rows = @()'];
+      const readLines: string[] = [
+        '$acp = [System.Text.Encoding]::Default.CodePage',
+        '$wsh = New-Object -ComObject WScript.Shell',
+        '$sh = New-Object -ComObject Shell.Application',
+        `$folder = $sh.Namespace(${psQuote(tmpDir)})`,
+        '$rows = @()',
+      ];
       for (const c of cases) {
         const lnkPath = path.join(tmpDir, `${c.name}.lnk`);
         const bytes = buildWindowsShortcutBytes(c.target, c.args, c.description, {
           workingDir: c.workingDir || undefined,
           iconLocation: c.iconLocation || undefined,
         });
+
+        // Verify pure-ASCII ANSI fields (no GBK/CP936 bytes) and 0xBEEF0004 + LinkInfo(0x24) layout.
+        const linkFlags = bytes.readUInt32LE(20);
+        expect(linkFlags & 0x01).toBe(0x01); // HasLinkTargetIDList
+        expect(linkFlags & 0x02).toBe(0x02); // HasLinkInfo
+        expect(linkFlags & 0x80).toBe(0x80); // IsUnicode
+        expect(linkFlags & 0x200).toBe(0); // Never HasExpString
+        const idListSize = bytes.readUInt16LE(76);
+        let itemPos = 78;
+        let itemIdx = 0;
+        while (itemPos < 78 + idListSize) {
+          const itemSize = bytes.readUInt16LE(itemPos);
+          if (itemSize === 0) break;
+          if (itemIdx >= 2) {
+            const ansiEnd = bytes.indexOf(0, itemPos + 14);
+            expect(ansiEnd).toBeGreaterThan(itemPos + 14);
+            for (const b of bytes.subarray(itemPos + 14, ansiEnd)) {
+              expect(b).toBeGreaterThanOrEqual(0x20);
+              expect(b).toBeLessThanOrEqual(0x7e);
+            }
+            const extOffset = bytes.readUInt16LE(itemPos + itemSize - 2);
+            expect(bytes.readUInt32LE(itemPos + extOffset + 4)).toBe(0xbeef0004);
+          }
+          itemPos += itemSize;
+          itemIdx += 1;
+        }
+        const linkInfoPos = 78 + idListSize;
+        expect(bytes.readUInt32LE(linkInfoPos + 4)).toBe(0x24);
+        const ansiBaseOff = linkInfoPos + bytes.readUInt32LE(linkInfoPos + 16);
+        const ansiBaseEnd = bytes.indexOf(0, ansiBaseOff);
+        for (const b of bytes.subarray(ansiBaseOff, ansiBaseEnd)) {
+          expect(b).toBeGreaterThanOrEqual(0x20);
+          expect(b).toBeLessThanOrEqual(0x7e);
+        }
+
         const byteLiteral = Array.from(bytes).join(',');
         runInConstrainedLanguage(
           [
@@ -639,28 +680,58 @@ onWindows('PowerShell ConstrainedLanguage mode compatibility', () => {
           ].join('\n')
         );
         readLines.push(`$s = $wsh.CreateShortcut(${psQuote(lnkPath)})`);
+        readLines.push(`$g = $folder.ParseName(${psQuote(`${c.name}.lnk`)}).GetLink`);
+        readLines.push('$iconPath = ""');
+        readLines.push('$iconIdx = $g.GetIconLocation([ref]$iconPath)');
         readLines.push(
-          `$rows += @{ Name = ${psQuote(c.name)}; TargetPath = $s.TargetPath; Arguments = $s.Arguments; WorkingDirectory = $s.WorkingDirectory; Description = $s.Description; IconLocation = $s.IconLocation }`
+          `$rows += @{ Name = ${psQuote(c.name)}; Acp = $acp; WshTargetPath = $s.TargetPath; WshArguments = $s.Arguments; WshWorkingDirectory = $s.WorkingDirectory; WshDescription = $s.Description; WshIconLocation = $s.IconLocation; ShellPath = $g.Path; ShellArguments = $g.Arguments; ShellWorkingDirectory = $g.WorkingDirectory; ShellDescription = $g.Description; ShellIcon = "$iconPath,$iconIdx" }`
         );
       }
       readLines.push('$rows | ConvertTo-Json -Compress');
       const actual = JSON.parse(runPowerShell(readLines.join('\n'))) as Array<{
         Name: string;
-        TargetPath: string;
-        Arguments: string;
-        WorkingDirectory: string;
-        Description: string;
-        IconLocation: string;
+        Acp: number;
+        WshTargetPath: string;
+        WshArguments: string;
+        WshWorkingDirectory: string;
+        WshDescription: string;
+        WshIconLocation: string;
+        ShellPath: string;
+        ShellArguments: string;
+        ShellWorkingDirectory: string;
+        ShellDescription: string;
+        ShellIcon: string;
       }>;
       for (const c of cases) {
         const got = actual.find((row) => row.Name === c.name);
         expect(got).toBeDefined();
-        expect(got?.TargetPath.toLowerCase()).toBe(c.expectedTarget.toLowerCase());
-        expect(got?.Arguments).toBe(c.args);
-        expect(got?.WorkingDirectory).toBe(c.workingDir);
-        expect(got?.Description).toBe(c.description);
+        // Shell.Application (IShellLinkW) must preserve full Unicode on every locale (CP1252, CP936, CP65001).
+        expect(got?.ShellPath.toLowerCase()).toBe(c.expectedTarget.toLowerCase());
+        expect(got?.ShellArguments).toBe(c.args);
+        expect(got?.ShellWorkingDirectory).toBe(c.workingDir);
+        expect(got?.ShellDescription).toBe(c.description);
         if (c.iconLocation) {
-          expect(got?.IconLocation.toLowerCase()).toBe(c.iconLocation.toLowerCase());
+          expect(got?.ShellIcon.toLowerCase()).toBe(c.iconLocation.toLowerCase());
+        }
+
+        // wshom.ocx (WScript.Shell) uses IID_IShellLinkA (CP_ACP), so non-ASCII strings only survive
+        // through Wsh when the OS active codepage can encode them (936/65001), whereas ASCII fields always match.
+        const isPureAscii = (s: string): boolean => /^[\x20-\x7e]*$/.test(s);
+        const acpSupportsUnicode = got?.Acp === 65001 || got?.Acp === 936;
+        if (acpSupportsUnicode || isPureAscii(c.expectedTarget)) {
+          expect(got?.WshTargetPath.toLowerCase()).toBe(c.expectedTarget.toLowerCase());
+        }
+        if (acpSupportsUnicode || isPureAscii(c.args)) {
+          expect(got?.WshArguments).toBe(c.args);
+        }
+        if (acpSupportsUnicode || isPureAscii(c.workingDir)) {
+          expect(got?.WshWorkingDirectory).toBe(c.workingDir);
+        }
+        if (acpSupportsUnicode || isPureAscii(c.description)) {
+          expect(got?.WshDescription).toBe(c.description);
+        }
+        if (c.iconLocation) {
+          expect(got?.WshIconLocation.toLowerCase()).toBe(c.iconLocation.toLowerCase());
         }
       }
     } finally {
