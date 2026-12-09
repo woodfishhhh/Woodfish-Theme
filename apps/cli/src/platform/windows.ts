@@ -172,17 +172,135 @@ function escapeXml(value: string): string {
     .replace(/'/g, '&apos;');
 }
 
+export interface WindowsShortcutOptions {
+  workingDir?: string;
+  iconLocation?: string;
+}
+
+function buildShItemId(payload: Buffer): Buffer {
+  const buf = Buffer.alloc(2 + payload.length);
+  buf.writeUInt16LE(buf.length, 0);
+  payload.copy(buf, 2);
+  return buf;
+}
+
+function buildFileFolderShItemId(name: string, isFile: boolean): Buffer {
+  const isAscii = /^[\x20-\x7e]*$/.test(name);
+  const shortBytes = isAscii
+    ? Buffer.from(name, 'ascii')
+    : Buffer.from(name.replace(/[^\x20-\x7e]/g, '_').slice(0, 12) || 'item', 'ascii');
+  const primaryLen = shortBytes.length + 1;
+  const primaryPad = primaryLen % 2 === 1 ? 1 : 0;
+
+  const nameUtf16 = Buffer.from(`${name}\0`, 'utf16le');
+  const extBlock = Buffer.alloc(46 + nameUtf16.length);
+  extBlock.writeUInt16LE(46 + nameUtf16.length + 2, 0);
+  extBlock.writeUInt16LE(9, 2);
+  extBlock.writeUInt32LE(0xbeef0004, 4);
+  extBlock.writeUInt32LE(0x2e, 16);
+  nameUtf16.copy(extBlock, 46);
+
+  const payload = Buffer.alloc(12 + primaryLen + primaryPad + extBlock.length + 2);
+  payload.writeUInt16LE(isFile ? 0x32 : 0x31, 0);
+  payload.writeUInt16LE(isFile ? 0x20 : 0x10, 10);
+  shortBytes.copy(payload, 12);
+  const extStart = 12 + primaryLen + primaryPad;
+  extBlock.copy(payload, extStart);
+  payload.writeUInt16LE(2 + extStart, payload.length - 2);
+  return buildShItemId(payload);
+}
+
+function buildTargetIdList(targetPath: string): Buffer | null {
+  const match = /^([A-Za-z]):\\(.*)$/.exec(targetPath);
+  if (!match) return null;
+  const myComputer = buildShItemId(Buffer.from('1f50e04fd020ea3a6910a2d808002b30309d', 'hex'));
+  const drivePayload = Buffer.alloc(23);
+  drivePayload[0] = 0x2f;
+  Buffer.from(`${match[1].toUpperCase()}:\\`, 'ascii').copy(drivePayload, 1);
+  const items: Buffer[] = [myComputer, buildShItemId(drivePayload)];
+  const segments = match[2].split(/\\+/).filter(Boolean);
+  segments.forEach((segment, idx) => {
+    items.push(buildFileFolderShItemId(segment, idx === segments.length - 1));
+  });
+  const body = Buffer.concat([...items, Buffer.alloc(2)]);
+  const lenBuf = Buffer.alloc(2);
+  lenBuf.writeUInt16LE(body.length, 0);
+  return Buffer.concat([lenBuf, body]);
+}
+
+function buildLinkInfo(targetPath: string): Buffer {
+  const volId = Buffer.alloc(17);
+  volId.writeUInt32LE(17, 0);
+  volId.writeUInt32LE(3, 4); // DRIVE_FIXED
+  volId.writeUInt32LE(16, 12);
+
+  const ansiBytes = Buffer.from(`${targetPath.replace(/[^\x20-\x7e]/g, '?')}\0`, 'ascii');
+  const commonAnsi = Buffer.from([0]);
+  const uniBytes = Buffer.from(`${targetPath}\0`, 'utf16le');
+  const commonUni = Buffer.from([0, 0]);
+
+  const headerSize = 0x24;
+  const volOff = headerSize;
+  const baseAnsiOff = volOff + volId.length;
+  const sufAnsiOff = baseAnsiOff + ansiBytes.length;
+  const baseUniOff = sufAnsiOff + commonAnsi.length;
+  const sufUniOff = baseUniOff + uniBytes.length;
+
+  const hdr = Buffer.alloc(headerSize);
+  hdr.writeUInt32LE(sufUniOff + commonUni.length, 0);
+  hdr.writeUInt32LE(headerSize, 4);
+  hdr.writeUInt32LE(0x01, 8); // VolumeIDAndLocalBasePath
+  hdr.writeUInt32LE(volOff, 12);
+  hdr.writeUInt32LE(baseAnsiOff, 16);
+  hdr.writeUInt32LE(sufAnsiOff, 24);
+  hdr.writeUInt32LE(baseUniOff, 28);
+  hdr.writeUInt32LE(sufUniOff, 32);
+
+  return Buffer.concat([hdr, volId, ansiBytes, commonAnsi, uniBytes, commonUni]);
+}
+
 /** Builds an MS-SHLLINK (.lnk) payload without COM so shortcuts work under ConstrainedLanguage. */
 export function buildWindowsShortcutBytes(
   targetPath: string,
   args: string,
-  description: string
+  description: string,
+  options: WindowsShortcutOptions = {}
 ): Buffer {
+  const resolvedTarget =
+    !/^[A-Za-z]:\\/.test(targetPath) && targetPath.toLowerCase() === 'cmd.exe'
+      ? path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe')
+      : targetPath;
+  const rooted = /^[A-Za-z]:\\/.test(resolvedTarget);
+  const idList = rooted ? buildTargetIdList(resolvedTarget) : null;
+  const linkInfo = rooted ? buildLinkInfo(resolvedTarget) : null;
+
+  const workingDir = options.workingDir ?? '';
+  let iconPath = '';
+  let iconIndex = 0;
+  if (options.iconLocation) {
+    const commaMatch = /^(.*),(-?\d+)$/.exec(options.iconLocation);
+    if (commaMatch) {
+      iconPath = commaMatch[1];
+      iconIndex = Number(commaMatch[2]);
+    } else {
+      iconPath = options.iconLocation;
+    }
+  }
+
+  let flags = 0x80; // IsUnicode
+  if (idList) flags |= 0x01; // HasLinkTargetIDList
+  if (linkInfo) flags |= 0x02; // HasLinkInfo
+  if (description) flags |= 0x04; // HasName
+  if (!rooted && resolvedTarget) flags |= 0x08; // HasRelativePath
+  if (workingDir) flags |= 0x10; // HasWorkingDir
+  if (args) flags |= 0x20; // HasArguments
+  if (iconPath) flags |= 0x40; // HasIconLocation
+
   const header = Buffer.alloc(76);
   header.writeUInt32LE(0x4c, 0);
   Buffer.from('0114020000000000c000000000000046', 'hex').copy(header, 4);
-  // HasName (0x4) | HasRelativePath (0x8) | HasArguments (0x20) | IsUnicode (0x80) | HasExpString (0x200)
-  header.writeUInt32LE(0x04 | 0x08 | 0x20 | 0x80 | 0x200, 20);
+  header.writeUInt32LE(flags, 20);
+  header.writeInt32LE(iconIndex, 56);
   header.writeUInt32LE(7, 60); // SW_SHOWMINNOACTIVE
 
   const writeCountedUnicode = (text: string): Buffer => {
@@ -192,21 +310,16 @@ export function buildWindowsShortcutBytes(
     return Buffer.concat([lenBuf, strBuf]);
   };
 
-  const envBlock = Buffer.alloc(788);
-  envBlock.writeUInt32LE(788, 0);
-  envBlock.writeUInt32LE(0xa0000001, 4);
-  const clippedTarget = targetPath.slice(0, 259);
-  Buffer.from(clippedTarget, 'latin1').copy(envBlock, 8, 0, 259);
-  Buffer.from(clippedTarget, 'utf16le').copy(envBlock, 268, 0, 518);
-
-  return Buffer.concat([
-    header,
-    writeCountedUnicode(description),
-    writeCountedUnicode(targetPath),
-    writeCountedUnicode(args),
-    envBlock,
-    Buffer.alloc(4),
-  ]);
+  const parts: Buffer[] = [header];
+  if (idList) parts.push(idList);
+  if (linkInfo) parts.push(linkInfo);
+  if (description) parts.push(writeCountedUnicode(description));
+  if (!rooted && resolvedTarget) parts.push(writeCountedUnicode(resolvedTarget));
+  if (workingDir) parts.push(writeCountedUnicode(workingDir));
+  if (args) parts.push(writeCountedUnicode(args));
+  if (iconPath) parts.push(writeCountedUnicode(iconPath));
+  parts.push(Buffer.alloc(4)); // ExtraData TerminalBlock
+  return Buffer.concat(parts);
 }
 
 export function buildAutostartScript(
@@ -262,16 +375,39 @@ export function buildAutostartScript(
     `  Register-ScheduledTask -TaskPath ${psQuote(taskPath)} -TaskName ${psQuote(taskName)} -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description ${psQuote(AUTOSTART_DESCRIPTION)} -Force | Out-Null`,
     `  Start-ScheduledTask -TaskPath ${psQuote(taskPath)} -TaskName ${psQuote(taskName)}`,
     '} else {',
-    '  $user = (whoami.exe).Trim()',
+    '  $userRow = whoami.exe /user /fo csv /nh | ConvertFrom-Csv -Header User,SID | Select-Object -First 1',
+    '  if ($LASTEXITCODE -ne 0 -or -not $userRow -or -not $userRow.SID) { throw "whoami /user failed ($LASTEXITCODE)" }',
+    '  $userSid = $userRow.SID.Trim()',
     '  $global:LASTEXITCODE = 0',
-    "  $userXml = $user.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;').Replace('\"', '&quot;').Replace(\"'\", '&apos;')",
-    `  $xml = (${psQuote(xmlTemplate)}).Replace('__WOODFISH_USER__', $userXml)`,
+    `  $xml = (${psQuote(xmlTemplate)}).Replace('__WOODFISH_USER__', $userSid)`,
     '  $tmp = Join-Path $env:TEMP ("woodfish-task-" + $PID + ".xml")',
+    `  $taskFullName = ${psQuote(fullTaskName)}`,
     '  Set-Content -LiteralPath $tmp -Value $xml -Encoding Unicode',
     '  try {',
-    `    $null = & cmd.exe /d /c "schtasks.exe /Create /TN \`"${fullTaskName}\`" /XML \`"$tmp\`" /F 1>nul 2>nul"`,
-    '    if ($LASTEXITCODE -ne 0) { throw "schtasks create failed: $LASTEXITCODE" }',
-    `    $null = & cmd.exe /d /c "schtasks.exe /Run /TN \`"${fullTaskName}\`" 1>nul 2>nul"`,
+    '    $prevEap = $ErrorActionPreference',
+    '    try {',
+    "      $ErrorActionPreference = 'Continue'",
+    '      $createOut = & schtasks.exe /Create /TN $taskFullName /XML $tmp /F 2>&1',
+    '      $createCode = $LASTEXITCODE',
+    '    } finally {',
+    '      $ErrorActionPreference = $prevEap',
+    '    }',
+    '    if ($createCode -ne 0) {',
+    '      $detail = (($createOut | ForEach-Object { [string]$_ }) -join " ").Trim()',
+    '      throw "schtasks create failed ($createCode): $detail"',
+    '    }',
+    '    $prevEap = $ErrorActionPreference',
+    '    try {',
+    "      $ErrorActionPreference = 'Continue'",
+    '      $runOut = & schtasks.exe /Run /TN $taskFullName 2>&1',
+    '      $runCode = $LASTEXITCODE',
+    '    } finally {',
+    '      $ErrorActionPreference = $prevEap',
+    '    }',
+    '    if ($runCode -ne 0) {',
+    '      $detail = (($runOut | ForEach-Object { [string]$_ }) -join " ").Trim()',
+    '      throw "schtasks run failed ($runCode): $detail"',
+    '    }',
     '    $global:LASTEXITCODE = 0',
     '  } finally {',
     '    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue',
@@ -458,9 +594,9 @@ export function createWindowsPlatform(options: WindowsPlatformOptions): CodexPla
           '    if ($LASTEXITCODE -ne 0) { throw "schtasks delete failed: $LASTEXITCODE" }',
           "    'removed'",
           '  }',
+          '  # schtasks.exe has no folder-deletion command and Schedule.Service COM is disallowed under ConstrainedLanguage.',
           '  $global:LASTEXITCODE = 0',
           '}',
-          'exit 0',
         ].join('\n')
       ).includes('removed');
     },
@@ -480,7 +616,6 @@ export function createWindowsPlatform(options: WindowsPlatformOptions): CodexPla
           '  }',
           '  $global:LASTEXITCODE = 0',
           '}',
-          'exit 0',
         ].join('\n')
       );
       return output === '' ? null : output;

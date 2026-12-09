@@ -329,13 +329,42 @@ function parseWindowsDaemonProbeOutput(output: string): {
   };
 }
 
+const psQuote = (value: string): string => `'${value.replace(/'/g, "''")}'`;
+
+/**
+ * Wraps a probe script so FullLanguage uses UTF-8 stdout directly while ConstrainedLanguage
+ * writes pipeline output to a UTF-8 file, avoiding CP936/OEM console codepage corruption.
+ */
+export function wrapWindowsProbeScript(script: string, outFile?: string): string {
+  if (!outFile) {
+    return script;
+  }
+  return [
+    "if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') {",
+    script,
+    '} else {',
+    '  $__wfOut = @(& {',
+    script,
+    '  })',
+    '  if ($__wfOut.Count -gt 0) {',
+    '    $__wfLines = @($__wfOut | ForEach-Object { if ($null -ne $_) { [string]$_ } })',
+    '    if ($__wfLines.Count -gt 0) {',
+    `      Set-Content -LiteralPath ${psQuote(outFile)} -Value $__wfLines -Encoding UTF8`,
+    '    }',
+    '  }',
+    '}',
+  ].join('\n');
+}
+
 function defaultRunCimScript(script: string): Promise<{ error: Error | null; stdout: string }> {
-  const scriptFile = path.join(
-    os.tmpdir(),
-    `woodfish-probe-${process.pid}-${randomBytes(6).toString('hex')}.ps1`
-  );
+  const id = `${process.pid}-${randomBytes(6).toString('hex')}`;
+  const scriptFile = path.join(os.tmpdir(), `woodfish-probe-${id}.ps1`);
+  const outFile = path.join(os.tmpdir(), `woodfish-probe-${id}.out.txt`);
   try {
-    fs.writeFileSync(scriptFile, `\uFEFF${script}`, { encoding: 'utf8', flag: 'wx' });
+    fs.writeFileSync(scriptFile, `\uFEFF${wrapWindowsProbeScript(script, outFile)}`, {
+      encoding: 'utf8',
+      flag: 'wx',
+    });
   } catch (error) {
     return Promise.resolve({ error: error as Error, stdout: '' });
   }
@@ -353,8 +382,16 @@ function defaultRunCimScript(script: string): Promise<{ error: Error | null; std
       ],
       { encoding: 'utf8', windowsHide: true, timeout: 15000 },
       (error, stdout) => {
-        fs.rmSync(scriptFile, { force: true });
-        resolve({ error: error ?? null, stdout: stdout ?? '' });
+        let output = stdout ?? '';
+        try {
+          if (fs.existsSync(outFile)) {
+            output = fs.readFileSync(outFile, 'utf8').replace(/^\uFEFF/, '');
+          }
+        } finally {
+          fs.rmSync(scriptFile, { force: true });
+          fs.rmSync(outFile, { force: true });
+        }
+        resolve({ error: error ?? null, stdout: output });
       }
     );
   });
@@ -409,9 +446,7 @@ export async function verifyWindowsDaemonPidAsync(
     "$ErrorActionPreference = 'Stop'",
     "$ProgressPreference = 'SilentlyContinue'",
     "if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') {",
-    '  try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}',
-    '} else {',
-    "  try { $null = & cmd.exe /d /c 'chcp 65001 >nul 2>nul'; $global:LASTEXITCODE = 0 } catch {}",
+    '  try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}',
     '}',
     'try { $OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}',
     `$searcher = New-Object System.Management.ManagementObjectSearcher("SELECT ProcessId, Name, ExecutablePath, CommandLine FROM Win32_Process WHERE ProcessId = ${pid}")`,

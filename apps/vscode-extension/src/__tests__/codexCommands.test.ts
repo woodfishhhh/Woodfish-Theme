@@ -65,6 +65,7 @@ const {
   locateCodexCli,
   restartCodexDaemonIfStopped,
   verifyWindowsDaemonPidAsync,
+  wrapWindowsProbeScript,
 } = jest.requireActual<typeof import('../services/codexCli')>('../services/codexCli');
 
 const deps = { extensionContext: { extensionPath: 'C:\\ext' } } as unknown as CommandDeps;
@@ -249,6 +250,7 @@ describe('codexCli helpers', () => {
     expect(seenScript).toContain("LanguageMode -eq 'FullLanguage'");
     expect(seenScript).not.toContain('Get-CimInstance');
     expect(seenScript).not.toContain('-ErrorAction SilentlyContinue');
+    expect(seenScript).not.toContain('chcp');
     expect(emptyAliveKiro).toBe(true);
 
     // 1b. WF1 encoded .NET WMI output parses Woodfish daemon and null CommandLine accurately.
@@ -356,28 +358,25 @@ describe('codexCli helpers', () => {
   });
 
   (process.platform === 'win32' ? it : it.skip)(
-    'verifyWindowsDaemonPidAsync executes cleanly under real PowerShell ConstrainedLanguage mode',
+    'verifyWindowsDaemonPidAsync executes cleanly under CP936 PowerShell ConstrainedLanguage mode',
     async () => {
       let tasklistCalled = false;
       const result = await verifyWindowsDaemonPidAsync(process.pid, {
         runCimScript: async (script) => {
           const tmp = path.join(os.tmpdir(), `woodfish-ext-clm-${process.pid}.ps1`);
+          const outFile = path.join(os.tmpdir(), `woodfish-ext-clm-${process.pid}.out.txt`);
           fs.writeFileSync(
             tmp,
-            `\uFEFF$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'\n${script}`,
+            `\uFEFF$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'\n${wrapWindowsProbeScript(script, outFile)}`,
             'utf8'
           );
           try {
             const stdout = execFileSync(
-              'powershell.exe',
+              'cmd.exe',
               [
-                '-NoLogo',
-                '-NoProfile',
-                '-NonInteractive',
-                '-ExecutionPolicy',
-                'Bypass',
-                '-File',
-                tmp,
+                '/d',
+                '/c',
+                `chcp 936 >nul && powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ${tmp}`,
               ],
               {
                 encoding: 'utf8',
@@ -386,11 +385,15 @@ describe('codexCli helpers', () => {
                 env: { ...process.env, __PSLockdownPolicy: '4' },
               }
             );
-            return { error: null, stdout };
+            const finalOut = fs.existsSync(outFile)
+              ? fs.readFileSync(outFile, 'utf8').replace(/^\uFEFF/, '')
+              : stdout;
+            return { error: null, stdout: finalOut };
           } catch (error) {
             return { error: error as Error, stdout: '' };
           } finally {
             fs.rmSync(tmp, { force: true });
+            fs.rmSync(outFile, { force: true });
           }
         },
         runTasklist: async () => {

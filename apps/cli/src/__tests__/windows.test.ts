@@ -58,13 +58,16 @@ describe('PowerShell helpers', () => {
     expect(() => runPowerShellJson(() => 'oops', 'x')).toThrow('不是 JSON');
   });
 
-  it('guards Console.OutputEncoding behind FullLanguage mode', () => {
-    const wrapped = prepareScript("Write-Output 'ok'");
+  it('guards Console.OutputEncoding behind FullLanguage mode without chcp', () => {
+    const wrapped = prepareScript("Write-Output 'ok'", 'C:\\tmp\\out.txt');
     expect(wrapped).toContain(
       "if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage')"
     );
-    expect(wrapped).toContain('[Console]::OutputEncoding = [System.Text.Encoding]::UTF8');
-    expect(wrapped).toContain('chcp 65001');
+    expect(wrapped).toContain(
+      '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)'
+    );
+    expect(wrapped).toContain("Set-Content -LiteralPath 'C:\\tmp\\out.txt'");
+    expect(wrapped).not.toContain('chcp');
   });
 });
 
@@ -383,27 +386,54 @@ onWindows('stopping a real process tree', () => {
 });
 
 onWindows('PowerShell ConstrainedLanguage mode compatibility', () => {
-  const runInConstrainedLanguage = (script: string, timeoutMs = 30000): string => {
-    const file = path.join(
-      os.tmpdir(),
-      `woodfish-clm-${process.pid}-${randomBytes(6).toString('hex')}.ps1`
-    );
-    const wrapped = prepareScript(script);
+  const runInConstrainedLanguage = (
+    script: string,
+    options: { timeoutMs?: number; exe?: 'powershell.exe' | 'pwsh.exe'; codepage?: number } = {}
+  ): string => {
+    const id = `${process.pid}-${randomBytes(6).toString('hex')}`;
+    const file = path.join(os.tmpdir(), `woodfish-clm-${id}.ps1`);
+    const outFile = path.join(os.tmpdir(), `woodfish-clm-${id}.out.txt`);
+    const wrapped = prepareScript(script, outFile);
     // Force ConstrainedLanguage inside the child PowerShell session (and also pass __PSLockdownPolicy=4
     // for hosts/runners that honor it at startup). Once set, PowerShell forbids returning to FullLanguage.
     const clmHeader = "$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'";
     fs.writeFileSync(file, `\uFEFF${clmHeader}\n${wrapped}`, { encoding: 'utf8', flag: 'wx' });
+    const exe = options.exe ?? 'powershell.exe';
+    const timeoutMs = options.timeoutMs ?? 30000;
     try {
-      const result = spawnSync(
-        'powershell.exe',
-        ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file],
-        {
-          encoding: 'utf8',
-          timeout: timeoutMs,
-          windowsHide: true,
-          env: { ...process.env, __PSLockdownPolicy: '4' },
-        }
-      );
+      const result = options.codepage
+        ? spawnSync(
+            'cmd.exe',
+            [
+              '/d',
+              '/c',
+              `chcp ${options.codepage} >nul && ${exe} -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ${file}`,
+            ],
+            {
+              encoding: 'utf8',
+              timeout: timeoutMs,
+              windowsHide: true,
+              env: { ...process.env, __PSLockdownPolicy: '4' },
+            }
+          )
+        : spawnSync(
+            exe,
+            [
+              '-NoLogo',
+              '-NoProfile',
+              '-NonInteractive',
+              '-ExecutionPolicy',
+              'Bypass',
+              '-File',
+              file,
+            ],
+            {
+              encoding: 'utf8',
+              timeout: timeoutMs,
+              windowsHide: true,
+              env: { ...process.env, __PSLockdownPolicy: '4' },
+            }
+          );
       if (result.error) {
         throw result.error;
       }
@@ -412,29 +442,62 @@ onWindows('PowerShell ConstrainedLanguage mode compatibility', () => {
           `ConstrainedLanguage script failed (${result.status}): ${(result.stderr || result.stdout || '').trim()}`
         );
       }
+      if (fs.existsSync(outFile)) {
+        return fs
+          .readFileSync(outFile, 'utf8')
+          .replace(/^\uFEFF/, '')
+          .trim();
+      }
       return result.stdout.trim();
     } finally {
       fs.rmSync(file, { force: true });
+      fs.rmSync(outFile, { force: true });
     }
   };
 
-  it('confirms ConstrainedLanguage is active and prepareScript produces zero errors or UTF-8 failures', () => {
-    const output = runInConstrainedLanguage(
-      [
-        'Write-Output ("MODE=" + $ExecutionContext.SessionState.LanguageMode)',
-        'Write-Output ("ERRORS=" + $Error.Count)',
-        'Write-Output "TEXT=中文测试"',
-      ].join('\n')
+  it('confirms ConstrainedLanguage is active and round-trips Chinese paths under real CP936 in PS 5.1 and PS 7', () => {
+    const chinesePath = String.raw`C:\Users\张 空间\woodfish.exe`;
+    const shells: Array<'powershell.exe' | 'pwsh.exe'> = ['powershell.exe'];
+    const pwshCheck = spawnSync(
+      'pwsh.exe',
+      ['-NoLogo', '-NoProfile', '-Command', '$PSVersionTable.PSVersion.Major'],
+      { encoding: 'utf8', windowsHide: true }
     );
-    expect(output).toContain('MODE=ConstrainedLanguage');
-    expect(output).toContain('ERRORS=0');
-    expect(output).toContain('TEXT=中文测试');
+    if (pwshCheck.status === 0) {
+      shells.push('pwsh.exe');
+    }
+
+    for (const exe of shells) {
+      const raw = runInConstrainedLanguage(
+        [
+          '@{',
+          '  Mode = [string]$ExecutionContext.SessionState.LanguageMode',
+          '  Errors = $Error.Count',
+          '  CodePage = [Console]::OutputEncoding.CodePage',
+          `  Path = ${psQuote(chinesePath)}`,
+          '} | ConvertTo-Json -Compress',
+        ].join('\n'),
+        { exe, codepage: 936 }
+      );
+      const parsed = JSON.parse(raw) as {
+        Mode: string;
+        Errors: number;
+        CodePage: number;
+        Path: string;
+      };
+      expect(parsed).toEqual({
+        Mode: 'ConstrainedLanguage',
+        Errors: 0,
+        CodePage: 936,
+        Path: chinesePath,
+      });
+    }
   });
 
   it('runs discover, inspect, isElevated, and missing-task checks cleanly in ConstrainedLanguage', () => {
     const platform = createWindowsPlatform({
       runtimeDir: path.join(os.tmpdir(), `woodfish-clm-rt-${process.pid}`),
-      runner: (script, timeoutMs) => runInConstrainedLanguage(script, timeoutMs),
+      runner: (script, timeoutMs) => runInConstrainedLanguage(script, { timeoutMs }),
     });
     expect(() => platform.discover()).not.toThrow();
     expect(() => platform.inspect(installation)).not.toThrow();
@@ -447,13 +510,12 @@ onWindows('PowerShell ConstrainedLanguage mode compatibility', () => {
         `$xmlLines = & cmd.exe /d /c ${psQuote(`schtasks.exe /Query /TN "${missingTask}" /XML 2>nul`)}`,
         'if ($LASTEXITCODE -eq 0 -and $xmlLines) { "FOUND" }',
         '$global:LASTEXITCODE = 0',
-        'exit 0',
       ].join('\n')
     );
     expect(readMissing).toBe('');
   });
 
-  it('registers, reads, and deletes a scheduled task and resolves shortcut bytes in ConstrainedLanguage', () => {
+  it('registers, reads, and deletes a scheduled task using ASCII SID under CP936 ConstrainedLanguage and surfaces schtasks diagnostics', () => {
     const tempTaskPath = '\\Woodfish\\';
     const tempTaskName = `Woodfish Codex CLM Test ${process.pid}-${randomBytes(4).toString('hex')}`;
     const fullTempTask = `${tempTaskPath}${tempTaskName}`;
@@ -462,19 +524,23 @@ onWindows('PowerShell ConstrainedLanguage mode compatibility', () => {
       tempTaskPath,
       tempTaskName
     );
+    expect(script).toContain('whoami.exe /user /fo csv /nh');
+    expect(script).toContain(psQuote(fullTempTask));
     try {
-      expect(() => runInConstrainedLanguage(script)).not.toThrow();
-      const readOutput = runInConstrainedLanguage(
+      expect(() => runInConstrainedLanguage(script, { codepage: 936 })).not.toThrow();
+      const xmlOutput = runInConstrainedLanguage(
         [
           `$xmlLines = & cmd.exe /d /c ${psQuote(`schtasks.exe /Query /TN "${fullTempTask}" /XML 2>nul`)}`,
           'if ($LASTEXITCODE -eq 0 -and $xmlLines) {',
-          '  $doc = [xml]($xmlLines -join "`n")',
-          '  foreach ($exec in $doc.Task.Actions.Exec) { "$($exec.Command) $($exec.Arguments)".Trim() }',
+          '  $xmlLines -join "`n"',
           '}',
           '$global:LASTEXITCODE = 0',
-        ].join('\n')
+        ].join('\n'),
+        { codepage: 936 }
       );
-      expect(readOutput).toBe('cmd.exe /d /c "exit 0"');
+      expect(xmlOutput).toContain('<Command>cmd.exe</Command>');
+      expect(xmlOutput).toContain('<Arguments>/d /c "exit 0"</Arguments>');
+      expect(xmlOutput).toMatch(/<UserId>S-1-5-[^<]+<\/UserId>/);
     } finally {
       runInConstrainedLanguage(
         [
@@ -485,31 +551,128 @@ onWindows('PowerShell ConstrainedLanguage mode compatibility', () => {
       );
     }
 
-    const tmpLnk = path.join(os.tmpdir(), `woodfish-clm-${process.pid}.lnk`);
-    const shortcutBytes = Array.from(
-      buildWindowsShortcutBytes('C:\\Windows\\System32\\cmd.exe', '/c exit 0', 'Woodfish CLM Test')
-    ).join(',');
+    const badScript = buildAutostartScript(
+      { execute: 'cmd.exe', args: ['/d', '/c', 'exit 0'] },
+      '\\Woodfish\\',
+      'Invalid:Task*Name?'
+    );
+    expect(() => runInConstrainedLanguage(badScript)).toThrow(/schtasks create failed \(\d+\): .+/);
+  });
+
+  it('builds MS-SHLLINK shortcuts that WScript.Shell COM reads back accurately across ASCII, spaces, Chinese, empty args, and % literals', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'woodfish-lnk-com-'));
+    const cases = [
+      {
+        name: 'ascii',
+        target: String.raw`C:\Windows\System32\cmd.exe`,
+        args: '/d /c exit 0',
+        workingDir: String.raw`C:\Windows\System32`,
+        description: 'Woodfish ASCII',
+        iconLocation: String.raw`C:\Windows\System32\cmd.exe,0`,
+        expectedTarget: String.raw`C:\Windows\System32\cmd.exe`,
+      },
+      {
+        name: 'spaces',
+        target: String.raw`C:\Program Files\nodejs\node.exe`,
+        args: '"C:\\a b\\woodfish.js" codex launch --yes',
+        workingDir: String.raw`C:\Program Files\nodejs`,
+        description: 'Woodfish Spaces',
+        iconLocation: String.raw`C:\Program Files\nodejs\node.exe,0`,
+        expectedTarget: String.raw`C:\Program Files\nodejs\node.exe`,
+      },
+      {
+        name: 'chinese',
+        target: String.raw`C:\Users\张 空间\woodfish.exe`,
+        args: 'codex launch --yes',
+        workingDir: String.raw`C:\Users\张 空间`,
+        description: '用 Woodfish 效果启动 Codex',
+        iconLocation: '',
+        expectedTarget: String.raw`C:\Users\张 空间\woodfish.exe`,
+      },
+      {
+        name: 'emptyArgs',
+        target: String.raw`C:\Tools\woodfish.exe`,
+        args: '',
+        workingDir: '',
+        description: 'Empty Args',
+        iconLocation: '',
+        expectedTarget: String.raw`C:\Tools\woodfish.exe`,
+      },
+      {
+        name: 'percentLiteral',
+        target: String.raw`C:\Users\%TMP%\woodfish.exe`,
+        args: '--dir %APPDATA%',
+        workingDir: String.raw`C:\Users\%TMP%`,
+        description: 'Percent Literal',
+        iconLocation: '',
+        expectedTarget: String.raw`C:\Users\%TMP%\woodfish.exe`,
+      },
+      {
+        name: 'bareCmd',
+        target: 'cmd.exe',
+        args: '/d /c "C:\\Users\\张 空间\\woodfish.cmd" codex launch --yes',
+        workingDir: '',
+        description: 'Bare Cmd',
+        iconLocation: '',
+        expectedTarget: path.win32.join(
+          process.env.SystemRoot || 'C:\\Windows',
+          'System32',
+          'cmd.exe'
+        ),
+      },
+    ];
+
     try {
-      const wrote = runInConstrainedLanguage(
-        [
-          `$link = ${psQuote(tmpLnk)}`,
-          `[byte[]]$bytes = @(${shortcutBytes})`,
-          'Set-Content -LiteralPath $link -Value $bytes -Encoding Byte',
-          'Write-Output $link',
-        ].join('\n')
-      );
-      expect(wrote).toBe(tmpLnk);
-      const buf = fs.readFileSync(tmpLnk);
-      expect(buf.readUInt32LE(0)).toBe(0x4c);
+      const readLines: string[] = ['$wsh = New-Object -ComObject WScript.Shell', '$rows = @()'];
+      for (const c of cases) {
+        const lnkPath = path.join(tmpDir, `${c.name}.lnk`);
+        const bytes = buildWindowsShortcutBytes(c.target, c.args, c.description, {
+          workingDir: c.workingDir || undefined,
+          iconLocation: c.iconLocation || undefined,
+        });
+        const byteLiteral = Array.from(bytes).join(',');
+        runInConstrainedLanguage(
+          [
+            `$link = ${psQuote(lnkPath)}`,
+            `[byte[]]$bytes = @(${byteLiteral})`,
+            'Set-Content -LiteralPath $link -Value $bytes -Encoding Byte',
+          ].join('\n')
+        );
+        readLines.push(`$s = $wsh.CreateShortcut(${psQuote(lnkPath)})`);
+        readLines.push(
+          `$rows += @{ Name = ${psQuote(c.name)}; TargetPath = $s.TargetPath; Arguments = $s.Arguments; WorkingDirectory = $s.WorkingDirectory; Description = $s.Description; IconLocation = $s.IconLocation }`
+        );
+      }
+      readLines.push('$rows | ConvertTo-Json -Compress');
+      const actual = JSON.parse(runPowerShell(readLines.join('\n'))) as Array<{
+        Name: string;
+        TargetPath: string;
+        Arguments: string;
+        WorkingDirectory: string;
+        Description: string;
+        IconLocation: string;
+      }>;
+      for (const c of cases) {
+        const got = actual.find((row) => row.Name === c.name);
+        expect(got).toBeDefined();
+        expect(got?.TargetPath.toLowerCase()).toBe(c.expectedTarget.toLowerCase());
+        expect(got?.Arguments).toBe(c.args);
+        expect(got?.WorkingDirectory).toBe(c.workingDir);
+        expect(got?.Description).toBe(c.description);
+        if (c.iconLocation) {
+          expect(got?.IconLocation.toLowerCase()).toBe(c.iconLocation.toLowerCase());
+        }
+      }
     } finally {
-      fs.rmSync(tmpLnk, { force: true });
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
-  it('probes live process identity in ConstrainedLanguage without falling back to tasklist', () => {
+  it('probes live process identity in ConstrainedLanguage under CP936 without falling back to tasklist', () => {
     let tasklistCalled = false;
     const probed = probeWindowsProcess(process.pid, {
-      psRunner: (script, timeoutMs) => runInConstrainedLanguage(script, timeoutMs),
+      psRunner: (script, timeoutMs) =>
+        runInConstrainedLanguage(script, { timeoutMs, codepage: 936 }),
       tasklist: () => {
         tasklistCalled = true;
         return { status: 0, stdout: '' };
