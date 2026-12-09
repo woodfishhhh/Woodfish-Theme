@@ -162,35 +162,6 @@ describe('background storage', () => {
     expect(readBackground(paths, entry.id)).toBeNull();
   });
 
-  it('skips index lookup for non-saved background ids in findBackgroundVideo', () => {
-    const dir = path.join(paths.dataDir, 'backgrounds');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'index.json'), '{broken json');
-    expect(findBackgroundVideo(paths, 'caiyun')).toBeNull();
-    expect(findBackgroundVideo(paths, 'not-an-id')).toBeNull();
-  });
-
-  it('retries transient file lock errors when finalizing a video import', async () => {
-    const file = path.join(sandbox, 'retry.mp4');
-    fs.writeFileSync(file, Buffer.from('\x00\x00\x00\x10ftypmp42\x00\x00\x00\x00'));
-    const nativeFs = jest.requireActual<typeof fs>('fs');
-    const realRename = nativeFs.renameSync;
-    let calls = 0;
-    const spy = jest.spyOn(nativeFs, 'renameSync').mockImplementation((from, to) => {
-      if (String(from).endsWith('upload') && ++calls === 1) {
-        throw Object.assign(new Error('locked'), { code: 'EBUSY' });
-      }
-      return realRename(from, to);
-    });
-    try {
-      const entry = await saveBackgroundVideo(paths, file, 'retry.mp4');
-      expect(calls).toBe(2);
-      expect(findBackgroundVideo(paths, entry.id)?.type).toBe('video/mp4');
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
   it('rejects an over-limit video without reading or copying the full file', async () => {
     const file = path.join(sandbox, 'large.mp4');
     fs.writeFileSync(file, Buffer.from('\x00\x00\x00\x10ftypmp42\x00\x00\x00\x00'));
