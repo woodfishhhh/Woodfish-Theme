@@ -271,3 +271,32 @@ it('shows the live video without focus and holds a frame only when hidden if pau
     layer.dispose();
   }
 });
+
+it('does not count watchdog missedChecks before initial playback becomes ready', async () => {
+  const { layer, report } = setup();
+  let finishPlay!: () => void;
+  jest.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        finishPlay = resolve;
+      })
+  );
+  try {
+    const showing = layer.show(background);
+    await jest.advanceTimersByTimeAsync(7000);
+    expect(report).not.toHaveBeenCalled();
+    expect(document.querySelector('video')?.hasAttribute(CODEX_BACKGROUND_VIDEO_READY)).toBe(false);
+
+    finishPlay();
+    await showing;
+    const video = document.querySelector('video')!;
+    expect(video.hasAttribute(CODEX_BACKGROUND_VIDEO_READY)).toBe(true);
+    Object.defineProperty(video, 'getVideoPlaybackQuality', {
+      value: () => ({ totalVideoFrames: 0, droppedVideoFrames: 0 }),
+    });
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(report).toHaveBeenCalledWith('视频连续 5 秒没有新画面');
+  } finally {
+    layer.dispose();
+  }
+});

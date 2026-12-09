@@ -196,7 +196,7 @@ export async function saveBackgroundVideo(
       name,
       (file): void => {
         // Repeated imports must leave existing disk-backed players' files intact.
-        if (!fs.existsSync(file)) fs.renameSync(temp, file);
+        if (!fs.existsSync(file)) retryFileLock(() => fs.renameSync(temp, file));
       }
     );
   } finally {
@@ -260,6 +260,7 @@ export function findBackgroundVideo(
   paths: WoodfishPaths,
   id: string
 ): { file: string; type: BackgroundVideoType } | null {
+  if (!isSavedBackgroundId(id)) return null;
   const entry = readIndex(paths).find((item) => item.id === id);
   if (!entry?.video || !isBackgroundVideoType(entry.type)) return null;
   const file = path.join(backgroundsDir(paths), entry.file);

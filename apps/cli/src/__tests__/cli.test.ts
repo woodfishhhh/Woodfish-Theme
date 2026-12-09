@@ -475,6 +475,25 @@ describe('run', () => {
     expect(platform.calls).toContain('removeShortcut');
   });
 
+  it('retries removing dataDir during codex uninstall when settings are not kept', async () => {
+    fs.mkdirSync(paths.dataDir, { recursive: true });
+    const nativeFs = jest.requireActual<typeof fs>('fs');
+    const rmSpy = jest.spyOn(nativeFs, 'rmSync');
+    const io = memoryIo();
+    const context = { paths, platform: () => fakePlatform() };
+    try {
+      expect(await run(['codex', 'uninstall'], { io, context })).toBe(0);
+      expect(rmSpy).toHaveBeenCalledWith(paths.dataDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 200,
+      });
+    } finally {
+      rmSpy.mockRestore();
+    }
+  });
+
   it("runs the single-file exe and VS Code's Electron from private copies too", async () => {
     fs.mkdirSync(paths.dataDir, { recursive: true });
     const exe = path.join(sandbox, 'Downloads', 'woodfish.exe');

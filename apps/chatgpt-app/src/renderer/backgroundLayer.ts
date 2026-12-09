@@ -112,7 +112,7 @@ function watchVideoPlayback(
   window.addEventListener('focus', onActivityChange, { signal });
   window.addEventListener('blur', onActivityChange, { signal });
   const timer = window.setInterval(() => {
-    if (!isForeground()) {
+    if (!ready || !isForeground()) {
       missedChecks = 0;
       return;
     }

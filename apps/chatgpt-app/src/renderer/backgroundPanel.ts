@@ -65,6 +65,8 @@ const isBackgroundFileType = (type: string): boolean =>
 
 async function videoThumbnail(picture: Blob): Promise<Blob | null> {
   const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
   video.preload = 'auto';
   const url = URL.createObjectURL(picture);
   let timeout: ReturnType<typeof setTimeout> | undefined;

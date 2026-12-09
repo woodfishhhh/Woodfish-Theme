@@ -258,13 +258,9 @@ export async function uninstallCommand(
   await stopInjectCommand(context);
   uninstallUserScriptCommand(context);
   await themeRestoreCommand(context, { restart: false, assumeYes: false });
-  if (!options.keepSettings) fs.rmSync(context.paths.dataDir, { recursive: true, force: true });
-  fs.rmSync(context.paths.runtimeDir, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 200,
-  });
+  const rmOptions = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 } as const;
+  if (!options.keepSettings) fs.rmSync(context.paths.dataDir, rmOptions);
+  fs.rmSync(context.paths.runtimeDir, rmOptions);
   context.io.out('Woodfish 对 Codex 的修改已全部撤销。重启 Codex 即可关闭调试端口。');
   return EXIT.ok;
 }

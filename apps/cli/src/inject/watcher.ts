@@ -253,7 +253,7 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
       lastGpuCrashCount = count;
       if (previous === undefined || count <= previous) return;
       log('检测到 Chromium GPU 进程重启，检查当前视频背景');
-      const expr = `globalThis.__woodfishCodexController?.fallbackVideoBackground?.(${toScriptLiteral(backgroundId)})`;
+      const expr = `globalThis.${CODEX_CONTROLLER_KEY}?.fallbackVideoBackground?.(${toScriptLiteral(backgroundId)})`;
       await Promise.allSettled(
         [...pages.values()].map((page) => evaluate(connection, expr, page.sessionId))
       );
@@ -522,7 +522,7 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
       const targetState = snapshot;
       const active = await evaluate(
         connection,
-        'Boolean(globalThis.__woodfishCodexController)',
+        `Boolean(globalThis.${CODEX_CONTROLLER_KEY})`,
         page.sessionId
       );
       if (active !== true) await coldInject(targetId, page, targetState);

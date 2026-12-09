@@ -76,6 +76,15 @@ VS Code 一侧在 1.144 的测试版里实测：工作台的 CSP 带 `require-tr
 
 截图（窗口切到前台后用 `PrintWindow` 截取）：[深色，关闭背景](codex-screenshots/background-before-dark.jpg)、[深色，默认《彩云》](codex-screenshots/background-after-dark.jpg)、[浅色](codex-screenshots/background-after-light.jpg)、[设置页的背景区](codex-screenshots/background-panel.jpg)。和负责人 VS Code 的观感对比：VS Code 里是 shalldie.background 把图以 15% 盖在**整个界面上面**（深色用 `screen` 混合，文字也被染上一层）；这里图在**底下**，同样 15% 的浓度，文字和代码块不被覆盖，侧栏多了一层磨砂。
 
+### 本地视频背景（#50）
+
+| 项目 | 实现与机制 |
+| --- | --- |
+| 支持格式与上限 | 支持 MP4、WebM、MOV、MKV，体积上限 **216 MiB**（`CODEX_BACKGROUND_VIDEO_MAX_MB = 216`，即 `216 × 1024 × 1024` 字节）。`apps/chatgpt-app/src/backgroundVideo.ts` 校验 EBML DocType（`webm` / `matroska`）与 ISO BMFF / QuickTime box 结构及 `ftyp` 品牌（含 `av01`、`hev1`、`hvc1`、`qt  ` 等），明确拒绝动态 WebP |
+| 磁盘流式引用与存储 | 导入时由 `saveBackgroundVideo` 按块流式校验大小与 SHA-256，在 `%APPDATA%\Woodfish\backgrounds\` 落盘（12 位哈希命名，最多 30 个素材，索引由 `backgroundIndexLock` 并发协调）。播放与面板预览不经 base64 CDP binding 传视频字节，而是通过 `__woodfishCodexBackground` 交换素材编号后，由监视进程用 `DOM.setFileInputFiles` 将磁盘文件路径直接注入隐藏 `<input type="file">`，页面侧以 `URL.createObjectURL` 驱动隐藏 `<video>` 静音循环播放；首帧缩略图按需截取 240px 静态 WebP 缓存在 `<id>.thumb.webp` |
+| 失焦自动暂停省电 | 默认开启 `pauseVideoWhenUnfocused`（写于 `codex.json`）：窗口失焦或隐藏时先把当前帧绘制到隐藏 `<canvas>` 保持画面并暂停 `<video>`，恢复焦点后从原进度继续；前台播放期不再定时回读帧（仅 `loadeddata` 与暂停抓帧）。若用户关闭该开关且当前选用有效视频背景，启动链传入 `keepBackgroundRendering` 禁用 Chromium 后台渲染节流（需重启 Codex 生效） |
+| 异常回退与句柄释放 | 前台播放就绪（`ready`）后启动 1s 看门狗（避免大视频首帧解码超过 5 秒误触发回退），连续 5 秒无新渲染帧、`error`/`ended` 事件或 `SystemInfo.getInfo` GPU 进程崩溃计数上升均自动回退到默认静态《彩云》，解码失败时仅在前台弹出非阻断右下角 `<dialog>`；切换或删除正在播放的视频前先卸载 `<video>` `src` 释放 Windows 文件句柄，磁盘删除与落盘重命名均通过 `retryFileLock` / `maxRetries` 重试 |
+
 ## 一直生效：自动恢复
 
 `woodfish codex autostart on` 注册计划任务 `\Woodfish\Woodfish Codex`：当前用户登录时触发、`Interactive` + `Limited`（普通权限，管理员终端里注册也一样）、不限运行时长，动作是 `conhost.exe --headless <运行时> codex daemon`（`--headless` 让控制台程序完全没有窗口）。任务跑的是 CLI 在 `%LOCALAPPDATA%\Woodfish` 的私有副本，三种装法各不相同：npm / 仓库是 `node.exe woodfish.js`，单文件是复制过去的 `woodfish.exe`，VS Code 扩展是 `cmd.exe /d /c woodfish.cmd`（批处理里 `chcp 65001`、`set ELECTRON_RUN_AS_NODE=1` 再调 `Code.exe woodfish.js`，计划任务和快捷方式都设不了环境变量）。移动仓库、清 npx 缓存、更新扩展、删掉下载的 exe 都不影响它；再运行一次 `autostart on` 换成新副本（运行中的 exe 不能覆盖，先改名成 `.old`，下次删掉）。
