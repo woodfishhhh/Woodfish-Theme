@@ -48,7 +48,7 @@ class VideoParseError extends Error {
 
 export async function prepareBackgroundUpload(file: Blob, name = ''): Promise<Blob> {
   const head = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
-  const video = readBackgroundVideoFormat(head);
+  const video = readBackgroundVideoFormat(head, file.size);
   if (video) {
     if (file.size > CODEX_BACKGROUND_VIDEO_MAX_BYTES) {
       throw new BackgroundImageError(`视频需在 ${CODEX_BACKGROUND_VIDEO_MAX_MB} MB 以内`);
@@ -294,12 +294,12 @@ export function buildBackgroundSection(
     if (busy) return;
     busy = true;
     try {
+      if (options.image() === id) options.choose(CODEX_DEFAULT_BACKGROUND_ID);
       await store.remove(id);
       releaseThumbnail(thumbs.get(id));
       thumbs.delete(id);
       if (disposed) return;
       entries = entries.filter((e) => e.id !== id);
-      if (options.image() === id) options.choose(CODEX_DEFAULT_BACKGROUND_ID);
       say('已删除');
       renderTiles();
     } catch (err) {
@@ -391,7 +391,11 @@ export function buildBackgroundSection(
       ...(store.canSave
         ? [
             element('div', look.row, {}, [
-              labelBlock(look, pauseLabel, '回到 Codex 后从暂停的位置继续。'),
+              labelBlock(
+                look,
+                pauseLabel,
+                '回到 Codex 后从暂停的位置继续。关闭后需重启 Codex 才会在窗口被遮挡时继续播放，并会增加后台功耗。'
+              ),
               element('div', look.rowRight, {}, [pauseSwitch]),
             ]),
           ]

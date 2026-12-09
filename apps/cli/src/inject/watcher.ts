@@ -319,6 +319,7 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
     }
   }
 
+  let uploadingVideo = false;
   async function handleBackgroundRequest(
     store: WatcherBackgrounds,
     sessionId: string,
@@ -335,15 +336,21 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
       }
     }
     if (req.type === 'upload-video' && store.saveVideo) {
-      const path = await withBackgroundFile(sessionId, nonce, async (objectId) => {
-        const result = await connection.send('DOM.getFileInfo', { objectId }, sessionId);
-        if (typeof result.path !== 'string' || !result.path) {
-          throw new Error('找不到选中的视频文件');
-        }
-        return result.path;
-      });
-      const id = await store.saveVideo(typeof req.name === 'string' ? req.name : '', path);
-      return { ok: true, id };
+      if (uploadingVideo) return { ok: false, error: '已有视频正在导入，请稍后重试' };
+      uploadingVideo = true;
+      try {
+        const path = await withBackgroundFile(sessionId, nonce, async (objectId) => {
+          const result = await connection.send('DOM.getFileInfo', { objectId }, sessionId);
+          if (typeof result.path !== 'string' || !result.path) {
+            throw new Error('找不到选中的视频文件');
+          }
+          return result.path;
+        });
+        const id = await store.saveVideo(typeof req.name === 'string' ? req.name : '', path);
+        return { ok: true, id };
+      } finally {
+        uploadingVideo = false;
+      }
     }
     return answerBackgroundRequest(store, req)?.reply;
   }

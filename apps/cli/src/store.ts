@@ -10,8 +10,8 @@ export function sha256(data: Buffer | string): string {
   return createHash('sha256').update(data).digest('hex');
 }
 
-const ATOMIC_RENAME_LOCK_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
-const ATOMIC_RENAME_BACKOFF_MS = [10, 20, 40, 80] as const;
+const FILE_LOCK_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+const FILE_LOCK_BACKOFF_MS = [10, 20, 40, 80] as const;
 
 export interface AtomicWriteDeps {
   renameSync?: typeof fs.renameSync;
@@ -23,6 +23,22 @@ const sleepSync = (ms: number): void => {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   }
 };
+
+export function isFileLockError(error: unknown): boolean {
+  return FILE_LOCK_CODES.has((error as NodeJS.ErrnoException).code ?? '');
+}
+
+export function retryFileLock(action: () => void, wait = sleepSync): void {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      action();
+      return;
+    } catch (error) {
+      if (!isFileLockError(error) || attempt >= FILE_LOCK_BACKOFF_MS.length) throw error;
+      wait(FILE_LOCK_BACKOFF_MS[attempt]);
+    }
+  }
+}
 
 /**
  * Writes via a temp file and rename, so readers never see a half-written file.
@@ -37,21 +53,9 @@ export function writeFileAtomic(
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
   const renameSync = deps.renameSync ?? fs.renameSync;
-  const wait = deps.sleepMs ?? sleepSync;
   try {
     fs.writeFileSync(temp, data);
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        renameSync(temp, file);
-        return;
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code ?? '';
-        if (!ATOMIC_RENAME_LOCK_CODES.has(code) || attempt >= ATOMIC_RENAME_BACKOFF_MS.length) {
-          throw error;
-        }
-        wait(ATOMIC_RENAME_BACKOFF_MS[attempt]);
-      }
-    }
+    retryFileLock(() => renameSync(temp, file), deps.sleepMs);
   } finally {
     fs.rmSync(temp, { force: true });
   }

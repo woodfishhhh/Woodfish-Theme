@@ -67,7 +67,6 @@ function updateBackground(
 }
 
 export function forgetBackground(context: Pick<CommandContext, 'paths'>, id: string): boolean {
-  const removed = removeBackground(context.paths, id);
   const stored = loadSettings(context.paths);
   if (stored.codex.backgroundImage === id) {
     saveSettings(context.paths, {
@@ -78,7 +77,7 @@ export function forgetBackground(context: Pick<CommandContext, 'paths'>, id: str
       }),
     });
   }
-  return removed;
+  return removeBackground(context.paths, id);
 }
 
 async function compressInCodex(context: CommandContext, data: Buffer): Promise<Buffer> {
@@ -113,7 +112,9 @@ async function setCommand(context: CommandContext, file: string | undefined): Pr
     throw new CommandError('用法：woodfish codex background set <图片或视频路径>', EXIT.usage);
   const resolved = path.resolve(file);
   let head: Buffer;
+  let size: number;
   try {
+    size = fs.statSync(resolved).size;
     head = readBackgroundFileHead(resolved);
   } catch (error) {
     throw new CommandError(`读取背景文件失败：${(error as Error).message}`);
@@ -121,16 +122,16 @@ async function setCommand(context: CommandContext, file: string | undefined): Pr
   try {
     const name = path.parse(resolved).name;
     let entry: StoredBackground;
-    if (readBackgroundVideoFormat(head)) {
+    if (readBackgroundVideoFormat(head, size)) {
       entry = await saveBackgroundVideo(context.paths, resolved, name);
     } else {
       if (isAnimatedBackgroundWebp(head)) throw new CommandError('不支持动态 WebP');
-      const info = readBackgroundImageInfo(head);
-      if (!info) throw new CommandError(BACKGROUND_FORMAT_HELP);
-      if (fs.statSync(resolved).size > BACKGROUND_IMAGE_LIMITS.maxInputBytes) {
+      if (size > BACKGROUND_IMAGE_LIMITS.maxInputBytes) {
         throw new CommandError('图片文件太大（超过 40 MB）');
       }
       let data: Buffer = fs.readFileSync(resolved);
+      const info = readBackgroundImageInfo(data);
+      if (!info) throw new CommandError(BACKGROUND_FORMAT_HELP);
       if (needsBackgroundCompression(info, data.length)) {
         context.io.out(`图片较大（${info.width}×${info.height}），正在借助 Codex 页面缩小……`);
         data = await compressInCodex(context, data);

@@ -23,7 +23,7 @@ import {
   readBackgroundImageInfo,
 } from '@woodfish/theme-core';
 import { WoodfishPaths } from '../paths';
-import { readJson, sha256, writeFileAtomic, writeJson } from '../store';
+import { readJson, retryFileLock, sha256, writeFileAtomic, writeJson } from '../store';
 import { importOwnerExited, withBackgroundIndex } from './backgroundIndexLock';
 
 declare const __WOODFISH_DEFAULT_BACKGROUND__: string | undefined;
@@ -166,7 +166,7 @@ export async function saveBackgroundVideo(
   const stat = await fs.promises.stat(source);
   if (!stat.isFile()) throw new BackgroundError('找不到选中的视频文件');
   if (stat.size > CODEX_BACKGROUND_VIDEO_MAX_BYTES) throw videoTooLarge();
-  if (!readBackgroundVideoFormat(readBackgroundFileHead(source))) {
+  if (!readBackgroundVideoFormat(readBackgroundFileHead(source), stat.size)) {
     throw new BackgroundError(BACKGROUND_FORMAT_HELP);
   }
 
@@ -186,7 +186,7 @@ export async function saveBackgroundVideo(
       },
     });
     await pipeline(fs.createReadStream(source), checksum, fs.createWriteStream(temp));
-    const video = readBackgroundVideoFormat(readBackgroundFileHead(temp));
+    const video = readBackgroundVideoFormat(readBackgroundFileHead(temp), bytes);
     if (!video) throw new BackgroundError(BACKGROUND_FORMAT_HELP);
     return storeBackground(
       paths,
@@ -200,8 +200,12 @@ export async function saveBackgroundVideo(
       }
     );
   } finally {
-    await fs.promises.rm(temp, { force: true });
-    await fs.promises.rmdir(staging);
+    try {
+      retryFileLock(() => fs.rmSync(temp, { force: true }));
+      retryFileLock(() => fs.rmdirSync(staging));
+    } catch {
+      // A still-locked staging file can be reclaimed after this process exits.
+    }
   }
 }
 
@@ -271,8 +275,8 @@ export function removeBackground(paths: WoodfishPaths, id: string): boolean {
     const entries = readIndex(paths);
     const entry = entries.find((c) => c.id === id);
     if (!entry) return false;
-    fs.rmSync(path.join(dir, entry.file), { force: true });
-    if (entry.video) fs.rmSync(thumbnailFile(paths, id), { force: true });
+    retryFileLock(() => fs.rmSync(path.join(dir, entry.file), { force: true }));
+    if (entry.video) retryFileLock(() => fs.rmSync(thumbnailFile(paths, id), { force: true }));
     writeIndex(
       paths,
       entries.filter((c) => c.id !== id)

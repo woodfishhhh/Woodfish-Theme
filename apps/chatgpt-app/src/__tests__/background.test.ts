@@ -1,6 +1,6 @@
 import { Blob as NodeBlob } from 'buffer';
 import { EffectValues } from '@woodfish/theme-core';
-import { CODEX_BACKGROUND_VIDEO_MAX_BYTES } from '../backgroundVideo';
+import { CODEX_BACKGROUND_VIDEO_MAX_BYTES, readBackgroundVideoFormat } from '../backgroundVideo';
 import { prepareBackgroundUpload } from '../renderer/backgroundPanel';
 import {
   CODEX_DEFAULT_BACKGROUND_ID,
@@ -15,6 +15,19 @@ import {
 
 /** The background effect at its defaults (its values come from effects/background). */
 const ON = { enabled: true } as EffectValues;
+
+it('validates QuickTime box sizes and recognizes compatible MP4 brands', () => {
+  expect(readBackgroundVideoFormat(Buffer.from('textmdat not a movie'))).toBeNull();
+  expect(
+    readBackgroundVideoFormat(Buffer.from('\x00\x00\x00\x08wide\x00\x00\x00\x08free'))?.extension
+  ).toBe('mov');
+  expect(
+    readBackgroundVideoFormat(Buffer.from('\x00\x00\x00\x18ftypunkn\0\0\0\0iso6av01'))?.extension
+  ).toBe('mp4');
+  expect(
+    readBackgroundVideoFormat(Buffer.from('\x00\x00\x00\x10ftyphev1\0\0\0\0'))?.extension
+  ).toBe('mp4');
+});
 
 it('rejects animated WebP uploads', async () => {
   const webp = Buffer.alloc(30);

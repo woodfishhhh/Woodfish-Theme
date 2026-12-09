@@ -101,9 +101,10 @@ export function buildBackgroundCss(settings: CodexCoreView): string {
     ),
     rule(topFade, ['  mask-image: linear-gradient(to bottom, #000, transparent);']),
     rule(footerFade, ['  mask-image: linear-gradient(to top, #000, transparent);']),
-    rule(`${videoBody} :is(${topFade}, ${footerFade}, ${footer})`, [
-      '  background: transparent !important;',
+    rule(`${videoBody} :is(${topFade}, ${footerFade})`, [
+      `  background: color-mix(in oklab, ${surface} 90%, transparent) !important;`,
     ]),
+    rule(`${videoBody} :is(${footer})`, ['  background: transparent !important;']),
     // Codex 26.1120+ paints a gradient (::before) and solid strip (::after) on the wrapper
     // around [data-thread-scroll-footer]; clear both so the window background shows through
     // beside and below the composer without altering the composer surface itself.

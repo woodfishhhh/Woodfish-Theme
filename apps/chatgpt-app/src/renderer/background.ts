@@ -13,6 +13,7 @@ declare const __WOODFISH_CODEX_DEFAULT_BACKGROUND__: string | undefined;
 
 const REPLY_TIMEOUT_MS = 20000;
 const VIDEO_UPLOAD_TIMEOUT_MS = 120000;
+const VIDEO_PARSE_DIALOG_ID = 'woodfish-video-parse-failure';
 /** After a reload the watcher adds the binding again on the load event, after we start. */
 const BINDING_WAIT_MS = 10000;
 const BINDING_POLL_MS = 200;
@@ -31,11 +32,10 @@ type Request = CodexBackgroundRequest extends infer R
     : never
   : never;
 
-export function showVideoParseFailure(): void {
-  const id = 'woodfish-video-parse-failure';
-  if (document.getElementById(id)) return;
+export function showVideoParseFailure(modal = true): (() => void) | undefined {
+  if (document.getElementById(VIDEO_PARSE_DIALOG_ID)) return;
   const dialog = document.createElement('dialog');
-  dialog.id = id;
+  dialog.id = VIDEO_PARSE_DIALOG_ID;
   dialog.setAttribute('aria-label', '视频解析失败');
   dialog.style.cssText =
     'padding: 20px 24px; max-width: min(360px, 90vw); border: 1px solid GrayText; border-radius: 12px; background: Canvas; color: CanvasText; color-scheme: light dark;';
@@ -45,14 +45,21 @@ export function showVideoParseFailure(): void {
   message.textContent = '视频解析失败。文件可能已损坏，或当前 Codex 无法解码此视频。';
   const close = document.createElement('button');
   close.textContent = '确定';
-  close.autofocus = true;
+  close.autofocus = modal;
   close.style.cssText =
     'margin-top: 12px; padding: 4px 14px; border: 1px solid GrayText; border-radius: 6px;';
   form.append(message, close);
   dialog.append(form);
   dialog.addEventListener('close', () => dialog.remove(), { once: true });
   document.body.append(dialog);
-  dialog.showModal();
+  if (modal) {
+    dialog.showModal();
+  } else {
+    dialog.style.cssText +=
+      '; position: fixed; inset: auto 16px 16px auto; margin: 0; z-index: 10000;';
+    dialog.setAttribute('open', '');
+  }
+  return () => dialog.remove();
 }
 
 export interface BackgroundStore {
@@ -233,6 +240,7 @@ export function createBackgroundStore(source: CodexOverlaySource): BackgroundSto
       }
     },
     dispose(): void {
+      document.getElementById(VIDEO_PARSE_DIALOG_ID)?.remove();
       for (const entry of pending.values()) {
         globalThis.clearTimeout(entry.timer);
         entry.reject(new Error('背景面板已关闭'));

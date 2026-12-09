@@ -32,28 +32,51 @@ export function isAnimatedBackgroundWebp(bytes: Uint8Array): boolean {
   );
 }
 
-function videoExtension(bytes: Uint8Array): VideoExtension | null {
+const MP4_BRAND = /^(isom|iso[2-9]|mp4[12]|M4V |avc1|av01|hev1|hvc1|dash|MSNV)$/;
+
+function videoExtension(bytes: Uint8Array, fileSize: number): VideoExtension | null {
   if (bytes.length < 16) return null;
   const container = ascii(bytes, 0, 4);
-  const box = ascii(bytes, 4, 8);
-  const brand = ascii(bytes, 8, 12);
   if (container === '\x1a\x45\xdf\xa3') {
     // The EBML DocType element distinguishes WebM from Matroska.
     const header = ascii(bytes, 4, 4096);
     if (/\x42\x82\x84webm/.test(header)) return 'webm';
     if (/\x42\x82\x88matroska/.test(header)) return 'mkv';
   }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const box = ascii(bytes, 4, 8);
+  const size32 = view.getUint32(0);
+  const headerSize = size32 === 1 ? 16 : 8;
+  const boxSize = size32 === 0 ? fileSize : size32 === 1 ? Number(view.getBigUint64(8)) : size32;
+  if (boxSize < headerSize || boxSize > fileSize) return null;
   if (box === 'ftyp') {
+    if (
+      size32 === 0 ||
+      boxSize < headerSize + 8 ||
+      bytes.length < headerSize + 8 ||
+      (boxSize - headerSize) % 4 !== 0
+    )
+      return null;
+    const brand = ascii(bytes, headerSize, headerSize + 4);
     if (brand === 'qt  ') return 'mov';
-    if (/^(isom|iso[2-9]|mp4[12]|M4V |avc1|dash|MSNV)$/.test(brand)) return 'mp4';
+    if (MP4_BRAND.test(brand)) return 'mp4';
+    let quickTime = false;
+    for (let offset = headerSize + 8; offset + 4 <= Math.min(boxSize, bytes.length); offset += 4) {
+      const compatible = ascii(bytes, offset, offset + 4);
+      if (MP4_BRAND.test(compatible)) return 'mp4';
+      quickTime ||= compatible === 'qt  ';
+    }
+    return quickTime ? 'mov' : null;
   }
-  if (box === 'moov' || box === 'mdat' || box === 'wide') return 'mov';
+  if (box === 'wide' && size32 === 8) return 'mov';
+  if (box === 'mdat' || (box === 'moov' && size32 !== 0 && boxSize >= headerSize + 8)) return 'mov';
   return null;
 }
 
 export function readBackgroundVideoFormat(
-  bytes: Uint8Array
+  bytes: Uint8Array,
+  fileSize = bytes.length
 ): { extension: VideoExtension; type: BackgroundVideoType } | null {
-  const extension = videoExtension(bytes);
+  const extension = videoExtension(bytes, fileSize);
   return extension ? { extension, type: videoTypes[extension] } : null;
 }

@@ -22,6 +22,7 @@ import {
   applyEffectsPatch,
   codexEffectsListScript,
   ensureEffects,
+  loadCodexEffects,
   openUserCss,
   readCodexUserCss,
   resetUserCss,
@@ -198,7 +199,21 @@ export async function startCodexWithPort(
 ): Promise<number> {
   const port = await pickFreePort();
   context.io.out(`正在以本机调试端口 ${port} 启动 Codex……`);
-  const keepBackgroundRendering = !loadSettings(context.paths).codex.pauseVideoWhenUnfocused;
+  const settings = loadSettings(context.paths).codex;
+  let keepBackgroundRendering = false;
+  if (
+    !settings.pauseVideoWhenUnfocused &&
+    findBackgroundVideo(context.paths, settings.backgroundImage)
+  ) {
+    const effect = loadCodexEffects(context.paths).find(
+      (candidate) => candidate.id === 'background'
+    );
+    keepBackgroundRendering = Boolean(
+      effect?.manifest &&
+      !effect.error &&
+      (effect.values?.enabled ?? effect.manifest.enabled) === true
+    );
+  }
   platform.launchWithPort(installation, port, keepBackgroundRendering);
   const ready = await waitFor(async () => {
     try {

@@ -29,7 +29,7 @@ const isForeground = (): boolean => !document.hidden && document.hasFocus();
 
 function captureVideoFrame(video: HTMLVideoElement, frame: HTMLCanvasElement): void {
   if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) return;
-  const context = frame.getContext('2d', { alpha: false, willReadFrequently: true });
+  const context = frame.getContext('2d', { alpha: false });
   if (!context) return;
   try {
     if (frame.width !== video.videoWidth) frame.width = video.videoWidth;
@@ -54,13 +54,12 @@ function watchVideoPlayback(
   let starting = false;
   let previousFrames = 0;
   let missedChecks = 0;
-  let lastCapture = 0;
   const shouldPause = (): boolean => pauseWhenUnfocused() && !isForeground();
   const shouldShowStill = (): boolean => document.hidden || shouldPause();
 
   function holdFrame(): void {
     if (node.hasAttribute(CODEX_BACKGROUND_VIDEO_STILL)) return;
-    if (!document.hidden) captureVideoFrame(node, frame);
+    captureVideoFrame(node, frame);
     node.setAttribute(CODEX_BACKGROUND_VIDEO_STILL, '');
   }
 
@@ -119,11 +118,6 @@ function watchVideoPlayback(
     }
     const quality = node.getVideoPlaybackQuality();
     const frames = quality.totalVideoFrames - quality.droppedVideoFrames;
-    const now = performance.now();
-    if (frames !== previousFrames && now - lastCapture >= 2000) {
-      captureVideoFrame(node, frame);
-      lastCapture = now;
-    }
     missedChecks = frames !== previousFrames ? 0 : missedChecks + 1;
     previousFrames = frames;
     if (missedChecks >= VIDEO_MISSED_CHECKS) fail('视频连续 5 秒没有新画面');
@@ -160,6 +154,7 @@ export function createCodexBackgroundLayer(
   let revision = 0;
   let readRetries = 0;
   let readRetry: ReturnType<typeof setTimeout> | undefined;
+  let closeVideoFailure: (() => void) | undefined;
 
   const loadDefault = (): Promise<Blob> => store.get(CODEX_DEFAULT_BACKGROUND_ID);
 
@@ -174,6 +169,8 @@ export function createCodexBackgroundLayer(
     video.playback.dispose();
     video.node.pause();
     video.node.remove();
+    video.frame.width = 0;
+    video.frame.height = 0;
     video.frame.remove();
     video.node.removeAttribute('src');
     video.node.load();
@@ -188,6 +185,8 @@ export function createCodexBackgroundLayer(
     wanted = null;
     clearTimeout(readRetry);
     readRetries = 0;
+    closeVideoFailure?.();
+    closeVideoFailure = undefined;
     clearVideo();
     image.dispose();
   }
@@ -198,7 +197,9 @@ export function createCodexBackgroundLayer(
     failedVideoId = id;
     void showImage(selected, wanted, loadDefault).catch(() => undefined);
     reportVideoFailure(reason);
-    if (reason === VIDEO_DECODE_ERROR) showVideoParseFailure();
+    if (reason === VIDEO_DECODE_ERROR && isForeground()) {
+      closeVideoFailure = showVideoParseFailure(false);
+    }
   }
 
   function failVideo(node: HTMLVideoElement, reason: string): void {
@@ -214,6 +215,8 @@ export function createCodexBackgroundLayer(
     if (selected?.image !== bg.image) {
       failedVideoId = null;
       readRetries = 0;
+      closeVideoFailure?.();
+      closeVideoFailure = undefined;
     }
     selected = bg;
     if (video?.id === bg.image && pauseChanged) void video.playback.sync();
@@ -223,6 +226,7 @@ export function createCodexBackgroundLayer(
     wanted = key;
     const request = ++revision;
     if (video?.id === bg.image) return;
+    if (bg.image === CODEX_DEFAULT_BACKGROUND_ID) clearVideo();
 
     let picture: Blob;
     try {
