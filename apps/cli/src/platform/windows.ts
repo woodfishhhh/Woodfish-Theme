@@ -125,14 +125,21 @@ export function summarizeProcesses(
   };
 }
 
-export function buildLaunchWrapper(executable: string, port: number): string {
+export function buildLaunchWrapper(
+  executable: string,
+  port: number,
+  keepBackgroundRendering = false
+): string {
   if (!Number.isInteger(port) || port < 1024 || port > 65535) {
     throw new PlatformError(`端口无效：${port}`);
   }
   if (UNSAFE_CMD_CHARACTERS.test(executable) || !/^[A-Za-z]:\\/.test(executable)) {
     throw new PlatformError(`Codex 路径包含不安全的字符，已拒绝启动：${executable}`);
   }
-  return `@echo off\r\nstart "" /b "${executable}" --remote-debugging-port=${port} --remote-allow-origins=http://127.0.0.1:${port}\r\n`;
+  const background = keepBackgroundRendering
+    ? ' --disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion'
+    : '';
+  return `@echo off\r\nstart "" /b "${executable}" --remote-debugging-port=${port} --remote-allow-origins=http://127.0.0.1:${port}${background}\r\n`;
 }
 
 export function buildLaunchScript(installation: CodexInstallation, wrapperPath: string): string {
@@ -472,7 +479,7 @@ export function createWindowsPlatform(options: WindowsPlatformOptions): CodexPla
       return /"ChatGPT\.exe"/i.test(r.stdout ?? '');
     },
 
-    launchWithPort(installation: CodexInstallation, port: number): void {
+    launchWithPort(installation, port, keepBackgroundRendering): void {
       const runDir = path.join(options.runtimeDir, 'run');
       fs.mkdirSync(runDir, { recursive: true });
       const id = randomBytes(8).toString('hex');
@@ -481,7 +488,11 @@ export function createWindowsPlatform(options: WindowsPlatformOptions): CodexPla
       const relayScriptPath = path.join(runDir, `relay-${id}.ps1`);
       const script = buildLaunchScript(installation, wrapperPath);
       try {
-        fs.writeFileSync(wrapperPath, buildLaunchWrapper(installation.executable, port), 'ascii');
+        fs.writeFileSync(
+          wrapperPath,
+          buildLaunchWrapper(installation.executable, port, keepBackgroundRendering),
+          'ascii'
+        );
         if (this.isElevated()) {
           writePowerShellScript(relayScriptPath, script);
           fs.writeFileSync(relayPath, buildDeelevatedRelay(), 'ascii');

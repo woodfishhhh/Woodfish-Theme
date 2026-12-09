@@ -1,5 +1,9 @@
 import { isSea } from 'node:sea';
-import { CODEX_PALETTE_SLUGS, codexPaletteMode } from '@woodfish/chatgpt-app';
+import {
+  BACKGROUND_VIDEO_FORMATS,
+  CODEX_PALETTE_SLUGS,
+  codexPaletteMode,
+} from '@woodfish/chatgpt-app';
 import { booleanFlag, parseArgs, stringFlag } from './cli/args';
 import { Io, confirm, createConsoleIo } from './cli/io';
 import { autostartCommand, daemonCommand } from './commands/autostart';
@@ -87,14 +91,14 @@ export const HELP = `Woodfish 桌面工具
                          效果参数也能用 settings 改，例如：
                            --set caret-trail.length=20 --set typing-particles.colors=rainbow
 
-窗口背景（图片铺在窗口底下，侧栏和输入框用毛玻璃叠在上面）
-  background [list]      查看背景设置和保存的图片
-  background set <路径>  保存一张 JPG / PNG / WebP 并使用（超大图片借助 Codex 页面缩小）
-  background use <编号>  切换到保存的图片；caiyun 是默认《彩云》，gradient 是彩云渐变
+窗口背景（图片或视频铺在窗口底下，侧栏和输入框用毛玻璃叠在上面）
+  background [list]      查看背景设置和保存的素材
+  background set <路径>  保存并使用 JPG、PNG、静态 WebP，或 ${BACKGROUND_VIDEO_FORMATS} 视频
+  background use <编号>  切换到保存的素材；caiyun 是默认《彩云》，gradient 是彩云渐变
   background reset       恢复默认背景《彩云》和默认数值
   background clear       关闭窗口背景
   background remove <编号>
-                         删除保存的图片
+                         删除保存的素材
                          透明度等数值：settings --set background.opacity=0.2
 
 Codex++

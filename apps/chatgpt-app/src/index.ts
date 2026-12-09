@@ -1,5 +1,15 @@
 export * from './protocol';
 export {
+  BACKGROUND_FORMAT_HELP,
+  BACKGROUND_VIDEO_FORMATS,
+  CODEX_BACKGROUND_VIDEO_MAX_BYTES,
+  CODEX_BACKGROUND_VIDEO_MAX_MB,
+  isAnimatedBackgroundWebp,
+  isBackgroundVideoType,
+  readBackgroundVideoFormat,
+} from './backgroundVideo';
+export type { BackgroundVideoType } from './backgroundVideo';
+export {
   BODY_ROOT_SELECTOR,
   BODY_TEXT_SELECTOR,
   CODE_ROOT_SELECTOR,

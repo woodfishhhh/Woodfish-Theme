@@ -270,6 +270,9 @@ describe('launching', () => {
     expect(buildLaunchWrapper(installation.executable, 24680)).toBe(
       `@echo off\r\nstart "" /b "${installation.executable}" --remote-debugging-port=24680 --remote-allow-origins=http://127.0.0.1:24680\r\n`
     );
+    expect(buildLaunchWrapper(installation.executable, 24680, true)).toContain(
+      ' --disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion\r\n'
+    );
   });
 
   it('rejects unsafe paths and ports', () => {

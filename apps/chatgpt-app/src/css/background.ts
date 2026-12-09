@@ -3,6 +3,12 @@ import {
   buildBackgroundFillImage,
   buildBackgroundLayerCss,
 } from '@woodfish/renderer-runtime';
+import {
+  CODEX_BACKGROUND_VIDEO_FRAME,
+  CODEX_BACKGROUND_VIDEO_NODE_ID,
+  CODEX_BACKGROUND_VIDEO_READY,
+  CODEX_BACKGROUND_VIDEO_STILL,
+} from '../backgroundVideo';
 import { CODEX_SELECTORS, selectorOf } from '../selectors';
 import { CODEX_GRADIENT_BACKGROUND_ID, CodexCoreView } from '../settings';
 
@@ -40,6 +46,12 @@ export function buildBackgroundCss(settings: CodexCoreView): string {
   const composerFill = CODEX_SELECTORS.composerFill.selectors.join(',\n');
   const composerSurface =
     'var(--color-background-composer-surface, var(--color-surface-elevated-secondary))';
+  const video = `#${CODEX_BACKGROUND_VIDEO_NODE_ID}`;
+  const heldVideo = `${video}[${CODEX_BACKGROUND_VIDEO_STILL}]`;
+  const still = `${heldVideo} + canvas[${CODEX_BACKGROUND_VIDEO_FRAME}]`;
+  const playingBody = `body:has(> ${video}[${CODEX_BACKGROUND_VIDEO_READY}]:not([${CODEX_BACKGROUND_VIDEO_STILL}]))`;
+  const stillBody = `body:has(> ${still})`;
+  const videoBody = `:is(${playingBody}, ${stillBody})`;
 
   const css = [
     rule(':root', [`  ${SURFACE}: var(--color-surface);`]),
@@ -49,6 +61,20 @@ export function buildBackgroundCss(settings: CodexCoreView): string {
       lightScope: '[data-theme="light"]',
       image: fill,
     }),
+    rule(`${video},\n${still}`, [
+      '  display: block !important;',
+      '  position: fixed;',
+      '  inset: 0;',
+      '  width: 100%;',
+      '  height: 100%;',
+      '  z-index: -2;',
+      '  pointer-events: none;',
+      `  object-fit: ${background.size};`,
+      `  object-position: ${background.position};`,
+      `  background-color: ${surface};`,
+    ]),
+    rule(heldVideo, ['  visibility: hidden;']),
+    rule(`${playingBody}::before,\n${stillBody}::before`, ['  background-color: transparent;']),
     // These host surfaces paint above the negative-z picture, including body itself.
     rule(
       [
@@ -75,6 +101,10 @@ export function buildBackgroundCss(settings: CodexCoreView): string {
     ),
     rule(topFade, ['  mask-image: linear-gradient(to bottom, #000, transparent);']),
     rule(footerFade, ['  mask-image: linear-gradient(to top, #000, transparent);']),
+    rule(`${videoBody} :is(${topFade}, ${footerFade})`, [
+      `  background: color-mix(in oklab, ${surface} 90%, transparent) !important;`,
+    ]),
+    rule(`${videoBody} :is(${footer})`, ['  background: transparent !important;']),
     // Codex 26.1120+ paints a gradient (::before) and solid strip (::after) on the wrapper
     // around [data-thread-scroll-footer]; clear both so the window background shows through
     // beside and below the composer without altering the composer surface itself.

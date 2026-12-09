@@ -81,3 +81,16 @@ export function labelBlock(look: Look, label: string, description: string): HTML
     ]),
   ]);
 }
+
+export function switchControl(label: string, attrs: Record<string, string>): HTMLButtonElement {
+  return element(
+    'button',
+    'woodfish-settings-switch',
+    { type: 'button', role: 'switch', 'aria-checked': 'false', 'aria-label': label, ...attrs },
+    [
+      element('span', 'woodfish-settings-switch-track', { 'aria-hidden': 'true' }, [
+        element('span', 'woodfish-settings-switch-thumb'),
+      ]),
+    ]
+  );
+}

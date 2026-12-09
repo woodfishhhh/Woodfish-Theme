@@ -45,7 +45,11 @@ export interface CodexPlatform {
    * Starts Codex with a loopback-only debugging port. From an elevated shell it hands the
    * launch to the desktop shell first, so Codex runs with the user's normal rights.
    */
-  launchWithPort(installation: CodexInstallation, port: number): void;
+  launchWithPort(
+    installation: CodexInstallation,
+    port: number,
+    keepBackgroundRendering?: boolean
+  ): void;
   /** Starts Codex the normal way (no debugging port). */
   launchNormal(installation: CodexInstallation): void;
   /** Ends every Codex process (closing the window only hides it to the tray). */

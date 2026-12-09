@@ -42,6 +42,7 @@ describe('normalizeCodexSettings', () => {
     expect(DEFAULT_CODEX_SETTINGS).toEqual({
       palette: { dark: null, light: null },
       backgroundImage: 'caiyun',
+      pauseVideoWhenUnfocused: true,
       customCss: [],
     });
   });
@@ -55,6 +56,7 @@ describe('normalizeCodexSettings', () => {
     expect(settings).toEqual({
       palette: { dark: 'neon', light: null },
       backgroundImage: 'caiyun',
+      pauseVideoWhenUnfocused: true,
       customCss: ['a { color: red }'],
     });
   });
@@ -124,16 +126,18 @@ describe('applyCodexSettingsPatch', () => {
     customCss: ['a { color: red }'],
   });
 
-  it('changes themes and the picture only', () => {
+  it('changes themes and background preferences while preserving custom CSS', () => {
     const next = applyCodexSettingsPatch(base, {
       palette: { dark: 'dracula', light: 'light' },
       backgroundImage: 'gradient',
+      pauseVideoWhenUnfocused: false,
       customCss: ['b { color: blue }'],
       effects: { glass: { enabled: false } },
     });
     expect(next).toEqual({
       palette: { dark: 'dracula', light: 'light' },
       backgroundImage: 'gradient',
+      pauseVideoWhenUnfocused: false,
       customCss: ['a { color: red }'],
     });
     expect(base.palette.dark).toBe('neon');

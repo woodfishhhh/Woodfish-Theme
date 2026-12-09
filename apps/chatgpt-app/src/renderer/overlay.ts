@@ -15,9 +15,7 @@ import {
   TextGradientEngine,
   base64ToBlob,
   blobToBase64,
-  blurBackgroundImage,
   clearTextGradientMarks,
-  createBackgroundLayer,
   createStyleManager,
   installController,
   resizeBackgroundImage,
@@ -48,8 +46,6 @@ import {
   CodexSelectorGroup,
 } from '../selectors';
 import {
-  CODEX_DEFAULT_BACKGROUND_ID,
-  CODEX_GRADIENT_BACKGROUND_ID,
   CodexCoreView,
   CodexSettings,
   CodexSettingsPatch,
@@ -59,6 +55,7 @@ import {
   normalizeCodexSettings,
 } from '../settings';
 import { createBackgroundStore } from './background';
+import { createCodexBackgroundLayer } from './backgroundLayer';
 import { DIFF_TOKEN_SELECTOR, isDiffToken, mapDiffColor, startDiffDecorator } from './diffs';
 import { CodexEffects, startCodexEffects } from './effects';
 import { startSettingsPanel } from './settingsPanel';
@@ -74,6 +71,8 @@ export interface CodexOverlayController extends PageController {
   probe: () => SelectorReport;
   degraded: () => string[];
   backgroundReply: (nonce: string, reply: unknown) => void;
+  backgroundFile: (nonce: string) => File | HTMLInputElement | undefined;
+  fallbackVideoBackground: (backgroundId: string) => void;
   resizeBackground: (base64: string, type: string) => Promise<string>;
   dispose: () => void;
 }
@@ -122,6 +121,9 @@ export function mergePatches(base: unknown, patch: CodexSettingsPatch): CodexSet
     base !== null && typeof base === 'object' ? { ...(base as CodexSettingsPatch) } : {};
   if (patch.palette) merged.palette = { ...merged.palette, ...patch.palette };
   if (patch.backgroundImage !== undefined) merged.backgroundImage = patch.backgroundImage;
+  if (patch.pauseVideoWhenUnfocused !== undefined) {
+    merged.pauseVideoWhenUnfocused = patch.pauseVideoWhenUnfocused;
+  }
   for (const id of patch.reset ?? []) {
     merged.reset = [...new Set([...(merged.reset ?? []), id])];
     if (merged.effects) delete merged.effects[id];
@@ -190,7 +192,11 @@ export function startCodexOverlay(
     source === 'userscript' ? { [CODEX_PLUS_NODE_ATTRIBUTE]: 'woodfish' } : {};
   const diffs = startDiffDecorator(ownership);
   const backgrounds = createBackgroundStore(source);
-  const backgroundLayer = createBackgroundLayer(styles);
+  const backgroundLayer = createCodexBackgroundLayer(styles, backgrounds, (reason) => {
+    binding(CODEX_LOG_BINDING)?.(
+      JSON.stringify({ id: 'background', message: `${reason}，已回退到静态背景` })
+    );
+  });
   const core: Record<'code-gradient' | 'background' | 'squircle-corners', EffectValues | null> = {
     'squircle-corners': null,
     'code-gradient': null,
@@ -255,19 +261,7 @@ export function startCodexOverlay(
     for (const name of CODEX_STYLE_NAMES) styles.upsert(name, css[name]);
     diffs.setCss(buildDiffCss(view));
 
-    const bg = view.background;
-    const soften = (pic: Blob): Promise<Blob> =>
-      blurBackgroundImage(pic, bg, { width: window.innerWidth, height: window.innerHeight });
-    const bgReq =
-      !bg.enabled || bg.image === CODEX_GRADIENT_BACKGROUND_ID
-        ? backgroundLayer.show(null, () => Promise.reject(new Error('none')), soften)
-        : backgroundLayer.show(
-            `${bg.image}|${bg.blur}|${bg.saturate}|${bg.size}`,
-            () =>
-              backgrounds.get(bg.image).catch(() => backgrounds.get(CODEX_DEFAULT_BACKGROUND_ID)),
-            soften
-          );
-    bgReq.catch(() => undefined);
+    void backgroundLayer.show(view.background).catch(() => undefined);
 
     const wantCode = view.codeGradient.enabled || view.codeGlow.enabled;
     const paramsKey = `${view.codeGradient.hueShift}|${view.codeGradient.lightnessDelta}|${view.codeGradient.neutralChroma}`;
@@ -471,6 +465,8 @@ export function startCodexOverlay(
     probe: probeSelectors,
     degraded: () => missingAlwaysPresentGroups(probeSelectors()),
     backgroundReply: (nonce, reply) => backgrounds.reply(nonce, reply),
+    backgroundFile: (nonce) => backgrounds.pendingFile?.(nonce),
+    fallbackVideoBackground: backgroundLayer.fallbackVideo,
     resizeBackground: async (base64, type) =>
       blobToBase64(await resizeBackgroundImage(base64ToBlob(base64, type))),
     dispose(): void {

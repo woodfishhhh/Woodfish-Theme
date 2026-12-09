@@ -15,6 +15,7 @@ import {
   decideDaemonAction,
 } from '../commands/autostart';
 import { codexEffectsScript } from '../codex/effects';
+import { startCodexWithPort } from '../commands/inject';
 import {
   USERSCRIPT_KEY,
   buildUserScript,
@@ -24,7 +25,7 @@ import {
 import { USERSCRIPT_CONFIG_KEY, buildInjectionScript, toScriptLiteral } from '../inject/payload';
 import { resolvePaths } from '../paths';
 import { CodexInstallation, CodexPlatform, CodexRuntimeState } from '../platform';
-import { loadSettings, saveWatcherState, sha256 } from '../store';
+import { loadSettings, saveSettings, saveWatcherState, sha256 } from '../store';
 import { normalizeCodexSettings } from '@woodfish/chatgpt-app';
 
 /** One effect's values as saved in its folder. */
@@ -172,6 +173,35 @@ function fakePlatform(overrides: Partial<CodexPlatform> = {}): CodexPlatform & {
   };
 }
 
+it('keeps Windows background rendering only for an enabled video with pausing off', async () => {
+  const io = memoryIo();
+  const launch = jest.fn(() => {
+    throw new Error('validated launch arguments');
+  });
+  const platform = fakePlatform({ launchWithPort: launch });
+  const context = { paths, platform: () => platform, io, cliPath: '', nodePath: '' };
+  const installation = platform.discover().installation!;
+  const file = path.join(sandbox, 'clip.mp4');
+  fs.writeFileSync(file, Buffer.from('\x00\x00\x00\x10ftypmp42\x00\x00\x00\x00'));
+  expect(await run(['codex', 'background', 'set', file], { io, context })).toBe(0);
+  const saved = loadSettings(paths);
+  async function expectFlags(image: string, pause: boolean, expected: boolean): Promise<void> {
+    saveSettings(paths, {
+      ...saved,
+      codex: { ...saved.codex, backgroundImage: image, pauseVideoWhenUnfocused: pause },
+    });
+    await expect(startCodexWithPort(context, platform, installation)).rejects.toThrow(
+      'validated launch arguments'
+    );
+    expect(launch).toHaveBeenLastCalledWith(installation, expect.any(Number), expected);
+  }
+  await expectFlags(saved.codex.backgroundImage, false, true);
+  await expectFlags(saved.codex.backgroundImage, true, false);
+  await expectFlags('caiyun', false, false);
+  expect(await run(['codex', 'background', 'clear'], { io, context })).toBe(0);
+  await expectFlags(saved.codex.backgroundImage, false, false);
+});
+
 describe('run', () => {
   it('reports an unsupported installation without writing consent or setting up a task', async () => {
     const problem = '检测到 ChatGPT Classic，请改用官方离线 MSIX。';
@@ -314,6 +344,7 @@ describe('run', () => {
     expect(saved.codex).toEqual({
       palette: { dark: 'dracula', light: null },
       backgroundImage: 'gradient',
+      pauseVideoWhenUnfocused: true,
       customCss: [],
     });
   });
