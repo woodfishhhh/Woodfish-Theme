@@ -8,6 +8,17 @@
 > 从 4.x 开始，Woodfish Theme 进入 integrated runtime 时代，主路径是内置 workbench 注入。
 > 旧版本 (3.x 及更早) 的记录保留历史事实，其中出现的 Custom CSS / 外部 Loader 相关描述仅代表当时实现。
 
+## [8.6.0] - 2026-12-09
+
+### 新增 / Added
+
+- **Codex 桌面端本地视频背景（[#50](https://github.com/woodfishhhh/Woodfish-Theme/pull/50)，感谢 [@xuqixuan0212](https://github.com/xuqixuan0212)）**：
+  - **多格式导入与平滑共存**：支持在 Codex 设置面板（**设置 → 外观 → Woodfish**「上传图片或视频…」或拖拽导入）及 CLI（`woodfish codex background set <file>`）导入本地 MP4、WebM、MOV、MKV 视频作为窗口背景（最大 216 MiB），与既有图片背景及《彩云》预设自然共存。
+  - **磁盘流式引用与按需缩略图**：复用既有 CDP 磁盘文件流式引用机制（不开启本地端口、不将大视频 base64 塞入内存），导入时按块流式校验体积上限与内容哈希，并按需懒加载首帧静态 WebP 缩略图。
+  - **失焦自动暂停与可选开关**：默认开启「失焦/隐藏自动暂停」（`pauseVideoWhenUnfocused`）以节省 GPU 与功耗；新增可选设置开关控制窗口失焦时是否继续播放（附重启生效与后台功耗提示），Chromium 后台渲染抑制参数仅在启用有效视频背景且关闭失焦暂停时才附带。
+  - **异常自动回退与 Windows 稳定性加固**：内置播放卡死（1 秒就绪看门狗 + 5 秒无新帧检测）及 GPU 进程崩溃计数上升时自动回退到默认静态《彩云》，切换或删除正在播放的视频前先卸载视频源释放 Windows 文件句柄，并补齐大 EXIF JPG 兼容与背景索引文件锁陈旧票据回收保护。
+- **English Summary**: Added local video backgrounds for the Codex desktop app ([#50](https://github.com/woodfishhhh/Woodfish-Theme/pull/50), thanks to [@xuqixuan0212](https://github.com/xuqixuan0212)), supporting local MP4, WebM, MOV, and MKV files up to 216 MiB from the Codex settings panel or `woodfish codex background set <file>` alongside existing image backgrounds; uses disk-backed CDP file references without opening a local server or buffering large base64 video payloads in memory, streaming chunked size validation, and lazy first-frame WebP thumbnails; enables automatic pause when unfocused or hidden (`pauseVideoWhenUnfocused`) by default to reduce GPU and power usage with an optional toggle (with restart and background-power notice, attaching Chromium background-throttling flags only when an active video background is paired with unfocused pause disabled); includes automatic fallback to 《彩云》 on playback stall or GPU crashes, ordered Windows file-handle release before switching or deleting videos, large-EXIF JPEG compatibility, and stale background-index lock recovery.
+
 ## [8.5.2] - 2026-12-09
 
 ### 修复 / Fixes

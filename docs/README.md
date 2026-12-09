@@ -1,5 +1,6 @@
 # 文档索引
 
+- [8.6.0 更新说明](../CHANGELOG.md#860---2026-12-09)：Codex 桌面端正式上线本地视频背景（[#50](https://github.com/woodfishhhh/Woodfish-Theme/pull/50)，支持 MP4/WebM/MOV/MKV、最大 216 MiB），复用 CDP 磁盘流式引用与按需首帧缩略图，默认失焦自动暂停省电并内置异常回退、句柄释放与锁票据回收保护。
 - [8.5.2 更新说明](../CHANGELOG.md#852---2026-12-09)：完整兼容 PowerShell `ConstrainedLanguage` 受限语言模式（守卫 `[Console]::OutputEncoding`、以内置 cmdlet / `whoami.exe` / `schtasks.exe` / UTF-8 临时文件替代被阻断的 `.NET` 与 COM 调用），并实现不依赖 `WScript.Shell` 的纯字节标准 `MS-SHLLINK`（`.lnk`）快捷方式生成器。
 - [8.5.1 更新说明](../CHANGELOG.md#851---2026-12-08)：修复 Windows 复用旧 PID 导致 Codex 守护进程误判存活并退出的根因（#49），引入零模块 .NET WMI 进程身份核验与 `tasklist.exe` 兜底、启动自动恢复、原子写入锁重试、停止侧防误杀保护及 VS Code 扩展同步。
 - [8.5.0 更新说明](../CHANGELOG.md#850---2026-12-06)：全主题 WCAG 2.1 无障碍对比度校准与回归门禁，修复 VS Code 错误状态栏/非激活标签/表单边框/折叠占位符、Neovim 不可见 `Search` 与状态徽标对比度，以及 Codex / `dsh-web` 浮层状态色、开关滑块与键盘 `:focus-visible` 焦点环。
