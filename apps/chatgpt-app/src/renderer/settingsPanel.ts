@@ -149,6 +149,8 @@ export function startSettingsPanel(options: SettingsPanelOptions): SettingsPanel
       store: options.background.store,
       image: () => options.settings().backgroundImage,
       choose: (image) => options.change({ backgroundImage: image }),
+      workshopEnabled: () => options.settings().workshopEnabled,
+      setWorkshopEnabled: (enabled) => options.change({ workshopEnabled: enabled }),
       pauseVideoWhenUnfocused: () => options.settings().pauseVideoWhenUnfocused,
       setPauseVideoWhenUnfocused: (pause) => options.change({ pauseVideoWhenUnfocused: pause }),
     });

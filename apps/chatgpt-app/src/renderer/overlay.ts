@@ -121,6 +121,7 @@ export function mergePatches(base: unknown, patch: CodexSettingsPatch): CodexSet
     base !== null && typeof base === 'object' ? { ...(base as CodexSettingsPatch) } : {};
   if (patch.palette) merged.palette = { ...merged.palette, ...patch.palette };
   if (patch.backgroundImage !== undefined) merged.backgroundImage = patch.backgroundImage;
+  if (patch.workshopEnabled !== undefined) merged.workshopEnabled = patch.workshopEnabled;
   if (patch.pauseVideoWhenUnfocused !== undefined) {
     merged.pauseVideoWhenUnfocused = patch.pauseVideoWhenUnfocused;
   }
@@ -246,6 +247,7 @@ export function startCodexOverlay(
   }
 
   function applyCore(): void {
+    backgrounds.setWorkshopEnabled?.(settings.workshopEnabled);
     view = composeCodexCoreView(settings, core);
     styles.upsert(
       'settings',
@@ -533,9 +535,11 @@ export function startCodexOverlay(
     settings: () => settings,
     change(patch): void {
       settings = applyCodexSettingsPatch(settings, patch);
+      persist(patch);
+      // The watcher checks the persisted opt-in before servicing Workshop requests.
+      if (patch.workshopEnabled !== undefined) flushSave();
       applyCore();
       effects?.host.themeChanged();
-      persist(patch);
     },
     effects: {
       effects: () => effects?.host.status() ?? [],

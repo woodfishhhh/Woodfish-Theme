@@ -444,6 +444,7 @@ AI 打不开 GitHub 的话，把地址换成 `https://cdn.jsdelivr.net/gh/woodfi
 <img src="https://github.com/woodfishhhh/Woodfish-Theme/raw/v8.6.0/assets/readme/effects/codex-settings.webp" width="60%" alt="Codex 设置页里的 Woodfish 外观：深色、浅色主题卡片和效果插件">
 
 - **换主题、开关效果**：Codex 的 **设置 → 外观 → Woodfish 外观**。15 套主题点一下就换，每个效果一行开关，「参数」里有它的全部滑块和取色。
+- **Wallpaper Engine Workshop 背景（PR1）**：在外观面板明确开启后（`workshopEnabled: true`），Windows 才会自动发现 Steam 并扫描已下载的 Workshop 图片与视频；默认 `false`，不探测 Steam、不扫描、不读取 Workshop 媒体。支持校验后的 JPG、PNG、静态 WebP，以及现有支持的 MP4、WebM、MOV、MKV 视频；只读引用 Steam 原文件，不复制、不删除，文件消失时临时回退默认背景，不改写已保存的选择。Workshop 视频从磁盘流式播放，无文件大小上限（手动导入仍限 216 MiB），解码与性能取决于编解码器和分辨率。不支持 Scene、Web、Application 壁纸，不改变现有布局；详见 [桌面工具说明](./apps/cli/README.md)。
 - **让 AI 改效果**：对 Codex 或 Claude 说“把打字粒子改成金色，效果文件夹在 %APPDATA%\Woodfish\effects”，它会照文件夹里写给 AI 的 `AGENTS.md` 改好并刷新。
 - **停用和卸载**：VS Code 里运行 **为 Codex 停用 Woodfish** 或 **从 Codex 卸载 Woodfish**。用 exe 的话，在 `woodfish.exe` 所在的文件夹打开终端：停用是 `.\woodfish.exe codex autostart off` 再 `.\woodfish.exe codex stop-inject`，全部撤销是 `.\woodfish.exe codex uninstall`。之后重启一次 Codex，调试端口就关了。
 - **不碰你的 Codex**：Woodfish 不修改 Codex 的安装文件，也不修改、替换或删除你开始菜单、桌面、任务栏上的 Codex 快捷方式。用原来的快捷方式打开 Codex 时，它会在窗口出现前被带效果重启一次，所以比平时晚两三秒出窗口；想省掉这一步，`woodfish codex shortcut`（VS Code 启用成功的提示上也有这个按钮）在开始菜单另加一个直接带效果启动的“Woodfish Codex”。

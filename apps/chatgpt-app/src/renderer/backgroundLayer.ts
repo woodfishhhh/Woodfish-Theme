@@ -16,6 +16,7 @@ import {
   CODEX_DEFAULT_BACKGROUND_ID,
   CODEX_GRADIENT_BACKGROUND_ID,
   CodexCoreView,
+  isWorkshopBackgroundId,
 } from '../settings';
 import { BackgroundStore, showVideoParseFailure } from './background';
 
@@ -149,7 +150,7 @@ export function createCodexBackgroundLayer(
     playback: ReturnType<typeof watchVideoPlayback>;
   } | null = null;
   let selected: BackgroundView | null = null;
-  let failedVideoId: string | null = null;
+  let failedBackgroundId: string | null = null;
   let wanted: string | null = null;
   let revision = 0;
   let readRetries = 0;
@@ -181,7 +182,7 @@ export function createCodexBackgroundLayer(
   function dispose(): void {
     revision += 1;
     selected = null;
-    failedVideoId = null;
+    failedBackgroundId = null;
     wanted = null;
     clearTimeout(readRetry);
     readRetries = 0;
@@ -192,9 +193,9 @@ export function createCodexBackgroundLayer(
   }
 
   function useFallback(id: string, reason: string): void {
-    if (selected?.image !== id || wanted === null || failedVideoId === id) return;
+    if (selected?.image !== id || wanted === null || failedBackgroundId === id) return;
     revision += 1;
-    failedVideoId = id;
+    failedBackgroundId = id;
     void showImage(selected, wanted, loadDefault).catch(() => undefined);
     reportVideoFailure(reason);
     if (reason === VIDEO_DECODE_ERROR && isForeground()) {
@@ -213,7 +214,12 @@ export function createCodexBackgroundLayer(
     if (!bg.enabled || bg.image === CODEX_GRADIENT_BACKGROUND_ID) return dispose();
     const pauseChanged = selected?.pauseVideoWhenUnfocused !== bg.pauseVideoWhenUnfocused;
     if (selected?.image !== bg.image) {
-      failedVideoId = null;
+      if (selected && isWorkshopBackgroundId(selected.image)) {
+        // Stop showing Workshop media immediately, even while the replacement is loading.
+        clearVideo();
+        image.dispose();
+      }
+      failedBackgroundId = null;
       readRetries = 0;
       closeVideoFailure?.();
       closeVideoFailure = undefined;
@@ -230,7 +236,7 @@ export function createCodexBackgroundLayer(
 
     let picture: Blob;
     try {
-      picture = await (failedVideoId === bg.image ? loadDefault() : store.get(bg.image));
+      picture = await (failedBackgroundId === bg.image ? loadDefault() : store.get(bg.image));
     } catch {
       if (revision !== request) return;
       clearVideo();
@@ -242,7 +248,7 @@ export function createCodexBackgroundLayer(
           void show(selected).catch(() => undefined);
         }, delay);
       }
-      if (bg.image !== CODEX_DEFAULT_BACKGROUND_ID && failedVideoId !== bg.image) {
+      if (bg.image !== CODEX_DEFAULT_BACKGROUND_ID && failedBackgroundId !== bg.image) {
         await showImage(bg, `${key}|fallback`, loadDefault).catch(() => undefined);
       }
       return;
@@ -251,11 +257,23 @@ export function createCodexBackgroundLayer(
     readRetries = 0;
     clearVideo();
     if (!isBackgroundVideoType(picture.type)) {
-      await showImage(bg, key, async () => {
+      const workshop = isWorkshopBackgroundId(bg.image) && failedBackgroundId !== bg.image;
+      if (workshop) {
+        try {
+          // The soft-image path tolerates decode failures; validate a Workshop image first.
+          const bitmap = await createImageBitmap(picture);
+          bitmap.close();
+        } catch {
+          if (revision === request) useFallback(bg.image, '工坊图片解码失败');
+          return;
+        }
+        if (revision !== request) return;
+      }
+      await showImage(bg, workshop ? `${key}|${request}` : key, async () => {
         if (
           picture.type === 'image/webp' &&
           bg.image !== CODEX_DEFAULT_BACKGROUND_ID &&
-          failedVideoId !== bg.image &&
+          failedBackgroundId !== bg.image &&
           isAnimatedBackgroundWebp(new Uint8Array(await picture.slice(0, 21).arrayBuffer()))
         ) {
           // Previously saved animated WebP wallpapers can still be used as a static image.

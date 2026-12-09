@@ -30,6 +30,7 @@ export {
   findCodexPalette,
   isCodexBackgroundId,
   isSavedBackgroundId,
+  isWorkshopBackgroundId,
   legacyEffectValues,
   normalizeCodexSettings,
 } from './settings';

@@ -23,6 +23,7 @@ export interface CodexSettings {
   palette: { dark: CodexPaletteSlug | null; light: CodexPaletteSlug | null };
   backgroundImage: CodexBackgroundId;
   pauseVideoWhenUnfocused: boolean;
+  workshopEnabled: boolean;
   customCss: string[];
 }
 
@@ -30,13 +31,19 @@ export type CodexBackgroundId = string;
 export const CODEX_DEFAULT_BACKGROUND_ID = 'caiyun';
 export const CODEX_GRADIENT_BACKGROUND_ID = 'gradient';
 const SAVED_BACKGROUND_ID = /^[0-9a-f]{12}$/;
+const WORKSHOP_BACKGROUND_ID = /^we-[0-9]{1,20}$(?![\s\S])/;
+
+export function isWorkshopBackgroundId(value: string): boolean {
+  return WORKSHOP_BACKGROUND_ID.test(value);
+}
 
 export function isCodexBackgroundId(value: unknown): value is CodexBackgroundId {
   return (
     typeof value === 'string' &&
     (value === CODEX_DEFAULT_BACKGROUND_ID ||
       value === CODEX_GRADIENT_BACKGROUND_ID ||
-      SAVED_BACKGROUND_ID.test(value))
+      isSavedBackgroundId(value) ||
+      isWorkshopBackgroundId(value))
   );
 }
 
@@ -72,6 +79,7 @@ export function normalizeCodexSettings(input: unknown = {}): CodexSettings {
     palette: { dark: paletteFor('dark', palette.dark), light: paletteFor('light', palette.light) },
     backgroundImage: isCodexBackgroundId(image) ? image : CODEX_DEFAULT_BACKGROUND_ID,
     pauseVideoWhenUnfocused: loose.pauseVideoWhenUnfocused !== false,
+    workshopEnabled: loose.workshopEnabled === true,
     customCss: sanitizeCustomCssRules(loose.customCss),
   };
 }
@@ -178,7 +186,10 @@ export function composeCodexCoreView(
     },
     background: {
       enabled: bg !== null,
-      image: settings.backgroundImage,
+      image:
+        !settings.workshopEnabled && isWorkshopBackgroundId(settings.backgroundImage)
+          ? CODEX_DEFAULT_BACKGROUND_ID
+          : settings.backgroundImage,
       pauseVideoWhenUnfocused: settings.pauseVideoWhenUnfocused,
       ...normalizeBackground(bg),
     },
@@ -190,6 +201,7 @@ export interface CodexSettingsPatch {
   palette?: { dark?: CodexPaletteSlug | null; light?: CodexPaletteSlug | null };
   backgroundImage?: CodexBackgroundId;
   pauseVideoWhenUnfocused?: boolean;
+  workshopEnabled?: boolean;
   effects?: Record<string, Record<string, unknown>>;
   reset?: string[];
 }
@@ -207,5 +219,7 @@ export function applyCodexSettingsPatch(settings: CodexSettings, patch: unknown)
   if (isCodexBackgroundId(image)) next.backgroundImage = image;
   const pause = (patch as Loose).pauseVideoWhenUnfocused;
   if (typeof pause === 'boolean') next.pauseVideoWhenUnfocused = pause;
+  const workshopEnabled = (patch as Loose).workshopEnabled;
+  if (typeof workshopEnabled === 'boolean') next.workshopEnabled = workshopEnabled;
   return next;
 }

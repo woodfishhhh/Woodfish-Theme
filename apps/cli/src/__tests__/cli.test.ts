@@ -345,6 +345,7 @@ describe('run', () => {
       palette: { dark: 'dracula', light: null },
       backgroundImage: 'gradient',
       pauseVideoWhenUnfocused: true,
+      workshopEnabled: false,
       customCss: [],
     });
   });

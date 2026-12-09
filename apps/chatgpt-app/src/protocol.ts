@@ -87,6 +87,7 @@ export const CODEX_BACKGROUND_BINDING = '__woodfishCodexBackground';
 
 export type CodexBackgroundRequest =
   | { type: 'list'; nonce: string }
+  | { type: 'list-workshop'; nonce: string }
   | { type: 'get'; nonce: string; id: string }
   | { type: 'upload'; nonce: string; name: string; data: string }
   | { type: 'upload-video'; nonce: string; name: string }
@@ -101,10 +102,15 @@ export interface CodexBackgroundEntry {
   video?: true;
 }
 
+export interface CodexWorkshopEntry extends CodexBackgroundEntry {
+  kind: 'image' | 'video';
+}
+
 export type CodexBackgroundReply =
   | {
       ok: true;
       entries?: CodexBackgroundEntry[];
+      workshop?: CodexWorkshopEntry[];
       id?: string;
       type?: string;
       data?: string;

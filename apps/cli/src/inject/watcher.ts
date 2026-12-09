@@ -9,8 +9,11 @@ import {
   CODEX_USER_CSS_KEY,
   CodexBackgroundEntry,
   CodexBackgroundReply,
+  CodexWorkshopEntry,
   CodexSettings,
   isCodexBackgroundId,
+  isWorkshopBackgroundId,
+  isSavedBackgroundId,
   normalizeCodexSettings,
 } from '@woodfish/chatgpt-app';
 import { BACKGROUND_IMAGE_LIMITS } from '@woodfish/theme-core';
@@ -69,6 +72,9 @@ const NONCE = /^[A-Za-z0-9-]{1,64}$/;
 
 export interface WatcherBackgrounds {
   list: () => CodexBackgroundEntry[];
+  listWorkshop?: () => CodexWorkshopEntry[];
+  workshopEnabled?: () => boolean;
+  workshopPreview?: (id: string) => { type: string; data: Buffer } | null;
   get: (id: string) => { type: string; data: Buffer } | null;
   video?: (id: string) => { type: string; file: string } | null;
   save: (name: string, data: Buffer) => string;
@@ -90,6 +96,26 @@ export function answerBackgroundRequest(
     reply: { ok: false, error },
   });
   try {
+    if (type === 'list-workshop') {
+      return {
+        nonce,
+        reply: {
+          ok: true,
+          workshop: store.workshopEnabled?.() === true ? (store.listWorkshop?.() ?? []) : [],
+        },
+      };
+    }
+    if (typeof id === 'string' && isWorkshopBackgroundId(id)) {
+      if (store.workshopEnabled?.() !== true) return fail('创意工坊未启用');
+      if (type === 'remove' || type === 'save-thumbnail') return fail('工坊素材仅供只读引用');
+      if (type === 'get-thumbnail') {
+        const pic = store.workshopPreview?.(id);
+        return {
+          nonce,
+          reply: { ok: true, ...(pic && { type: pic.type, data: pic.data.toString('base64') }) },
+        };
+      }
+    }
     if (type === 'list') {
       return {
         nonce,
@@ -113,7 +139,7 @@ export function answerBackgroundRequest(
       return { nonce, reply: { ok: true, id: saved } };
     }
     if (type === 'remove') {
-      if (!isCodexBackgroundId(id)) return fail('图片编号无效');
+      if (typeof id !== 'string' || !isSavedBackgroundId(id)) return fail('图片编号无效');
       store.remove(id);
       return { nonce, reply: { ok: true } };
     }
@@ -228,14 +254,20 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
   async function checkVideoGpu(): Promise<void> {
     if (stopped || connection.isClosed || !options.backgrounds || checkingGpu) return;
     const backgroundId = snapshot.settings.backgroundImage;
-    if (backgroundId !== checkedBackgroundId) {
-      watchingVideo = options.backgrounds
-        .list()
-        .some((entry) => entry.id === backgroundId && entry.video);
-      checkedBackgroundId = backgroundId;
+    const checkKey = `${backgroundId}:${snapshot.settings.workshopEnabled}`;
+    if (checkKey !== checkedBackgroundId) {
+      watchingVideo = isWorkshopBackgroundId(backgroundId)
+        ? options.backgrounds.workshopEnabled?.() === true &&
+          !!options.backgrounds.video?.(backgroundId)
+        : options.backgrounds.list().some((entry) => entry.id === backgroundId && entry.video);
+      checkedBackgroundId = checkKey;
       lastGpuCrashCount = undefined;
     }
-    if (!watchingVideo) return;
+    if (
+      !watchingVideo ||
+      (isWorkshopBackgroundId(backgroundId) && options.backgrounds.workshopEnabled?.() !== true)
+    )
+      return;
 
     checkingGpu = true;
     try {
@@ -326,12 +358,29 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
     req: Record<string, unknown>,
     nonce: string
   ): Promise<CodexBackgroundReply | undefined> {
+    if (
+      typeof req.id === 'string' &&
+      isWorkshopBackgroundId(req.id) &&
+      store.workshopEnabled?.() !== true
+    ) {
+      return { ok: false, error: '创意工坊未启用' };
+    }
     if (req.type === 'get' && isCodexBackgroundId(req.id)) {
       const video = store.video?.(req.id);
       if (video) {
-        await withBackgroundFile(sessionId, nonce, (objectId) =>
-          connection.send('DOM.setFileInputFiles', { objectId, files: [video.file] }, sessionId)
-        );
+        await withBackgroundFile(sessionId, nonce, (objectId) => {
+          if (isWorkshopBackgroundId(req.id as string) && store.workshopEnabled?.() !== true) {
+            throw new Error('创意工坊未启用');
+          }
+          return connection.send(
+            'DOM.setFileInputFiles',
+            { objectId, files: [video.file] },
+            sessionId
+          );
+        });
+        if (isWorkshopBackgroundId(req.id) && store.workshopEnabled?.() !== true) {
+          return { ok: false, error: '创意工坊未启用' };
+        }
         return { ok: true, type: video.type, file: true };
       }
     }

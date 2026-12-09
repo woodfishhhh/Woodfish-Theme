@@ -1,7 +1,7 @@
 import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { applyCodexSettingsPatch } from '@woodfish/chatgpt-app';
+import { applyCodexSettingsPatch, isWorkshopBackgroundId } from '@woodfish/chatgpt-app';
 import { RISK_TEXT, RISK_TEXT_SHA256 } from '../cli/consent';
 import { confirm } from '../cli/io';
 import { fetchTargets, isDebugPortAlive } from '../cdp/http';
@@ -28,6 +28,7 @@ import {
   resetUserCss,
   watchEffectsDir,
 } from '../codex/effects';
+import { createWorkshopBackgrounds } from '../codex/workshopBackgrounds';
 import { startWatcher, watchFile } from '../inject/watcher';
 import { CodexInstallation, CodexPlatform, CodexRuntimeState } from '../platform';
 import {
@@ -203,7 +204,9 @@ export async function startCodexWithPort(
   let keepBackgroundRendering = false;
   if (
     !settings.pauseVideoWhenUnfocused &&
-    findBackgroundVideo(context.paths, settings.backgroundImage)
+    (isWorkshopBackgroundId(settings.backgroundImage)
+      ? settings.workshopEnabled && createWorkshopBackgrounds().video(settings.backgroundImage)
+      : findBackgroundVideo(context.paths, settings.backgroundImage))
   ) {
     const effect = loadCodexEffects(context.paths).find(
       (candidate) => candidate.id === 'background'
@@ -340,6 +343,9 @@ export async function runWatcher(
   if (synced.retiredKept.length) {
     log(`这些效果已不再随包提供，你改过所以留着：${synced.retiredKept.join('、')}`);
   }
+  // Construction does not probe Steam; all discovery is behind explicit opt-in.
+  const workshop = createWorkshopBackgrounds();
+  const workshopEnabled = (): boolean => loadSettings(context.paths).codex.workshopEnabled;
   const watcher = await startWatcher({
     port,
     bundle,
@@ -359,8 +365,21 @@ export async function runWatcher(
     },
     backgrounds: {
       list: () => listBackgrounds(context.paths),
-      get: (id: string) => readBackground(context.paths, id),
-      video: (id: string) => findBackgroundVideo(context.paths, id),
+      workshopEnabled,
+      listWorkshop: () => (workshopEnabled() ? workshop.list() : []),
+      workshopPreview: (id) => (workshopEnabled() ? workshop.preview(id) : null),
+      get: (id: string) =>
+        isWorkshopBackgroundId(id)
+          ? workshopEnabled()
+            ? workshop.image(id)
+            : null
+          : readBackground(context.paths, id),
+      video: (id: string) =>
+        isWorkshopBackgroundId(id)
+          ? workshopEnabled()
+            ? workshop.video(id)
+            : null
+          : findBackgroundVideo(context.paths, id),
       save: (name: string, data: Buffer) => saveBackground(context.paths, data, name).id,
       saveVideo: async (name, file) => (await saveBackgroundVideo(context.paths, file, name)).id,
       getThumbnail: (id) => readVideoThumbnail(context.paths, id),

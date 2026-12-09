@@ -5,8 +5,9 @@ import {
   CodexBackgroundEntry,
   CodexBackgroundRequest,
   CodexOverlaySource,
+  CodexWorkshopEntry,
 } from '../protocol';
-import { CODEX_DEFAULT_BACKGROUND_ID } from '../settings';
+import { CODEX_DEFAULT_BACKGROUND_ID, isWorkshopBackgroundId } from '../settings';
 
 /** The bundled 《彩云》 (base64 WebP), inlined only into the Codex++ user script. */
 declare const __WOODFISH_CODEX_DEFAULT_BACKGROUND__: string | undefined;
@@ -20,6 +21,7 @@ const BINDING_POLL_MS = 200;
 
 type Answer = {
   entries?: CodexBackgroundEntry[];
+  workshop?: CodexWorkshopEntry[];
   id?: string;
   type?: string;
   data?: string;
@@ -67,6 +69,8 @@ export interface BackgroundStore {
   readonly canSave: boolean;
   get(id: string): Promise<Blob>;
   list(): Promise<CodexBackgroundEntry[]>;
+  listWorkshop?(): Promise<CodexWorkshopEntry[]>;
+  setWorkshopEnabled?(enabled: boolean): void;
   /** Saves a prepared picture; resolves with its id. */
   upload(name: string, picture: Blob, original?: File): Promise<string>;
   pendingFile?(nonce: string): File | HTMLInputElement | undefined;
@@ -105,6 +109,7 @@ export function createBackgroundStore(source: CodexOverlaySource): BackgroundSto
       reject: (error: Error) => void;
       timer: ReturnType<typeof globalThis.setTimeout>;
       file?: File | HTMLInputElement;
+      workshop: boolean;
     }
   >();
   const embedded =
@@ -112,6 +117,8 @@ export function createBackgroundStore(source: CodexOverlaySource): BackgroundSto
       ? __WOODFISH_CODEX_DEFAULT_BACKGROUND__
       : null;
   let counter = 0;
+  let workshopEnabled = false;
+  let workshopRevision = 0;
 
   function cache(id: string, blob: Blob): void {
     if (isBackgroundVideoType(blob.type)) lastVideo = { id, blob };
@@ -137,7 +144,12 @@ export function createBackgroundStore(source: CodexOverlaySource): BackgroundSto
   }
 
   async function send(request: Request, upload?: File): Promise<Answer> {
+    const workshop =
+      request.type === 'list-workshop' || ('id' in request && isWorkshopBackgroundId(request.id));
+    const revision = workshopRevision;
+    if (workshop && !workshopEnabled) throw new Error('创意工坊未启用');
     const call = await waitForBinding();
+    if (workshop && revision !== workshopRevision) throw new Error('创意工坊设置已改变');
     if (!call) {
       throw new Error(
         source === 'cdp' ? '监视进程没有响应' : 'Codex++ 用户脚本模式只能使用默认背景'
@@ -147,7 +159,7 @@ export function createBackgroundStore(source: CodexOverlaySource): BackgroundSto
     const nonce = `${Date.now().toString(36)}-${counter}`;
     const file = request.type === 'get' ? document.createElement('input') : upload;
     if (file instanceof HTMLInputElement) file.type = 'file';
-    return new Promise<Answer>((resolve, reject) => {
+    const answer = await new Promise<Answer>((resolve, reject) => {
       const timer = globalThis.setTimeout(
         () => {
           pending.delete(nonce);
@@ -155,13 +167,32 @@ export function createBackgroundStore(source: CodexOverlaySource): BackgroundSto
         },
         request.type === 'upload-video' ? VIDEO_UPLOAD_TIMEOUT_MS : REPLY_TIMEOUT_MS
       );
-      pending.set(nonce, { resolve, reject, timer, file });
+      pending.set(nonce, { resolve, reject, timer, file, workshop });
       call(JSON.stringify({ ...request, nonce }));
     });
+    if (workshop && revision !== workshopRevision) throw new Error('创意工坊设置已改变');
+    return answer;
   }
 
   return {
     canSave: source === 'cdp',
+    setWorkshopEnabled(enabled): void {
+      if (enabled === workshopEnabled) return;
+      workshopEnabled = enabled;
+      workshopRevision += 1;
+      if (enabled) return;
+      for (const [nonce, entry] of pending) {
+        if (!entry.workshop) continue;
+        pending.delete(nonce);
+        globalThis.clearTimeout(entry.timer);
+        entry.reject(new Error('创意工坊未启用'));
+      }
+    },
+    async listWorkshop(): Promise<CodexWorkshopEntry[]> {
+      if (source !== 'cdp' || !workshopEnabled) return [];
+      const answer = await send({ type: 'list-workshop' });
+      return Array.isArray(answer.workshop) ? answer.workshop : [];
+    },
     async get(id: string): Promise<Blob> {
       if (lastVideo?.id === id) return lastVideo.blob;
       const cached = blobs.get(id);
@@ -181,7 +212,7 @@ export function createBackgroundStore(source: CodexOverlaySource): BackgroundSto
           throw new Error('监视进程返回的图片无效');
         }
       }
-      cache(id, blob);
+      if (!isWorkshopBackgroundId(id)) cache(id, blob);
       return blob;
     },
     async list(): Promise<CodexBackgroundEntry[]> {
@@ -205,8 +236,13 @@ export function createBackgroundStore(source: CodexOverlaySource): BackgroundSto
     },
     pendingFile: (nonce) => pending.get(nonce)?.file,
     async getThumbnail(id): Promise<Blob | null> {
-      const { data } = await send({ type: 'get-thumbnail', id });
-      return typeof data === 'string' ? base64ToBlob(data, 'image/webp') : null;
+      const { data, type } = await send({ type: 'get-thumbnail', id });
+      return typeof data === 'string'
+        ? base64ToBlob(
+            data,
+            isWorkshopBackgroundId(id) && typeof type === 'string' ? type : 'image/webp'
+          )
+        : null;
     },
     async saveThumbnail(id, picture): Promise<void> {
       await send({ type: 'save-thumbnail', id, data: await blobToBase64(picture) });
