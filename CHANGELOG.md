@@ -8,6 +8,14 @@
 > 从 4.x 开始，Woodfish Theme 进入 integrated runtime 时代，主路径是内置 workbench 注入。
 > 旧版本 (3.x 及更早) 的记录保留历史事实，其中出现的 Custom CSS / 外部 Loader 相关描述仅代表当时实现。
 
+## [8.5.2] - 2026-12-09
+
+### 修复 / Fixes
+
+- **PowerShell `ConstrainedLanguage` 受限语言模式完整兼容修复**：在设置 `[Console]::OutputEncoding` 前守卫检测 `$ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage'`；用内置 cmdlet（`Split-Path`、`ConvertTo-Json`、`Get-ItemProperty`）、纯 ASCII `whoami.exe /user /fo csv /nh` SID、`schtasks.exe /Create /XML`（含 `/Create` 与 `/Run` 的真实退出码与 stderr 校验，以及 `readAutostart` / `removeAutostart` 的 `schtasks.exe` 兜底）和 `Set-Content -Encoding UTF8` 临时文件回传（移除无效会话内 `chcp 65001` 兜底，消除 CP936/OEM 代码页下的中文路径乱码），全面替代在受限模式下被阻断的非核心 `.NET`、COM（`WScript.Shell` / `Schedule.Service`）与 `ScheduledTasks` 模块自动加载调用，并同步覆盖 `@woodfish/cli`、VS Code 扩展（`codexCli.ts`）与 AI 安装文档（`docs/agent-install.md`），解决受限策略 Windows 环境下 Codex 安装器、特效注入与登录后自动恢复中途退出的问题。
+- **纯字节标准 `MS-SHLLINK`（`.lnk`）快捷方式生成器**：在 `buildWindowsShortcutBytes` 中移除 `WScript.Shell` COM 依赖，直接生成包含标准 `IDList`（含 `0xBEEF0004` UTF-16LE 长名扩展块）与 `LinkInfo`（`LinkInfoHeaderSize = 0x24` 含 Unicode 路径、不带 `HasExpString`）的标准 `.lnk` 字节流，将裸 `cmd.exe` 解析为 `System32\cmd.exe`；经真实 `Shell.Application.GetLink`（`IShellLinkW`）在英文 CP1252、中文 CP936 与 UTF-8 环境下验证 ASCII、空格、中文路径与 `%` 字面量 100% 精确读回。
+- **English Summary**: Added full compatibility for PowerShell `ConstrainedLanguage` mode across `@woodfish/cli`, the VS Code extension (`codexCli.ts`), and `docs/agent-install.md` by guarding `[Console]::OutputEncoding` behind `LanguageMode -eq 'FullLanguage'`, replacing blocked non-core `.NET`, COM (`WScript.Shell`, `Schedule.Service`), and `ScheduledTasks` autoload calls with built-in cmdlets, ASCII `whoami.exe /user` SID resolution, `schtasks.exe` XML task import/query/delete with real exit-code and stderr diagnostics, and UTF-8 temporary-file output transfer (eliminating invalid `chcp 65001` fallback and CP936/OEM Chinese path corruption); also implemented a zero-COM pure-byte standard `MS-SHLLINK` (`.lnk`) builder (`IDList` with `0xBEEF0004` UTF-16LE blocks + `0x24` `LinkInfo`) verified losslessly across CP1252, CP936, and UTF-8 locales via `Shell.Application.GetLink` (`IShellLinkW`).
+
 ## [8.5.1] - 2026-12-08
 
 ### 修复 / Fixes
