@@ -19,6 +19,7 @@ import {
   isCandidateHostExecutableName,
   isValidPid,
   matchesWoodfishCommand,
+  normalizeWindowsDate,
   parseDaemonState,
   parsePosixPsCommand,
   parseTasklistImageName,
@@ -671,6 +672,28 @@ describe('cross-platform process probes (unit)', () => {
       ExecutablePath: "C:\\用户\\O'Brien\\woodfish.exe",
       CommandLine: null,
       CreationDate: null,
+    });
+
+    // ConstrainedLanguage JSON fallback normalizes WMI DMTF and /Date(...)/ timestamps.
+    expect(normalizeWindowsDate('20261209182803.773112+480')).toBe('2026-12-09T10:28:03.773Z');
+    expect(normalizeWindowsDate('/Date(1796812083773)/')).toBe('2026-12-09T10:28:03.773Z');
+    expect(normalizeWindowsDate('-')).toBeNull();
+    expect(
+      parseWindowsProbeOutput(
+        JSON.stringify({
+          ProcessId: 8892,
+          Name: 'woodfish.exe',
+          ExecutablePath: 'C:\\Local\\woodfish.exe',
+          CommandLine: '"C:\\Local\\woodfish.exe" codex daemon',
+          CreationDate: '20261209182803.773112+480',
+        })
+      )
+    ).toEqual({
+      ProcessId: 8892,
+      Name: 'woodfish.exe',
+      ExecutablePath: 'C:\\Local\\woodfish.exe',
+      CommandLine: '"C:\\Local\\woodfish.exe" codex daemon',
+      CreationDate: '2026-12-09T10:28:03.773Z',
     });
 
     // Empty CIM output while process is STILL alive must NOT return not-found; it must fall back

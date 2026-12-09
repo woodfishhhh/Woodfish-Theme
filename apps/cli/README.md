@@ -192,6 +192,8 @@ woodfish codex uninstall                   # 撤销 Woodfish 对 Codex 的全部
 
 已知限制：关闭 Codex 窗口只会把它缩到托盘，所以重启 Codex 时需要结束它的全部进程。Woodfish 会先征求你的同意；正在运行的任务可能因此中断。
 
+兼容受限语言模式：在启用了 WDAC / AppLocker（PowerShell `ConstrainedLanguage` 模式）的企业或受控 Windows 电脑上，Woodfish 会自动跳过受限的 `[Console]::OutputEncoding` 等非核心 .NET/COM 调用，并退回到内建 cmdlet、`schtasks.exe` 与原生进程查询，保证安装、效果注入与登录后自动恢复正常完成。
+
 ## 安全
 
 - 每次启动都使用随机端口，只监听 127.0.0.1，并限制连接来源；连接前会校验调试地址确实是本机。

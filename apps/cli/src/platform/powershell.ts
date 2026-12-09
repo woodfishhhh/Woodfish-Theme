@@ -5,13 +5,17 @@ import * as os from 'os';
 import * as path from 'path';
 import { PlatformError } from './types';
 
-/** Wraps a script so its output is UTF-8 and errors stop it. */
+/** Wraps a script so its output is UTF-8 and errors stop it, safely under ConstrainedLanguage. */
 export function prepareScript(script: string): string {
   return [
     "$ErrorActionPreference = 'Stop'",
     "$ProgressPreference = 'SilentlyContinue'",
-    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-    '$OutputEncoding = [System.Text.Encoding]::UTF8',
+    "if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') {",
+    '  try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}',
+    '} else {',
+    "  try { $null = & cmd.exe /d /c 'chcp 65001 >nul 2>nul'; $global:LASTEXITCODE = 0 } catch {}",
+    '}',
+    'try { $OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}',
     script,
   ].join('\n');
 }

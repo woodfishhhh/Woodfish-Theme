@@ -48,6 +48,7 @@ jest.mock('../ui/output', () => ({
   getOutputChannel: () => ({ appendLine: jest.fn(), show: jest.fn() }),
 }));
 
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -245,6 +246,7 @@ describe('codexCli helpers', () => {
       }),
     });
     expect(seenScript).toContain('ManagementObjectSearcher');
+    expect(seenScript).toContain("LanguageMode -eq 'FullLanguage'");
     expect(seenScript).not.toContain('Get-CimInstance');
     expect(seenScript).not.toContain('-ErrorAction SilentlyContinue');
     expect(emptyAliveKiro).toBe(true);
@@ -352,4 +354,52 @@ describe('codexCli helpers', () => {
     expect(start).toHaveBeenCalledTimes(beforeSelf + 3);
     fs.rmSync(runtime, { recursive: true, force: true });
   });
+
+  (process.platform === 'win32' ? it : it.skip)(
+    'verifyWindowsDaemonPidAsync executes cleanly under real PowerShell ConstrainedLanguage mode',
+    async () => {
+      let tasklistCalled = false;
+      const result = await verifyWindowsDaemonPidAsync(process.pid, {
+        runCimScript: async (script) => {
+          const tmp = path.join(os.tmpdir(), `woodfish-ext-clm-${process.pid}.ps1`);
+          fs.writeFileSync(
+            tmp,
+            `\uFEFF$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'\n${script}`,
+            'utf8'
+          );
+          try {
+            const stdout = execFileSync(
+              'powershell.exe',
+              [
+                '-NoLogo',
+                '-NoProfile',
+                '-NonInteractive',
+                '-ExecutionPolicy',
+                'Bypass',
+                '-File',
+                tmp,
+              ],
+              {
+                encoding: 'utf8',
+                windowsHide: true,
+                timeout: 15000,
+                env: { ...process.env, __PSLockdownPolicy: '4' },
+              }
+            );
+            return { error: null, stdout };
+          } catch (error) {
+            return { error: error as Error, stdout: '' };
+          } finally {
+            fs.rmSync(tmp, { force: true });
+          }
+        },
+        runTasklist: async () => {
+          tasklistCalled = true;
+          return { error: null, stdout: '' };
+        },
+      });
+      expect(tasklistCalled).toBe(false);
+      expect(result).toBe(false);
+    }
+  );
 });

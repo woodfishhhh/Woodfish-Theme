@@ -561,6 +561,36 @@ function decodeProbeField(field: string | undefined): string | null {
   return field;
 }
 
+const WMI_DATE_PATTERN = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\.(\d{6})([+-]\d{3})$/;
+
+/** Normalizes ISO-8601, `/Date(ms)/`, and WMI DMTF `CreationDate` strings to ISO-8601 UTC. */
+export function normalizeWindowsDate(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '-') return null;
+  const wmi = WMI_DATE_PATTERN.exec(trimmed);
+  if (wmi) {
+    const [, y, mo, d, h, mi, s, us, off] = wmi;
+    const ms = Math.floor(Number(us) / 1000);
+    const utcBase = Date.UTC(
+      Number(y),
+      Number(mo) - 1,
+      Number(d),
+      Number(h),
+      Number(mi),
+      Number(s),
+      ms
+    );
+    const offsetMinutes = Number(off);
+    return new Date(utcBase - offsetMinutes * 60_000).toISOString();
+  }
+  const dotNet = /^\/Date\((\d+)\)\/$/.exec(trimmed);
+  if (dotNet) {
+    return new Date(Number(dotNet[1])).toISOString();
+  }
+  return trimmed;
+}
+
 export function parseWindowsProbeOutput(output: string): WinProcessRecord {
   const trimmed = output.trim();
   if (trimmed.startsWith('WF1\t')) {
@@ -574,10 +604,14 @@ export function parseWindowsProbeOutput(output: string): WinProcessRecord {
       Name: decodeProbeField(parts[2]),
       ExecutablePath: decodeProbeField(parts[3]),
       CommandLine: decodeProbeField(parts[4]),
-      CreationDate: parts[5] === '-' ? null : parts[5],
+      CreationDate: normalizeWindowsDate(parts[5]),
     };
   }
-  return JSON.parse(trimmed) as WinProcessRecord;
+  const record = JSON.parse(trimmed) as WinProcessRecord;
+  return {
+    ...record,
+    CreationDate: normalizeWindowsDate(record.CreationDate),
+  };
 }
 
 export interface WindowsProbeDeps {
@@ -613,12 +647,16 @@ export function probeWindowsProcess(pid: number, deps: WindowsProbeDeps = {}): P
     `$searcher = New-Object System.Management.ManagementObjectSearcher("SELECT ProcessId, Name, ExecutablePath, CommandLine, CreationDate FROM Win32_Process WHERE ProcessId = ${pid}")`,
     'try {',
     '  foreach ($p in $searcher.Get()) {',
-    '    $enc = [Text.Encoding]::UTF8',
-    "    $n = if ($null -ne $p['Name']) { 'b64:' + [Convert]::ToBase64String($enc.GetBytes([string]$p['Name'])) } else { '-' }",
-    "    $e = if ($null -ne $p['ExecutablePath']) { 'b64:' + [Convert]::ToBase64String($enc.GetBytes([string]$p['ExecutablePath'])) } else { '-' }",
-    "    $c = if ($null -ne $p['CommandLine']) { 'b64:' + [Convert]::ToBase64String($enc.GetBytes([string]$p['CommandLine'])) } else { '-' }",
-    "    $cd = if ($null -ne $p['CreationDate']) { [System.Management.ManagementDateTimeConverter]::ToDateTime([string]$p['CreationDate']).ToUniversalTime().ToString('o') } else { '-' }",
-    '    [Console]::WriteLine("WF1`t$([int]$p[\'ProcessId\'])`t$n`t$e`t$c`t$cd")',
+    "    if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') {",
+    '      $enc = [Text.Encoding]::UTF8',
+    "      $n = if ($null -ne $p['Name']) { 'b64:' + [Convert]::ToBase64String($enc.GetBytes([string]$p['Name'])) } else { '-' }",
+    "      $e = if ($null -ne $p['ExecutablePath']) { 'b64:' + [Convert]::ToBase64String($enc.GetBytes([string]$p['ExecutablePath'])) } else { '-' }",
+    "      $c = if ($null -ne $p['CommandLine']) { 'b64:' + [Convert]::ToBase64String($enc.GetBytes([string]$p['CommandLine'])) } else { '-' }",
+    "      $cd = if ($null -ne $p['CreationDate']) { [System.Management.ManagementDateTimeConverter]::ToDateTime([string]$p['CreationDate']).ToUniversalTime().ToString('o') } else { '-' }",
+    '      [Console]::WriteLine("WF1`t$([int]$p[\'ProcessId\'])`t$n`t$e`t$c`t$cd")',
+    '    } else {',
+    "      @{ ProcessId = [int]$p['ProcessId']; Name = $p['Name']; ExecutablePath = $p['ExecutablePath']; CommandLine = $p['CommandLine']; CreationDate = $p['CreationDate'] } | ConvertTo-Json -Compress",
+    '    }',
     '    break',
     '  }',
     '} finally {',
