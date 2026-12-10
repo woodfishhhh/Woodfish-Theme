@@ -19,6 +19,8 @@ import {
   isWorkshopBackgroundId,
 } from '../settings';
 import { BackgroundStore, showVideoParseFailure } from './background';
+import { startWorkshopScene } from './workshopScene';
+import { CODEX_WORKSHOP_SCENE_TYPE } from '../protocol';
 
 const VIDEO_CHECK_MS = 1000;
 const VIDEO_MISSED_CHECKS = 5;
@@ -134,7 +136,7 @@ function watchVideoPlayback(
 export function createCodexBackgroundLayer(
   styles: StyleManager,
   store: BackgroundStore,
-  reportVideoFailure: (reason: string) => void,
+  reportFailure: (reason: string) => void,
   pauseVideoWhenUnfocused = true
 ): {
   show: (bg: BackgroundView) => Promise<void>;
@@ -156,6 +158,10 @@ export function createCodexBackgroundLayer(
   let readRetries = 0;
   let readRetry: ReturnType<typeof setTimeout> | undefined;
   let closeVideoFailure: (() => void) | undefined;
+  let sceneActivity: AbortController | undefined;
+  let scene: ReturnType<typeof startWorkshopScene> | undefined;
+  let sceneReady = false;
+  let sceneFrame: HTMLCanvasElement | undefined;
 
   const loadDefault = (): Promise<Blob> => store.get(CODEX_DEFAULT_BACKGROUND_ID);
 
@@ -179,6 +185,70 @@ export function createCodexBackgroundLayer(
     video = null;
   }
 
+  function clearScene(): void {
+    const current = scene;
+    scene = undefined;
+    sceneReady = false;
+    current?.dispose();
+  }
+
+  function clearSceneFrame(): void {
+    if (!sceneFrame) return;
+    sceneFrame.remove();
+    sceneFrame.width = 0;
+    sceneFrame.height = 0;
+    sceneFrame = undefined;
+  }
+
+  function stopScene(): void {
+    sceneActivity?.abort();
+    sceneActivity = undefined;
+    clearScene();
+    clearSceneFrame();
+  }
+
+  function syncScene(): void {
+    const bg = selected;
+    if (!bg || !sceneActivity) return;
+    if (isForeground() && failedBackgroundId !== bg.image) {
+      if (!scene) {
+        const mount = startWorkshopScene(
+          bg.image,
+          store,
+          () => (selected?.size === 'contain' ? 'contain' : 'cover'),
+          () => {
+            if (scene !== mount) return;
+            sceneReady = true;
+            clearSceneFrame();
+            image.dispose();
+          },
+          (reason) => {
+            if (scene !== mount) return;
+            failedBackgroundId = bg.image;
+            clearScene();
+            clearSceneFrame();
+            syncScene();
+            reportFailure(`工坊场景 ${bg.image}：${reason}`);
+          }
+        );
+        scene = mount;
+      }
+      scene.sync();
+    } else {
+      const frame = scene?.captureFrame();
+      if (frame) {
+        clearSceneFrame();
+        sceneFrame = frame;
+        frame.id = 'woodfish-codex-workshop-scene-still';
+        frame.setAttribute('aria-hidden', 'true');
+        document.body.prepend(frame);
+      }
+      clearScene();
+    }
+    if (!sceneReady && !sceneFrame)
+      void showImage(bg, `${wanted}|scene-fallback`, loadDefault).catch(() => undefined);
+  }
+
   function dispose(): void {
     revision += 1;
     selected = null;
@@ -188,6 +258,7 @@ export function createCodexBackgroundLayer(
     readRetries = 0;
     closeVideoFailure?.();
     closeVideoFailure = undefined;
+    stopScene();
     clearVideo();
     image.dispose();
   }
@@ -197,7 +268,7 @@ export function createCodexBackgroundLayer(
     revision += 1;
     failedBackgroundId = id;
     void showImage(selected, wanted, loadDefault).catch(() => undefined);
-    reportVideoFailure(reason);
+    reportFailure(reason);
     if (reason === VIDEO_DECODE_ERROR && isForeground()) {
       closeVideoFailure = showVideoParseFailure(false);
     }
@@ -213,6 +284,7 @@ export function createCodexBackgroundLayer(
   async function show(bg: BackgroundView): Promise<void> {
     if (!bg.enabled || bg.image === CODEX_GRADIENT_BACKGROUND_ID) return dispose();
     if (selected?.image !== bg.image) {
+      stopScene();
       if (selected && isWorkshopBackgroundId(selected.image)) {
         // Stop showing Workshop media immediately, even while the replacement is loading.
         clearVideo();
@@ -229,6 +301,7 @@ export function createCodexBackgroundLayer(
     clearTimeout(readRetry);
     wanted = key;
     const request = ++revision;
+    if (sceneActivity) return syncScene();
     if (video?.id === bg.image) return;
     if (bg.image === CODEX_DEFAULT_BACKGROUND_ID) clearVideo();
 
@@ -254,6 +327,14 @@ export function createCodexBackgroundLayer(
     if (revision !== request) return;
     readRetries = 0;
     clearVideo();
+    if (picture.type === CODEX_WORKSHOP_SCENE_TYPE && isWorkshopBackgroundId(bg.image)) {
+      sceneActivity = new AbortController();
+      const { signal } = sceneActivity;
+      window.addEventListener('blur', syncScene, { signal });
+      window.addEventListener('focus', syncScene, { signal });
+      document.addEventListener('visibilitychange', syncScene, { signal });
+      return syncScene();
+    }
     if (!isBackgroundVideoType(picture.type)) {
       const workshop = isWorkshopBackgroundId(bg.image) && failedBackgroundId !== bg.image;
       if (workshop) {

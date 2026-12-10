@@ -98,7 +98,7 @@ Codex 里 Woodfish 画的每个效果都是一个**插件文件夹**，放在 `%
 
 - **默认关闭、明确同意后扫描**：Windows 用户在 **设置 → 外观 → Woodfish 外观** 的背景区明确开启后，`codex.json` 中的 `workshopEnabled` 才变为 `true`，自动发现 Steam 并扫描已下载的 Workshop。默认 `false` 时不探测 Steam、不扫描、不读取 Workshop 媒体。
 - **只读原文件**：Workshop 背景直接引用 Steam 原文件，不走上面的手动导入复制流程，不复制、不删除 Steam 原文件。原文件移动、删除或取消订阅后，临时回退默认背景，不改写保存的选择。
-- **格式范围**：校验 JPG、PNG 和静态 WebP 图片；视频沿用 MP4、WebM、MOV、MKV 支持格式。不支持 Scene、Web、Application 壁纸。
+- **格式范围**：校验 JPG、PNG 和静态 WebP 图片；视频沿用 MP4、WebM、MOV、MKV 支持格式。场景需要单独安装[本地场景渲染器](../../docs/hosts/chatgpt-app.md#可选-scene-渲染器)；不支持 Web 或 Application 壁纸。
 - **视频不设 Workshop 体积上限**：通过磁盘文件流式播放；手动导入仍限 **216 MiB**。格式校验通过不保证宿主可解码，播放能力与性能取决于编解码器、视频编码和分辨率。
 - **本地磁盘**：仅扫描本地 Steam 库，不访问 UNC 网络共享；面板按需加载工坊缩略图。
 

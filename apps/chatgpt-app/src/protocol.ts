@@ -91,6 +91,7 @@ export const CODEX_BACKGROUND_BINDING = '__woodfishCodexBackground';
 export type CodexBackgroundRequest =
   | { type: 'list'; nonce: string }
   | { type: 'list-workshop'; nonce: string }
+  | { type: 'get-scene'; nonce: string; id: string }
   | { type: 'get'; nonce: string; id: string }
   | { type: 'upload'; nonce: string; name: string; data: string }
   | { type: 'upload-video'; nonce: string; name: string }
@@ -106,8 +107,10 @@ export interface CodexBackgroundEntry {
 }
 
 export interface CodexWorkshopEntry extends CodexBackgroundEntry {
-  kind: 'image' | 'video';
+  kind: 'image' | 'video' | 'scene';
 }
+
+export const CODEX_WORKSHOP_SCENE_TYPE = 'application/x-woodfish-scene';
 
 export type CodexBackgroundReply =
   | {
@@ -118,5 +121,6 @@ export type CodexBackgroundReply =
       type?: string;
       data?: string;
       file?: true;
+      scene?: Record<string, unknown>;
     }
   | { ok: false; error: string };

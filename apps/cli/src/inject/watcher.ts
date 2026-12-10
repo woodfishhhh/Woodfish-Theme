@@ -8,6 +8,7 @@ import {
   CODEX_RELOAD_BINDING,
   CODEX_SETTINGS_BINDING,
   CODEX_USER_CSS_KEY,
+  CODEX_WORKSHOP_SCENE_TYPE,
   CodexBackgroundEntry,
   CodexBackgroundReply,
   CodexWorkshopEntry,
@@ -23,6 +24,7 @@ import { CdpConnection, CdpEvent, WebSocketConstructor, evaluate } from '../cdp/
 import { fetchVersion } from '../cdp/http';
 import { isMainWindowTarget, validateDebuggerUrl } from '../cdp/targets';
 import { sha256 } from '../store';
+import { localSceneEngine, localSceneEngineReady } from './sceneEngine';
 import {
   DISPOSE_EXPRESSION,
   buildIncrementalUpdateScript,
@@ -79,6 +81,10 @@ export interface WatcherBackgrounds {
   listWorkshop?: () => MaybePromise<CodexWorkshopEntry[]>;
   workshopEnabled?: () => boolean;
   workshopPreview?: (id: string) => MaybePromise<BackgroundPicture | null>;
+  workshopScene?: (
+    id: string
+  ) => MaybePromise<{ file: string; project: Record<string, unknown> } | null>;
+  loadSceneEngine?: () => MaybePromise<string>;
   get: (id: string) => MaybePromise<BackgroundPicture | null>;
   video?: (id: string) => MaybePromise<{ type: string; file: string } | null>;
   save: (name: string, data: Buffer) => string;
@@ -379,7 +385,33 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
     ) {
       return { ok: false, error: '创意工坊未启用' };
     }
+    if (req.type === 'get-scene' && typeof req.id === 'string' && isWorkshopBackgroundId(req.id)) {
+      const scene = await store.workshopScene?.(req.id);
+      if (store.workshopEnabled?.() !== true) return { ok: false, error: '创意工坊未启用' };
+      if (!scene || !store.loadSceneEngine) return { ok: true };
+      await withBackgroundFile(sessionId, nonce, async (objectId) => {
+        if (store.workshopEnabled?.() !== true) throw new Error('创意工坊未启用');
+        if (!(await evaluate(connection, localSceneEngineReady, sessionId))) {
+          const source = await store.loadSceneEngine?.();
+          if (!source) throw new Error('未安装场景渲染器');
+          if (store.workshopEnabled?.() !== true) throw new Error('创意工坊未启用');
+          await evaluate(connection, localSceneEngine(source), sessionId);
+        }
+        if (store.workshopEnabled?.() !== true) throw new Error('创意工坊未启用');
+        await connection.send(
+          'DOM.setFileInputFiles',
+          { objectId, files: [scene.file] },
+          sessionId
+        );
+      });
+      if (store.workshopEnabled?.() !== true) return { ok: false, error: '创意工坊未启用' };
+      return { ok: true, file: true, scene: scene.project };
+    }
     if (req.type === 'get' && isCodexBackgroundId(req.id)) {
+      if (isWorkshopBackgroundId(req.id) && (await store.workshopScene?.(req.id))) {
+        if (store.workshopEnabled?.() !== true) return { ok: false, error: '创意工坊未启用' };
+        return { ok: true, type: CODEX_WORKSHOP_SCENE_TYPE };
+      }
       const video = await store.video?.(req.id);
       if (video) {
         await withBackgroundFile(sessionId, nonce, (objectId) => {

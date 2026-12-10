@@ -118,16 +118,60 @@ function buildWorkshopSection(
     'aria-label': 'Wallpaper Engine 工坊壁纸',
   });
   const status = element('div', 'woodfish-background-status', { role: 'status' });
-  const gallery = element('div', `${look.row} woodfish-settings-gallery-row`, { hidden: '' }, [
-    tiles,
-    status,
-  ]);
+  const expand = element(
+    'button',
+    'woodfish-workshop-button woodfish-workshop-toggle',
+    {
+      type: 'button',
+      'aria-expanded': 'false',
+    },
+    ['展开更多']
+  );
+  const previousPage = element(
+    'button',
+    'woodfish-workshop-button',
+    {
+      type: 'button',
+      'aria-label': '上一页',
+    },
+    ['<<']
+  );
+  const nextPage = element(
+    'button',
+    'woodfish-workshop-button',
+    {
+      type: 'button',
+      'aria-label': '下一页',
+    },
+    ['>>']
+  );
+  const pageLabel = element('span', '', { role: 'status' });
+  const pagination = element(
+    'nav',
+    'woodfish-workshop-pagination',
+    {
+      'aria-label': '工坊壁纸分页',
+      hidden: '',
+    },
+    [previousPage, pageLabel, nextPage]
+  );
+  const actions = element('div', 'woodfish-workshop-actions', { hidden: '' }, [expand, pagination]);
+  const gallery = element(
+    'div',
+    `${look.row} woodfish-settings-gallery-row woodfish-workshop-gallery`,
+    { hidden: '' },
+    [tiles, status, actions]
+  );
   const urls = new Set<string>();
   const pending: { preview: HTMLElement; id: string; request: number }[] = [];
   let loading = 0;
   let enabled = false;
   let disposed = false;
   let revision = 0;
+  let entries: CodexWorkshopEntry[] = [];
+  let columns = 1;
+  let expanded = false;
+  let page = 0;
   const active = (request: number): boolean => !disposed && enabled && revision === request;
 
   async function paintThumbnail(preview: HTMLElement, id: string, request: number): Promise<void> {
@@ -171,43 +215,77 @@ function buildWorkshopSection(
           loadThumbnails();
         });
 
-  function clearGallery(): void {
+  function clearTiles(): void {
     observer?.disconnect();
     pending.length = 0;
     tiles.replaceChildren();
-    status.textContent = '';
     for (const url of urls) URL.revokeObjectURL(url);
     urls.clear();
   }
 
+  function renderPage(): void {
+    if (entries.length <= columns) expanded = false;
+    const pageSize = columns * (expanded ? 4 : 1);
+    const pageCount = Math.max(1, Math.ceil(entries.length / pageSize));
+    page = expanded ? Math.min(page, pageCount - 1) : 0;
+    clearTiles();
+    for (const { id, name, kind } of entries.slice(page * pageSize, (page + 1) * pageSize)) {
+      const preview = element(
+        'span',
+        'woodfish-settings-preview woodfish-background-thumb',
+        { 'aria-hidden': 'true', 'data-woodfish-workshop-preview': id },
+        [{ video: '视频', image: '图片', scene: '场景' }[kind]]
+      );
+      tiles.append(
+        element(
+          'button',
+          'woodfish-settings-tile',
+          { type: 'button', role: 'radio', 'data-woodfish-background': id },
+          [preview, element('span', 'woodfish-workshop-title', { title: name }, [name])]
+        )
+      );
+      if (observer) observer.observe(preview);
+      else pending.push({ preview, id, request: revision });
+    }
+    actions.hidden = entries.length <= columns;
+    expand.setAttribute('aria-expanded', String(expanded));
+    expand.textContent = expanded ? '收起' : '展开更多';
+    pagination.hidden = !expanded || pageCount <= 1;
+    previousPage.disabled = page === 0;
+    nextPage.disabled = page === pageCount - 1;
+    pageLabel.textContent = `${page + 1} / ${pageCount}`;
+    loadThumbnails();
+    sync();
+  }
+
+  function readColumns(): number {
+    // Chromium resolves repeat(auto-fill) into one pixel width per grid column.
+    const tracks = getComputedStyle(tiles).gridTemplateColumns.match(/\d+(?:\.\d+)?px/g);
+    return Math.max(1, tracks?.length ?? 0);
+  }
+
+  const resize =
+    typeof ResizeObserver === 'undefined'
+      ? null
+      : new ResizeObserver(() => {
+          if (!enabled || disposed || !entries.length || !tiles.clientWidth) return;
+          const count = readColumns();
+          if (count === columns) return;
+          page = Math.floor((page * columns) / count);
+          columns = count;
+          renderPage();
+        });
+  resize?.observe(tiles);
+
   async function load(request: number): Promise<void> {
     status.textContent = '正在读取本地工坊壁纸……';
     try {
-      const entries: CodexWorkshopEntry[] = await listWorkshop();
+      const loaded = await listWorkshop();
       if (!active(request)) return;
-      status.textContent = entries.length ? '' : '未找到已下载的图片或视频壁纸';
-      const fragment = document.createDocumentFragment();
-      for (const { id, name, kind } of entries) {
-        const preview = element(
-          'span',
-          'woodfish-settings-preview woodfish-background-thumb',
-          { 'aria-hidden': 'true', 'data-woodfish-workshop-preview': id },
-          [kind === 'video' ? '视频' : '图片']
-        );
-        fragment.append(
-          element(
-            'button',
-            'woodfish-settings-tile',
-            { type: 'button', role: 'radio', 'data-woodfish-background': id },
-            [preview, element('span', '', { title: name }, [name])]
-          )
-        );
-        if (observer) observer.observe(preview);
-        else pending.push({ preview, id, request });
-      }
-      tiles.replaceChildren(fragment);
-      loadThumbnails();
-      sync();
+      entries = loaded;
+      columns = readColumns();
+      status.textContent = entries.length ? '' : '未找到受支持的本地工坊壁纸';
+      renderPage();
     } catch {
       if (active(request)) status.textContent = '无法读取本地工坊壁纸';
     }
@@ -222,7 +300,14 @@ function buildWorkshopSection(
       const request = ++revision;
       gallery.hidden = !enabled;
       if (enabled) void load(request);
-      else clearGallery();
+      else {
+        entries = [];
+        expanded = false;
+        page = 0;
+        actions.hidden = true;
+        status.textContent = '';
+        clearTiles();
+      }
     }
     for (const tile of tiles.querySelectorAll<HTMLElement>('[data-woodfish-background]')) {
       tile.setAttribute(
@@ -236,6 +321,19 @@ function buildWorkshopSection(
     if (disposed) return;
     options.setWorkshopEnabled(!options.workshopEnabled());
     syncBackground();
+  });
+  expand.addEventListener('click', () => {
+    expanded = !expanded;
+    page = 0;
+    renderPage();
+  });
+  previousPage.addEventListener('click', () => {
+    page--;
+    renderPage();
+  });
+  nextPage.addEventListener('click', () => {
+    page++;
+    renderPage();
   });
   tiles.addEventListener('click', (event) => {
     if (disposed || !enabled) return;
@@ -253,7 +351,7 @@ function buildWorkshopSection(
         labelBlock(
           look,
           label,
-          '仅扫描此电脑上已下载的图片和视频壁纸，不会下载内容。关闭后保留选择，暂用默认背景。'
+          '支持本地图片和视频，安装场景渲染器后也可使用场景。不支持网页壁纸。关闭后保留选择，暂用默认背景。'
         ),
         element('div', look.rowRight, {}, [toggle]),
       ]),
@@ -262,7 +360,8 @@ function buildWorkshopSection(
     sync,
     dispose(): void {
       disposed = true;
-      clearGallery();
+      resize?.disconnect();
+      clearTiles();
     },
   };
 }

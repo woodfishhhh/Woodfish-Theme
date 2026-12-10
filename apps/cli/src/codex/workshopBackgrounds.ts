@@ -14,6 +14,7 @@ import { BACKGROUND_IMAGE_LIMITS, readBackgroundImageInfo } from '@woodfish/them
 const WORKSHOP = ['steamapps', 'workshop', 'content', '431960'];
 const WORKSHOP_ID = /^[0-9]{1,20}$/;
 const MANIFEST_MAX_BYTES = 1024 * 1024;
+const SCENE_PACKAGE_MAX_BYTES = 256 * 1024 * 1024;
 const VIDEO_HEAD_BYTES = 4096;
 const IMAGE_MAX_PIXELS = 16 * 1024 * 1024;
 const GIF_MAX_FRAMES = 300;
@@ -24,18 +25,25 @@ const realpathNative = promisify(fs.realpath.native);
 
 type WorkshopImage = { data: Buffer; type: string };
 type WorkshopProject = { entry: CodexWorkshopEntry; folder: string };
-type ProjectManifest = { kind: 'image' | 'video'; file: unknown; preview: unknown; title: unknown };
+type ProjectManifest = {
+  kind: CodexWorkshopEntry['kind'];
+  file: unknown;
+  preview: unknown;
+  title: unknown;
+  project: Record<string, unknown>;
+};
 
 interface WorkshopBackgrounds {
   list(): Promise<CodexWorkshopEntry[]>;
   video(id: string): Promise<{ file: string; type: BackgroundVideoType } | null>;
   image(id: string): Promise<WorkshopImage | null>;
   preview(id: string): Promise<WorkshopImage | null>;
+  scene(id: string): Promise<{ file: string; project: Record<string, unknown> } | null>;
 }
 
 async function withRegularFile<T>(
   file: string,
-  read: (fd: FileHandle, size: number) => Promise<T>
+  read: (fd: FileHandle, size: number) => T | Promise<T>
 ): Promise<T | null> {
   try {
     const fd = await fs.promises.open(
@@ -170,7 +178,9 @@ async function readProjectManifest(folder: string): Promise<ProjectManifest | nu
     if (!project || typeof project !== 'object' || Array.isArray(project)) return null;
     const { title, type, file, preview } = project as Record<string, unknown>;
     const kind = typeof type === 'string' ? type.toLowerCase() : '';
-    return kind === 'image' || kind === 'video' ? { kind, file, preview, title } : null;
+    return kind === 'image' || kind === 'video' || kind === 'scene'
+      ? { kind, file, preview, title, project: project as Record<string, unknown> }
+      : null;
   } catch {
     return null;
   }
@@ -315,11 +325,40 @@ async function workshopDirectory(library: string): Promise<string | null> {
   return dir;
 }
 
-async function readProject(workshop: string, item: string): Promise<WorkshopProject | null> {
+async function scenePackage(folder: string, name: unknown): Promise<string | null> {
+  const candidate = typeof name === 'string' && /\.pkg$/i.test(name) ? name : 'scene.pkg';
+  const file = await containedFile(folder, candidate);
+  if (!file) return null;
+  const valid = await withRegularFile(file, async (fd, size) => {
+    if (size < 16 || size > SCENE_PACKAGE_MAX_BYTES) return false;
+    const head = await readUpTo(fd, 12);
+    return (
+      head.length === 12 &&
+      head.readUInt32LE(0) === 8 &&
+      /^PKGV\d{4}$/.test(head.toString('latin1', 4))
+    );
+  });
+  return valid ? file : null;
+}
+
+async function projectFile(
+  folder: string,
+  manifest: ProjectManifest,
+  scenes: boolean
+): Promise<string | null> {
+  if (manifest.kind !== 'scene') return containedFile(folder, manifest.file);
+  return scenes ? scenePackage(folder, manifest.file) : null;
+}
+
+async function readProject(
+  workshop: string,
+  item: string,
+  scenes: boolean
+): Promise<WorkshopProject | null> {
   const folder = await canonicalChildDirectory(workshop, item);
   if (!folder) return null;
   const manifest = await readProjectManifest(folder);
-  if (!manifest || !(await containedFile(folder, manifest.file))) return null;
+  if (!manifest || !(await projectFile(folder, manifest, scenes))) return null;
   const { kind, title } = manifest;
   const name = typeof title === 'string' ? title.trim().slice(0, 100) || item : item;
   return {
@@ -328,7 +367,10 @@ async function readProject(workshop: string, item: string): Promise<WorkshopProj
   };
 }
 
-async function scanWorkshop(libraries: string[]): Promise<Map<string, WorkshopProject>> {
+async function scanWorkshop(
+  libraries: string[],
+  scenes: boolean
+): Promise<Map<string, WorkshopProject>> {
   const projects = new Map<string, WorkshopProject>();
   for (const library of libraries) {
     const workshop = await workshopDirectory(library);
@@ -344,7 +386,7 @@ async function scanWorkshop(libraries: string[]): Promise<Map<string, WorkshopPr
       for await (const item of await fs.promises.opendir(workshop)) {
         if (!item.isDirectory() || !WORKSHOP_ID.test(item.name) || projects.has('we-' + item.name))
           continue;
-        batch.push(readProject(workshop, item.name));
+        batch.push(readProject(workshop, item.name, scenes));
         if (batch.length === SCAN_BATCH_SIZE) await collect();
       }
     } catch {
@@ -356,7 +398,8 @@ async function scanWorkshop(libraries: string[]): Promise<Map<string, WorkshopPr
 }
 
 export function createWorkshopBackgrounds(
-  discover: () => string[] | Promise<string[]> = steamRoots
+  discover: () => string[] | Promise<string[]> = steamRoots,
+  scenes = false
 ): WorkshopBackgrounds {
   let projects: Map<string, WorkshopProject> | undefined;
   let libraries: string[] | undefined;
@@ -387,7 +430,7 @@ export function createWorkshopBackgrounds(
       const workshop = await workshopDirectory(library);
       const folder = workshop && (await canonicalChildDirectory(workshop, id.slice(3)));
       const manifest = folder && (await readProjectManifest(folder));
-      if (folder && manifest && (await containedFile(folder, manifest.file)))
+      if (folder && manifest && (await projectFile(folder, manifest, scenes)))
         return { folder, manifest };
     }
     return null;
@@ -396,7 +439,7 @@ export function createWorkshopBackgrounds(
     list() {
       // Several attached settings pages can request the same scan at once.
       listing ??= getLibraries(true)
-        .then(scanWorkshop)
+        .then((found) => scanWorkshop(found, scenes))
         .then((found) => {
           projects = found;
           return [...found.values()]
@@ -426,6 +469,13 @@ export function createWorkshopBackgrounds(
     async preview(id) {
       const project = await find(id);
       return project ? readWorkshopImage(project.folder, project.manifest.preview, true) : null;
+    },
+    async scene(id) {
+      if (!scenes) return null;
+      const entry = await find(id);
+      if (entry?.manifest.kind !== 'scene') return null;
+      const file = await scenePackage(entry.folder, entry.manifest.file);
+      return file ? { file, project: entry.manifest.project } : null;
     },
   };
 }

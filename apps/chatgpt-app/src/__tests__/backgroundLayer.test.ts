@@ -6,6 +6,8 @@ import {
 } from '../backgroundVideo';
 import { BackgroundStore, createBackgroundStore } from '../renderer/background';
 import { createCodexBackgroundLayer } from '../renderer/backgroundLayer';
+import { CODEX_WORKSHOP_SCENE_TYPE } from '../protocol';
+import { prepareWorkshopClock } from '../renderer/workshopClock';
 import {
   CODEX_DEFAULT_BACKGROUND_ID,
   composeCodexCoreView,
@@ -54,7 +56,9 @@ afterEach(() => {
   document.querySelectorAll('dialog').forEach((node) => node.remove());
 });
 
-function setup(pauseOnStartup = true) {
+jest.mock('../renderer/workshopClock');
+
+function setup(sceneStore?: Pick<BackgroundStore, 'getScene'>, pauseOnStartup = true) {
   const get = jest.fn(
     async (id: string) => new Blob(['test'], { type: id === VIDEO_ID ? 'video/mp4' : 'image/webp' })
   );
@@ -66,6 +70,7 @@ function setup(pauseOnStartup = true) {
     remove: async () => undefined,
     reply: () => undefined,
     dispose: () => undefined,
+    ...sceneStore,
   };
   const report = jest.fn();
   const layer = createCodexBackgroundLayer(
@@ -76,6 +81,166 @@ function setup(pauseOnStartup = true) {
   );
   return { layer, get, report };
 }
+
+it('only mounts the selected scene in the foreground and cancels pending scene reads', async () => {
+  const id = 'we-1';
+  const file = new File([], 'scene.pkg');
+  const project = {};
+  type GetScene = NonNullable<BackgroundStore['getScene']>;
+  const getScene = jest.fn<ReturnType<GetScene>, Parameters<GetScene>>(async () => ({
+    file,
+    project,
+  }));
+  jest.mocked(prepareWorkshopClock).mockResolvedValue({ file, project });
+  const scene = {
+    canvas: document.createElement('canvas'),
+    destroy: jest.fn(),
+    load: jest.fn(async () => undefined),
+  };
+  const createScene = jest.fn(() => scene);
+  const global = globalThis as typeof globalThis & { __woodfishLocalSceneEngine?: unknown };
+  global.__woodfishLocalSceneEngine = { createScene };
+  const { layer, get } = setup({ getScene });
+  const focus = jest.mocked(document.hasFocus);
+  focus.mockReturnValue(false);
+  get.mockResolvedValueOnce(new Blob([], { type: CODEX_WORKSHOP_SCENE_TYPE }));
+  const flush = () => jest.advanceTimersByTimeAsync(0);
+  try {
+    await layer.show({ ...background, image: id, pauseVideoWhenUnfocused: false });
+    await flush();
+    expect(getScene).not.toHaveBeenCalled();
+    focus.mockReturnValue(true);
+    window.dispatchEvent(new Event('focus'));
+    await flush();
+    expect(createScene).toHaveBeenCalledTimes(1);
+    focus.mockReturnValue(false);
+    window.dispatchEvent(new Event('blur'));
+    expect(scene.destroy).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('#woodfish-codex-workshop-scene')).toBeNull();
+
+    let finish: (() => void) | undefined;
+    getScene.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ file, project });
+        })
+    );
+    focus.mockReturnValue(true);
+    window.dispatchEvent(new Event('focus'));
+    expect(getScene).toHaveBeenCalledTimes(2);
+    await layer.show({ ...background, image: CODEX_DEFAULT_BACKGROUND_ID });
+    expect(getScene.mock.calls[1]?.[1]?.aborted).toBe(true);
+    finish?.();
+    await flush();
+    expect(createScene).toHaveBeenCalledTimes(1);
+  } finally {
+    layer.dispose();
+    delete global.__woodfishLocalSceneEngine;
+  }
+});
+
+it('reports why a Workshop scene fell back', async () => {
+  const { layer, get, report } = setup({
+    getScene: async () => {
+      throw new Error('场景包已移动');
+    },
+  });
+  get.mockResolvedValueOnce(new Blob([], { type: CODEX_WORKSHOP_SCENE_TYPE }));
+  try {
+    await layer.show({ ...background, image: 'we-1' });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(get).toHaveBeenCalledWith(CODEX_DEFAULT_BACKGROUND_ID);
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledWith('工坊场景 we-1：场景包已移动');
+  } finally {
+    layer.dispose();
+  }
+});
+
+it('holds the last scene frame through destruction and until a new first frame', async () => {
+  const file = new File([], 'scene.pkg');
+  const project = {};
+  jest.mocked(prepareWorkshopClock).mockResolvedValue({ file, project });
+  const canvas = document.createElement('canvas');
+  canvas.width = 1280;
+  canvas.height = 720;
+  jest.spyOn(canvas, 'getContext').mockReturnValue(null);
+  const still = () =>
+    document.querySelector<HTMLCanvasElement>('#woodfish-codex-workshop-scene-still');
+  const drawImage = jest.fn();
+  jest
+    .spyOn(HTMLCanvasElement.prototype, 'getContext')
+    .mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+  let finish: (() => void) | undefined;
+  const scene = {
+    canvas,
+    destroy: jest.fn(() => expect(still()).not.toBeNull()),
+    load: jest.fn<Promise<void>, []>(async () => undefined),
+  };
+  const createScene = jest.fn(() => scene);
+  const global = globalThis as typeof globalThis & { __woodfishLocalSceneEngine?: unknown };
+  global.__woodfishLocalSceneEngine = { createScene };
+  const { layer, get } = setup({ getScene: async () => ({ file, project }) });
+  get.mockResolvedValueOnce(new Blob([], { type: CODEX_WORKSHOP_SCENE_TYPE }));
+  const flush = () => jest.advanceTimersByTimeAsync(0);
+  const setFocus = (focused: boolean) => {
+    jest.mocked(document.hasFocus).mockReturnValue(focused);
+    window.dispatchEvent(new Event(focused ? 'focus' : 'blur'));
+  };
+  try {
+    await layer.show({ ...background, image: 'we-1' });
+    await flush();
+    jest.advanceTimersByTime(32);
+    get.mockClear();
+    setFocus(false);
+    const held = still();
+    expect(held?.width).toBe(1280);
+    expect(held?.height).toBe(720);
+    expect(drawImage).toHaveBeenCalledWith(canvas, 0, 0);
+    expect(scene.destroy).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('#woodfish-codex-workshop-scene')).toBeNull();
+
+    scene.load.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    setFocus(true);
+    await flush();
+    expect(still()).toBe(held);
+    finish?.();
+    await flush();
+    jest.advanceTimersByTime(16);
+    setFocus(false);
+    jest.advanceTimersByTime(32);
+    expect(still()).toBe(held);
+    expect(drawImage).toHaveBeenCalledTimes(1);
+    expect(get).not.toHaveBeenCalled();
+
+    scene.load.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    setFocus(true);
+    await flush();
+    expect(still()).toBe(held);
+    finish?.();
+    await flush();
+    expect(document.querySelector('[data-woodfish-scene-rendered]')).not.toBeNull();
+    expect(document.querySelector('[data-woodfish-scene-ready]')).toBeNull();
+    expect(still()).toBe(held);
+    jest.advanceTimersByTime(16);
+    expect(still()).toBe(held);
+    jest.advanceTimersByTime(16);
+    expect(document.querySelector('[data-woodfish-scene-ready]')).not.toBeNull();
+    expect(still()).toBeNull();
+    expect(held?.width).toBe(0);
+
+    setFocus(false);
+    const secondHeld = still();
+    expect(secondHeld).not.toBeNull();
+    await layer.show({ ...background, image: CODEX_DEFAULT_BACKGROUND_ID });
+    expect(still()).toBeNull();
+    expect(secondHeld?.width).toBe(0);
+  } finally {
+    scene.destroy.mockReset();
+    layer.dispose();
+    delete global.__woodfishLocalSceneEngine;
+  }
+});
 
 it('retries a transient read and restores the same selected video', async () => {
   const { layer, get } = setup();
@@ -246,7 +411,7 @@ it('keeps the same video and time when focus changes, even after the stall inter
 it.each([true, false])(
   'keeps the launch-time video pause mode (%s) after a settings change',
   async (pauseOnStartup) => {
-    const { layer, report } = setup(pauseOnStartup);
+    const { layer, report } = setup(undefined, pauseOnStartup);
     const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     try {
       await layer.show({ ...background, pauseVideoWhenUnfocused: pauseOnStartup });

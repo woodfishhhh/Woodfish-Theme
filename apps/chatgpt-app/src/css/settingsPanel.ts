@@ -153,6 +153,59 @@ export const SETTINGS_PANEL_CSS = `
   background-size: cover;
   background-position: center;
 }
+[data-woodfish-codex-settings] .woodfish-workshop-gallery[hidden] {
+  display: none !important;
+}
+[data-woodfish-codex-settings] .woodfish-workshop-gallery .woodfish-settings-tile {
+  min-width: 0;
+}
+[data-woodfish-codex-settings] .woodfish-workshop-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  flex: none;
+  inline-size: 100%;
+  block-size: 34px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 17px;
+}
+[data-woodfish-codex-settings] .woodfish-workshop-actions:not([hidden]),
+[data-woodfish-codex-settings] .woodfish-workshop-pagination:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+[data-woodfish-codex-settings] .woodfish-workshop-pagination {
+  margin-inline-start: auto;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+[data-woodfish-codex-settings] .woodfish-workshop-button {
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+[data-woodfish-codex-settings] .woodfish-workshop-toggle {
+  font-size: 14px;
+}
+[data-woodfish-codex-settings] .woodfish-workshop-button:not(:disabled):hover {
+  color: var(--color-text);
+  text-decoration: underline;
+}
+[data-woodfish-codex-settings] .woodfish-workshop-button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
 [data-woodfish-codex-settings] .woodfish-background-plus {
   align-items: center;
   font-size: 22px;

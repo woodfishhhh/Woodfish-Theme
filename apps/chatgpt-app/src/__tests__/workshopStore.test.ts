@@ -86,6 +86,21 @@ describe('renderer Workshop background store', () => {
     }
   );
 
+  it('wraps a non-Error scene abort reason and clears the request timeout', async () => {
+    store.setWorkshopEnabled!(true);
+    const controller = new AbortController();
+    const pending = store.getScene!(id, controller.signal);
+    await Promise.resolve();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ type: 'get-scene', id });
+    expect(jest.getTimerCount()).toBe(1);
+
+    controller.abort('切换壁纸');
+    await expect(pending).rejects.toThrow('场景请求已取消');
+    await expect(pending).rejects.toHaveProperty('cause', '切换壁纸');
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
   it('invalidates a pending Workshop list on opt-out and ignores its late entries', async () => {
     store.setWorkshopEnabled!(true);
     const pending = store.listWorkshop!();

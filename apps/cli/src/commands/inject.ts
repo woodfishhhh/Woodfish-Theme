@@ -28,6 +28,7 @@ import {
   watchEffectsDir,
 } from '../codex/effects';
 import { createWorkshopBackgrounds } from '../codex/workshopBackgrounds';
+import { hasLocalSceneEngine, readLocalSceneEngine } from '../inject/sceneEngine';
 import { startWatcher, watchFile } from '../inject/watcher';
 import { CodexInstallation, CodexPlatform, CodexRuntimeState } from '../platform';
 import {
@@ -338,7 +339,8 @@ export async function runWatcher(
     log(`这些效果已不再随包提供，你改过所以留着：${synced.retiredKept.join('、')}`);
   }
   // Construction does not probe Steam; all discovery is behind explicit opt-in.
-  const workshop = createWorkshopBackgrounds();
+  const sceneEngineFile = path.join(context.paths.dataDir, 'woodfish-scene-engine.js');
+  const workshop = createWorkshopBackgrounds(undefined, await hasLocalSceneEngine(sceneEngineFile));
   const workshopEnabled = (): boolean => loadSettings(context.paths).codex.workshopEnabled;
   const watcher = await startWatcher({
     port,
@@ -363,6 +365,8 @@ export async function runWatcher(
       workshopEnabled,
       listWorkshop: () => (workshopEnabled() ? workshop.list() : []),
       workshopPreview: (id) => (workshopEnabled() ? workshop.preview(id) : null),
+      workshopScene: (id) => (workshopEnabled() ? workshop.scene(id) : null),
+      loadSceneEngine: () => readLocalSceneEngine(sceneEngineFile),
       get: (id: string) =>
         isWorkshopBackgroundId(id)
           ? workshopEnabled()
