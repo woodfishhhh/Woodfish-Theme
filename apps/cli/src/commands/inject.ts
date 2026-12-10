@@ -22,7 +22,6 @@ import {
   applyEffectsPatch,
   codexEffectsListScript,
   ensureEffects,
-  loadCodexEffects,
   openUserCss,
   readCodexUserCss,
   resetUserCss,
@@ -201,23 +200,7 @@ export async function startCodexWithPort(
   const port = await pickFreePort();
   context.io.out(`正在以本机调试端口 ${port} 启动 Codex……`);
   const settings = loadSettings(context.paths).codex;
-  let keepBackgroundRendering = false;
-  if (
-    !settings.pauseVideoWhenUnfocused &&
-    (isWorkshopBackgroundId(settings.backgroundImage)
-      ? settings.workshopEnabled && createWorkshopBackgrounds().video(settings.backgroundImage)
-      : findBackgroundVideo(context.paths, settings.backgroundImage))
-  ) {
-    const effect = loadCodexEffects(context.paths).find(
-      (candidate) => candidate.id === 'background'
-    );
-    keepBackgroundRendering = Boolean(
-      effect?.manifest &&
-      !effect.error &&
-      (effect.values?.enabled ?? effect.manifest.enabled) === true
-    );
-  }
-  platform.launchWithPort(installation, port, keepBackgroundRendering);
+  platform.launchWithPort(installation, port, !settings.pauseVideoWhenUnfocused);
   const ready = await waitFor(async () => {
     try {
       const targets = await fetchTargets(port, context.fetchImpl);
@@ -327,6 +310,12 @@ export async function runWatcher(
   signal?: AbortSignal
 ): Promise<void> {
   const bundle = loadOverlayBundle();
+  const platform = context.platform();
+  const { installation } = platform.discover();
+  const runtime = installation ? platform.inspect(installation) : undefined;
+  const commandLine = runtime?.debugPort === port ? (runtime.main?.commandLine ?? '') : '';
+  const keepBackgroundRendering =
+    /(?:^|\s|\x22)--disable-backgrounding-occluded-windows(?=\s|\x22|$)/.test(commandLine);
   try {
     cleanInterruptedVideoImports(context.paths);
   } catch (error) {
@@ -349,6 +338,7 @@ export async function runWatcher(
   const watcher = await startWatcher({
     port,
     bundle,
+    keepBackgroundRendering,
     loadSettings: () => loadSettings(context.paths).codex,
     watchSettings: watchFile(context.paths.settingsFile),
     loadEffects: () => codexEffectsListScript(context.paths),

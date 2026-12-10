@@ -30,6 +30,7 @@ import {
   CODEX_BUILD_ID,
   CODEX_CONTROLLER_KEY,
   CODEX_DATASET,
+  CODEX_KEEP_BACKGROUND_RENDERING_KEY,
   CODEX_LOG_BINDING,
   CODEX_PLUS_NODE_ATTRIBUTE,
   CODEX_PLUS_STYLE_ID_PREFIX,
@@ -193,11 +194,17 @@ export function startCodexOverlay(
     source === 'userscript' ? { [CODEX_PLUS_NODE_ATTRIBUTE]: 'woodfish' } : {};
   const diffs = startDiffDecorator(ownership);
   const backgrounds = createBackgroundStore(source);
-  const backgroundLayer = createCodexBackgroundLayer(styles, backgrounds, (reason) => {
-    binding(CODEX_LOG_BINDING)?.(
-      JSON.stringify({ id: 'background', message: `${reason}，已回退到静态背景` })
-    );
-  });
+  const host = globalThis as unknown as Record<string, unknown>;
+  const backgroundLayer = createCodexBackgroundLayer(
+    styles,
+    backgrounds,
+    (reason) => {
+      binding(CODEX_LOG_BINDING)?.(
+        JSON.stringify({ id: 'background', message: `${reason}，已回退到静态背景` })
+      );
+    },
+    host[CODEX_KEEP_BACKGROUND_RENDERING_KEY] !== true
+  );
   const core: Record<'code-gradient' | 'background' | 'squircle-corners', EffectValues | null> = {
     'squircle-corners': null,
     'code-gradient': null,

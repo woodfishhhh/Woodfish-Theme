@@ -277,7 +277,7 @@ export function buildBackgroundSection(
     ].join(','),
     hidden: '',
   });
-  const pauseLabel = '失去焦点时暂停视频背景';
+  const pauseLabel = '视频壁纸失焦时暂停';
   const pauseSwitch = switchControl(pauseLabel, { 'data-woodfish-background-pause-video': '' });
   pauseSwitch.addEventListener('click', () => {
     options.setPauseVideoWhenUnfocused(!options.pauseVideoWhenUnfocused());
@@ -554,7 +554,7 @@ export function buildBackgroundSection(
               labelBlock(
                 look,
                 pauseLabel,
-                '回到 Codex 后从暂停的位置继续。关闭后需重启 Codex 才会在窗口被遮挡时继续播放，并会增加后台功耗。'
+                '修改后需完全退出并重新启动 Codex 才会生效。关闭后允许视频壁纸在后台播放，会增加功耗。'
               ),
               element('div', look.rowRight, {}, [pauseSwitch]),
             ]),

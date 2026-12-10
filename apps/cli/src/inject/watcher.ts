@@ -3,6 +3,7 @@ import {
   CODEX_BACKGROUND_BINDING,
   CODEX_CONTROLLER_KEY,
   CODEX_EFFECTS_RELOAD_KEY,
+  CODEX_KEEP_BACKGROUND_RENDERING_KEY,
   CODEX_LOG_BINDING,
   CODEX_RELOAD_BINDING,
   CODEX_SETTINGS_BINDING,
@@ -170,6 +171,7 @@ export function answerBackgroundRequest(
 export interface WatcherOptions {
   port: number;
   bundle: string;
+  keepBackgroundRendering?: boolean;
   loadSettings: () => CodexSettings;
   watchSettings?: (onChange: () => void) => () => void;
   loadEffects?: () => string;
@@ -231,7 +233,9 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
   };
 
   const buildColdScript = (state: WatcherSnapshot): string => {
-    const parts: string[] = [];
+    const parts = [
+      `globalThis[${toScriptLiteral(CODEX_KEEP_BACKGROUND_RENDERING_KEY)}] = ${options.keepBackgroundRendering === true};`,
+    ];
     if (options.loadEffects) parts.push(state.effectsScript);
     if (state.userCss !== undefined) {
       parts.push(

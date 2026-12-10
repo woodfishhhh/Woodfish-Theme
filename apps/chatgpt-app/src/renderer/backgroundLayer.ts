@@ -45,7 +45,7 @@ function captureVideoFrame(video: HTMLVideoElement, frame: HTMLCanvasElement): v
 function watchVideoPlayback(
   node: HTMLVideoElement,
   frame: HTMLCanvasElement,
-  pauseWhenUnfocused: () => boolean,
+  pauseWhenUnfocused: boolean,
   showVideo: () => void,
   fail: (reason: string) => void
 ): { sync: () => Promise<void>; dispose: () => void } {
@@ -55,8 +55,7 @@ function watchVideoPlayback(
   let starting = false;
   let previousFrames = 0;
   let missedChecks = 0;
-  const shouldPause = (): boolean => pauseWhenUnfocused() && !isForeground();
-  const shouldShowStill = (): boolean => document.hidden || shouldPause();
+  const shouldPause = (): boolean => pauseWhenUnfocused && !isForeground();
 
   function holdFrame(): void {
     if (node.hasAttribute(CODEX_BACKGROUND_VIDEO_STILL)) return;
@@ -66,14 +65,14 @@ function watchVideoPlayback(
 
   async function sync(): Promise<void> {
     missedChecks = 0;
-    if (shouldShowStill()) holdFrame();
+    if (shouldPause()) holdFrame();
     if (ready && shouldPause()) {
       if (!node.paused) node.pause();
       return;
     }
     if (starting) return;
     if (!node.paused) {
-      if (!shouldShowStill()) node.removeAttribute(CODEX_BACKGROUND_VIDEO_STILL);
+      if (!shouldPause()) node.removeAttribute(CODEX_BACKGROUND_VIDEO_STILL);
       return;
     }
     starting = true;
@@ -98,7 +97,7 @@ function watchVideoPlayback(
       ready = true;
       showVideo();
     }
-    if (shouldShowStill()) holdFrame();
+    if (shouldPause()) holdFrame();
     else node.removeAttribute(CODEX_BACKGROUND_VIDEO_STILL);
     if (shouldPause()) node.pause();
   }
@@ -135,7 +134,8 @@ function watchVideoPlayback(
 export function createCodexBackgroundLayer(
   styles: StyleManager,
   store: BackgroundStore,
-  reportVideoFailure: (reason: string) => void
+  reportVideoFailure: (reason: string) => void,
+  pauseVideoWhenUnfocused = true
 ): {
   show: (bg: BackgroundView) => Promise<void>;
   fallbackVideo: (backgroundId: string) => void;
@@ -212,7 +212,6 @@ export function createCodexBackgroundLayer(
 
   async function show(bg: BackgroundView): Promise<void> {
     if (!bg.enabled || bg.image === CODEX_GRADIENT_BACKGROUND_ID) return dispose();
-    const pauseChanged = selected?.pauseVideoWhenUnfocused !== bg.pauseVideoWhenUnfocused;
     if (selected?.image !== bg.image) {
       if (selected && isWorkshopBackgroundId(selected.image)) {
         // Stop showing Workshop media immediately, even while the replacement is loading.
@@ -225,7 +224,6 @@ export function createCodexBackgroundLayer(
       closeVideoFailure = undefined;
     }
     selected = bg;
-    if (video?.id === bg.image && pauseChanged) void video.playback.sync();
     const key = `${bg.image}|${bg.blur}|${bg.saturate}|${bg.size}`;
     if (wanted === key) return;
     clearTimeout(readRetry);
@@ -299,7 +297,7 @@ export function createCodexBackgroundLayer(
     const playback = watchVideoPlayback(
       node,
       frame,
-      () => selected?.pauseVideoWhenUnfocused === true,
+      pauseVideoWhenUnfocused,
       () => {
         image.dispose();
         node.setAttribute(CODEX_BACKGROUND_VIDEO_READY, '');

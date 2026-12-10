@@ -173,7 +173,7 @@ function fakePlatform(overrides: Partial<CodexPlatform> = {}): CodexPlatform & {
   };
 }
 
-it('keeps Windows background rendering only for an enabled video with pausing off', async () => {
+it('sets Windows background rendering at launch from the pause setting regardless of wallpaper', async () => {
   const io = memoryIo();
   const launch = jest.fn(() => {
     throw new Error('validated launch arguments');
@@ -197,9 +197,9 @@ it('keeps Windows background rendering only for an enabled video with pausing of
   }
   await expectFlags(saved.codex.backgroundImage, false, true);
   await expectFlags(saved.codex.backgroundImage, true, false);
-  await expectFlags('caiyun', false, false);
+  await expectFlags('caiyun', false, true);
   expect(await run(['codex', 'background', 'clear'], { io, context })).toBe(0);
-  await expectFlags(saved.codex.backgroundImage, false, false);
+  await expectFlags(saved.codex.backgroundImage, false, true);
 });
 
 describe('run', () => {
