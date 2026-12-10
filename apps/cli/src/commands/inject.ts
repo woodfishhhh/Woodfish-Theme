@@ -1,7 +1,7 @@
 import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { applyCodexSettingsPatch } from '@woodfish/chatgpt-app';
+import { applyCodexSettingsPatch, isWorkshopBackgroundId } from '@woodfish/chatgpt-app';
 import { RISK_TEXT, RISK_TEXT_SHA256 } from '../cli/consent';
 import { confirm } from '../cli/io';
 import { fetchTargets, isDebugPortAlive } from '../cdp/http';
@@ -22,12 +22,12 @@ import {
   applyEffectsPatch,
   codexEffectsListScript,
   ensureEffects,
-  loadCodexEffects,
   openUserCss,
   readCodexUserCss,
   resetUserCss,
   watchEffectsDir,
 } from '../codex/effects';
+import { createWorkshopBackgrounds } from '../codex/workshopBackgrounds';
 import { startWatcher, watchFile } from '../inject/watcher';
 import { CodexInstallation, CodexPlatform, CodexRuntimeState } from '../platform';
 import {
@@ -200,21 +200,7 @@ export async function startCodexWithPort(
   const port = await pickFreePort();
   context.io.out(`正在以本机调试端口 ${port} 启动 Codex……`);
   const settings = loadSettings(context.paths).codex;
-  let keepBackgroundRendering = false;
-  if (
-    !settings.pauseVideoWhenUnfocused &&
-    findBackgroundVideo(context.paths, settings.backgroundImage)
-  ) {
-    const effect = loadCodexEffects(context.paths).find(
-      (candidate) => candidate.id === 'background'
-    );
-    keepBackgroundRendering = Boolean(
-      effect?.manifest &&
-      !effect.error &&
-      (effect.values?.enabled ?? effect.manifest.enabled) === true
-    );
-  }
-  platform.launchWithPort(installation, port, keepBackgroundRendering);
+  platform.launchWithPort(installation, port, !settings.pauseVideoWhenUnfocused);
   const ready = await waitFor(async () => {
     try {
       const targets = await fetchTargets(port, context.fetchImpl);
@@ -324,6 +310,17 @@ export async function runWatcher(
   signal?: AbortSignal
 ): Promise<void> {
   const bundle = loadOverlayBundle();
+  let keepBackgroundRendering = false;
+  try {
+    const platform = context.platform();
+    const { installation } = platform.discover();
+    const runtime = installation ? platform.inspect(installation) : undefined;
+    const commandLine = runtime?.debugPort === port ? (runtime.main?.commandLine ?? '') : '';
+    keepBackgroundRendering =
+      /(?:^|\s|\x22)--disable-backgrounding-occluded-windows(?=\s|\x22|$)/.test(commandLine);
+  } catch (error) {
+    log('无法读取 Codex 启动参数，继续注入并沿用默认的视频暂停行为：' + (error as Error).message);
+  }
   try {
     cleanInterruptedVideoImports(context.paths);
   } catch (error) {
@@ -340,9 +337,13 @@ export async function runWatcher(
   if (synced.retiredKept.length) {
     log(`这些效果已不再随包提供，你改过所以留着：${synced.retiredKept.join('、')}`);
   }
+  // Construction does not probe Steam; all discovery is behind explicit opt-in.
+  const workshop = createWorkshopBackgrounds();
+  const workshopEnabled = (): boolean => loadSettings(context.paths).codex.workshopEnabled;
   const watcher = await startWatcher({
     port,
     bundle,
+    keepBackgroundRendering,
     loadSettings: () => loadSettings(context.paths).codex,
     watchSettings: watchFile(context.paths.settingsFile),
     loadEffects: () => codexEffectsListScript(context.paths),
@@ -359,8 +360,21 @@ export async function runWatcher(
     },
     backgrounds: {
       list: () => listBackgrounds(context.paths),
-      get: (id: string) => readBackground(context.paths, id),
-      video: (id: string) => findBackgroundVideo(context.paths, id),
+      workshopEnabled,
+      listWorkshop: () => (workshopEnabled() ? workshop.list() : []),
+      workshopPreview: (id) => (workshopEnabled() ? workshop.preview(id) : null),
+      get: (id: string) =>
+        isWorkshopBackgroundId(id)
+          ? workshopEnabled()
+            ? workshop.image(id)
+            : null
+          : readBackground(context.paths, id),
+      video: (id: string) =>
+        isWorkshopBackgroundId(id)
+          ? workshopEnabled()
+            ? workshop.video(id)
+            : null
+          : findBackgroundVideo(context.paths, id),
       save: (name: string, data: Buffer) => saveBackground(context.paths, data, name).id,
       saveVideo: async (name, file) => (await saveBackgroundVideo(context.paths, file, name)).id,
       getThumbnail: (id) => readVideoThumbnail(context.paths, id),

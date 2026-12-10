@@ -16,6 +16,9 @@ export const CODEX_CONTROLLER_KEY = '__woodfishCodexController';
 /** Global a CDP injection stores the settings under before the bundle runs. */
 export const CODEX_CONFIG_KEY = '__woodfishCodexConfig';
 
+/** Whether the current Codex process was started with Windows occlusion disabled. */
+export const CODEX_KEEP_BACKGROUND_RENDERING_KEY = '__woodfishCodexKeepBackgroundRendering';
+
 /**
  * Global an injection stores the effect plugins under (the list `@woodfish/effects` builds
  * from the user's effects folder) before the bundle runs.
@@ -87,6 +90,7 @@ export const CODEX_BACKGROUND_BINDING = '__woodfishCodexBackground';
 
 export type CodexBackgroundRequest =
   | { type: 'list'; nonce: string }
+  | { type: 'list-workshop'; nonce: string }
   | { type: 'get'; nonce: string; id: string }
   | { type: 'upload'; nonce: string; name: string; data: string }
   | { type: 'upload-video'; nonce: string; name: string }
@@ -101,10 +105,15 @@ export interface CodexBackgroundEntry {
   video?: true;
 }
 
+export interface CodexWorkshopEntry extends CodexBackgroundEntry {
+  kind: 'image' | 'video';
+}
+
 export type CodexBackgroundReply =
   | {
       ok: true;
       entries?: CodexBackgroundEntry[];
+      workshop?: CodexWorkshopEntry[];
       id?: string;
       type?: string;
       data?: string;

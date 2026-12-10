@@ -3,6 +3,7 @@ import { AddressInfo } from 'net';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   CODEX_ADAPTER_VERSION,
+  CODEX_BACKGROUND_BINDING,
   CODEX_RELOAD_BINDING,
   CODEX_SETTINGS_BINDING,
   applyCodexSettingsPatch,
@@ -11,7 +12,7 @@ import {
 import { CdpConnection, WebSocketConstructor, evaluate } from '../cdp/client';
 import { fetchTargets, fetchVersion, isDebugPortAlive } from '../cdp/http';
 import { isMainWindowTarget, looksLikeCodexTargets, validateDebuggerUrl } from '../cdp/targets';
-import { startWatcher } from '../inject/watcher';
+import { answerBackgroundRequest, startWatcher, WatcherBackgrounds } from '../inject/watcher';
 
 interface FakeController {
   source: 'cdp' | 'userscript';
@@ -55,6 +56,7 @@ class FakeBrowser {
   public port = 0;
   public commands: string[] = [];
   public gpuCrashCount = 0;
+  public onCommand?: (method: string) => void;
   /** Optional gate invoked before replying to `Runtime.evaluate` (for concurrency tests). */
   public onEvaluate?: (expression: string, sessionId?: string) => Promise<void> | void;
 
@@ -126,6 +128,7 @@ class FakeBrowser {
     message: { id: number; method: string; params: Record<string, unknown>; sessionId?: string }
   ): void {
     this.commands.push(message.method);
+    this.onCommand?.(message.method);
     const reply = (result: Record<string, unknown>): void =>
       socket.send(JSON.stringify({ id: message.id, result, sessionId: message.sessionId }));
     switch (message.method) {
@@ -133,6 +136,8 @@ class FakeBrowser {
         reply({ gpu: { auxAttributes: { processCrashCount: this.gpuCrashCount } } });
         return;
       case 'Target.setDiscoverTargets':
+      case 'DOM.setFileInputFiles':
+      case 'Runtime.releaseObject':
       case 'Page.enable':
         reply({});
         return;
@@ -186,6 +191,10 @@ class FakeBrowser {
                 },
               })
             );
+            return;
+          }
+          if (expression.includes('?.backgroundFile?.(')) {
+            reply({ result: { type: 'object', objectId: 'background-file-input' } });
             return;
           }
           if (expression.includes('Boolean(globalThis.__woodfishCodexController)')) {
@@ -314,8 +323,233 @@ describe('CDP HTTP and client', () => {
   });
 });
 
+describe('answerBackgroundRequest Workshop access', () => {
+  const id = 'we-1234567890';
+  const nonce = 'workshop-request';
+  const entries = [{ id, name: 'Workshop image', kind: 'image' as const }];
+
+  const makeStore = (enabled?: boolean) => ({
+    list: jest.fn(() => []),
+    listWorkshop: jest.fn(() => entries),
+    ...(enabled === undefined ? {} : { workshopEnabled: jest.fn(() => enabled) }),
+    workshopPreview: jest.fn(() => ({ type: 'image/png', data: Buffer.from('preview') })),
+    get: jest.fn(() => ({ type: 'image/webp', data: Buffer.from('image') })),
+    video: jest.fn(() => ({ type: 'video/mp4', file: 'workshop.mp4' })),
+    save: jest.fn(() => '123456789abc'),
+    getThumbnail: jest.fn(() => Buffer.from('local-thumbnail')),
+    saveThumbnail: jest.fn(),
+    remove: jest.fn(),
+  });
+
+  const expectNoMediaAccess = (store: WatcherBackgrounds): void => {
+    for (const method of [
+      store.list,
+      store.listWorkshop,
+      store.workshopPreview,
+      store.get,
+      store.video,
+      store.save,
+      store.getThumbnail,
+      store.saveThumbnail,
+      store.remove,
+    ]) {
+      expect(method).not.toHaveBeenCalled();
+    }
+  };
+
+  it.each([false, undefined])(
+    'returns an empty Workshop list without scanning when enabled is %s',
+    async (enabled) => {
+      const store = makeStore(enabled);
+      expect(await answerBackgroundRequest(store, { type: 'list-workshop', nonce })).toEqual({
+        nonce,
+        reply: { ok: true, workshop: [] },
+      });
+      expectNoMediaAccess(store);
+    }
+  );
+
+  it.each(['get', 'get-thumbnail', 'remove', 'save-thumbnail'])(
+    'rejects disabled Workshop %s before touching any media method',
+    async (type) => {
+      for (const enabled of [false, undefined]) {
+        const store = makeStore(enabled);
+        expect(
+          await answerBackgroundRequest(store, { type, nonce, id, data: 'cHJldmlldw==' })
+        ).toEqual({
+          nonce,
+          reply: { ok: false, error: '创意工坊未启用' },
+        });
+        expectNoMediaAccess(store);
+      }
+    }
+  );
+
+  it('lists enabled Workshop entries and fetches the selected image', async () => {
+    const store = makeStore(true);
+    expect(await answerBackgroundRequest(store, { type: 'list-workshop', nonce })).toEqual({
+      nonce,
+      reply: { ok: true, workshop: entries },
+    });
+    expect(store.listWorkshop).toHaveBeenCalledTimes(1);
+    expect(await answerBackgroundRequest(store, { type: 'get', nonce, id })).toEqual({
+      nonce,
+      reply: { ok: true, type: 'image/webp', data: Buffer.from('image').toString('base64') },
+    });
+    expect(store.get).toHaveBeenCalledWith(id);
+  });
+
+  it('does not publish a scan that finishes after Workshop is turned off', async () => {
+    const store = makeStore(true);
+    let finish!: (value: typeof entries) => void;
+    const listWorkshop = () => new Promise<typeof entries>((resolve) => (finish = resolve));
+    const pending = answerBackgroundRequest(
+      { ...store, listWorkshop },
+      { type: 'list-workshop', nonce }
+    );
+    store.workshopEnabled!.mockReturnValue(false);
+    finish(entries);
+    expect(await pending).toEqual({ nonce, reply: { ok: true, workshop: [] } });
+  });
+
+  it.each(['image/png', 'image/jpeg', 'image/webp'])(
+    'preserves %s Workshop preview MIME without using local thumbnails',
+    async (type) => {
+      const store = makeStore(true);
+      const data = Buffer.from('workshop-preview');
+      store.workshopPreview.mockReturnValue({ type, data });
+      expect(await answerBackgroundRequest(store, { type: 'get-thumbnail', nonce, id })).toEqual({
+        nonce,
+        reply: { ok: true, type, data: data.toString('base64') },
+      });
+      expect(store.workshopPreview).toHaveBeenCalledWith(id);
+      expect(store.getThumbnail).not.toHaveBeenCalled();
+      expect(store.get).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['remove', 'save-thumbnail'])(
+    'rejects enabled Workshop %s as read-only without mutation',
+    async (type) => {
+      const store = makeStore(true);
+      expect(
+        await answerBackgroundRequest(store, { type, nonce, id, data: 'cHJldmlldw==' })
+      ).toEqual({
+        nonce,
+        reply: { ok: false, error: '工坊素材仅供只读引用' },
+      });
+      expectNoMediaAccess(store);
+    }
+  );
+});
+
 describe('startWatcher', () => {
   const settings = normalizeCodexSettings({ palette: { dark: 'neon' } });
+
+  it('does not hand off a Workshop video when opted out during the file-input lookup', async () => {
+    const id = 'we-1234567890';
+    const nonce = 'delayed-workshop-video';
+    let enabled = true;
+    let releaseLookup: () => void = () => undefined;
+    const lookupGate = new Promise<void>((resolve) => {
+      releaseLookup = resolve;
+    });
+    let sawLookup: () => void = () => undefined;
+    const lookupStarted = new Promise<void>((resolve) => {
+      sawLookup = resolve;
+    });
+    let receiveReply: (expression: string) => void = () => undefined;
+    const replied = new Promise<string>((resolve) => {
+      receiveReply = resolve;
+    });
+    const video = jest.fn(() => ({ type: 'video/mp4', file: 'workshop.mp4' }));
+    const watcher = await startWatcher({
+      port: browser.port,
+      bundle: '/* bundle */',
+      loadSettings: () => settings,
+      backgrounds: {
+        list: () => [],
+        workshopEnabled: () => enabled,
+        video,
+        get: () => null,
+        save: () => '123456789abc',
+        remove: () => undefined,
+      },
+      WebSocketCtor,
+    });
+    try {
+      browser.onEvaluate = (expression) => {
+        if (expression.includes(`backgroundFile?.("${nonce}")`)) {
+          sawLookup();
+          return lookupGate;
+        }
+        if (expression.includes(`backgroundReply?.("${nonce}"`)) receiveReply(expression);
+        return undefined;
+      };
+      browser.broadcast({
+        method: 'Runtime.bindingCalled',
+        sessionId: browser.pages[0].sessionId,
+        params: {
+          name: CODEX_BACKGROUND_BINDING,
+          payload: JSON.stringify({ type: 'get', id, nonce }),
+        },
+      });
+      await lookupStarted;
+      expect(video).toHaveBeenCalledWith(id);
+      enabled = false;
+      releaseLookup();
+      const reply = await replied;
+      expect(reply).toContain('"ok":false');
+      expect(reply).toContain('创意工坊未启用');
+      expect(browser.commands).not.toContain('DOM.setFileInputFiles');
+      expect(browser.commands).toContain('Runtime.releaseObject');
+    } finally {
+      releaseLookup();
+      await watcher.stop();
+    }
+  });
+
+  it('starts GPU polling after enabling the same selected Workshop video', async () => {
+    const id = 'we-1234567890';
+    let current = normalizeCodexSettings({ backgroundImage: id, workshopEnabled: false });
+    const video = jest.fn(() => ({ type: 'video/mp4', file: 'workshop.mp4' }));
+    const watcher = await startWatcher({
+      port: browser.port,
+      bundle: '/* bundle */',
+      loadSettings: () => current,
+      backgrounds: {
+        list: () => [],
+        workshopEnabled: () => current.workshopEnabled,
+        video,
+        get: () => null,
+        save: () => '123456789abc',
+        remove: () => undefined,
+      },
+      WebSocketCtor,
+    });
+    try {
+      expect(video).not.toHaveBeenCalled();
+      expect(browser.commands).not.toContain('SystemInfo.getInfo');
+      const polled = new Promise<void>((resolve) => {
+        browser.onCommand = (method) => {
+          if (method === 'SystemInfo.getInfo') resolve();
+        };
+      });
+      current = normalizeCodexSettings({ backgroundImage: id, workshopEnabled: true });
+      await watcher.refresh();
+      await polled;
+      expect(video).toHaveBeenCalledWith(id);
+      const fallback = new Promise<string>((resolve) => {
+        browser.onEvaluate = (expression) => {
+          if (expression.includes('fallbackVideoBackground')) resolve(expression);
+        };
+      });
+      browser.gpuCrashCount += 1;
+      await expect(fallback).resolves.toContain(`fallbackVideoBackground?.("${id}")`);
+    } finally {
+      await watcher.stop();
+    }
+  }, 10000);
 
   it('asks the video background layer to fall back when the Chromium GPU restarts', async () => {
     const id = '123456789abc';

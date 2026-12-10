@@ -54,7 +54,7 @@ afterEach(() => {
   document.querySelectorAll('dialog').forEach((node) => node.remove());
 });
 
-function setup() {
+function setup(pauseOnStartup = true) {
   const get = jest.fn(
     async (id: string) => new Blob(['test'], { type: id === VIDEO_ID ? 'video/mp4' : 'image/webp' })
   );
@@ -71,7 +71,8 @@ function setup() {
   const layer = createCodexBackgroundLayer(
     createStyleManager({ idPrefix: 'test-' }),
     store,
-    report
+    report,
+    pauseOnStartup
   );
   return { layer, get, report };
 }
@@ -242,35 +243,33 @@ it('keeps the same video and time when focus changes, even after the stall inter
   }
 });
 
-it('shows the live video without focus and holds a frame only when hidden if pausing is off', async () => {
-  const { layer, report } = setup();
-  const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
-  try {
-    await layer.show({ ...background, pauseVideoWhenUnfocused: false });
-    const video = document.querySelector('video')!;
-    jest.mocked(document.hasFocus).mockReturnValue(false);
-    window.dispatchEvent(new Event('blur'));
-    await jest.advanceTimersByTimeAsync(7000);
-    expect(video.paused).toBe(false);
-    expect(video.hasAttribute(CODEX_BACKGROUND_VIDEO_STILL)).toBe(false);
-    expect(document.querySelector('video')).toBe(video);
-    expect(report).not.toHaveBeenCalled();
+it.each([true, false])(
+  'keeps the launch-time video pause mode (%s) after a settings change',
+  async (pauseOnStartup) => {
+    const { layer, report } = setup(pauseOnStartup);
+    const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    try {
+      await layer.show({ ...background, pauseVideoWhenUnfocused: pauseOnStartup });
+      const video = document.querySelector('video')!;
+      jest.mocked(document.hasFocus).mockReturnValue(false);
+      window.dispatchEvent(new Event('blur'));
+      await jest.advanceTimersByTimeAsync(7000);
+      expect(video.paused).toBe(pauseOnStartup);
+      expect(video.hasAttribute(CODEX_BACKGROUND_VIDEO_STILL)).toBe(pauseOnStartup);
+      expect(document.querySelector('video')).toBe(video);
+      expect(report).not.toHaveBeenCalled();
 
-    hidden.mockReturnValue(true);
-    document.dispatchEvent(new Event('visibilitychange'));
-    expect(video.hasAttribute(CODEX_BACKGROUND_VIDEO_STILL)).toBe(true);
-    expect(video.paused).toBe(false);
-
-    hidden.mockReturnValue(false);
-    document.dispatchEvent(new Event('visibilitychange'));
-    expect(video.hasAttribute(CODEX_BACKGROUND_VIDEO_STILL)).toBe(false);
-
-    await layer.show(background);
-    expect(video.paused).toBe(true);
-  } finally {
-    layer.dispose();
+      await layer.show({ ...background, pauseVideoWhenUnfocused: !pauseOnStartup });
+      expect(video.paused).toBe(pauseOnStartup);
+      hidden.mockReturnValue(true);
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(video.hasAttribute(CODEX_BACKGROUND_VIDEO_STILL)).toBe(pauseOnStartup);
+      expect(video.paused).toBe(pauseOnStartup);
+    } finally {
+      layer.dispose();
+    }
   }
-});
+);
 
 it('does not count watchdog missedChecks before initial playback becomes ready', async () => {
   const { layer, report } = setup();

@@ -282,15 +282,16 @@ describe('launching', () => {
     expect(() => buildLaunchWrapper(installation.executable, 1.5)).toThrow('端口无效');
   });
 
-  it('runs the wrapper inside the package with breakaway prevented', () => {
+  it('runs the package wrapper headlessly with breakaway prevented', () => {
     const script = buildLaunchScript(
       installation,
       'C:\\Users\\me\\AppData\\Local\\Woodfish\\run\\launch-ab.cmd'
     );
     expect(script).toContain("-PackageFamilyName 'OpenAI.Codex_2p2nqsd0c76g0'");
     expect(script).toContain("-AppId 'App'");
+    expect(script).toContain("-Command 'conhost.exe'");
     expect(script).toContain(
-      '-Args \'/d /c "C:\\Users\\me\\AppData\\Local\\Woodfish\\run\\launch-ab.cmd"\''
+      '-Args \'--headless cmd.exe /d /c "C:\\Users\\me\\AppData\\Local\\Woodfish\\run\\launch-ab.cmd"\''
     );
     expect(script).toContain('-PreventBreakaway');
   });

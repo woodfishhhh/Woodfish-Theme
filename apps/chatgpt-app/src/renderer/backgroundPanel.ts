@@ -13,11 +13,12 @@ import {
   isBackgroundVideoType,
   readBackgroundVideoFormat,
 } from '../backgroundVideo';
-import { CodexBackgroundEntry } from '../protocol';
+import { CodexBackgroundEntry, CodexWorkshopEntry } from '../protocol';
 import {
   CODEX_DEFAULT_BACKGROUND_ID,
   CODEX_GRADIENT_BACKGROUND_ID,
   CodexBackgroundId,
+  isWorkshopBackgroundId,
 } from '../settings';
 import { BackgroundStore, showVideoParseFailure } from './background';
 import { Look, element, labelBlock, switchControl } from './panelDom';
@@ -25,6 +26,8 @@ import { Look, element, labelBlock, switchControl } from './panelDom';
 export interface BackgroundPanelOptions {
   image: () => CodexBackgroundId;
   choose: (image: CodexBackgroundId) => void;
+  workshopEnabled: () => boolean;
+  setWorkshopEnabled: (enabled: boolean) => void;
   pauseVideoWhenUnfocused: () => boolean;
   setPauseVideoWhenUnfocused: (pause: boolean) => void;
   store: BackgroundStore;
@@ -100,6 +103,170 @@ async function videoThumbnail(picture: Blob): Promise<Blob | null> {
   }
 }
 
+function buildWorkshopSection(
+  look: Look,
+  options: BackgroundPanelOptions,
+  syncBackground: () => void
+): BackgroundSection | null {
+  const { store } = options;
+  if (!store.canSave || !store.listWorkshop) return null;
+  const listWorkshop = store.listWorkshop.bind(store);
+  const label = '启用 Wallpaper Engine 本地工坊壁纸';
+  const toggle = switchControl(label, { 'data-woodfish-workshop-enabled': '' });
+  const tiles = element('div', 'woodfish-settings-tiles woodfish-background-tiles', {
+    role: 'radiogroup',
+    'aria-label': 'Wallpaper Engine 工坊壁纸',
+  });
+  const status = element('div', 'woodfish-background-status', { role: 'status' });
+  const gallery = element('div', `${look.row} woodfish-settings-gallery-row`, { hidden: '' }, [
+    tiles,
+    status,
+  ]);
+  const urls = new Set<string>();
+  const pending: { preview: HTMLElement; id: string; request: number }[] = [];
+  let loading = 0;
+  let enabled = false;
+  let disposed = false;
+  let revision = 0;
+  const active = (request: number): boolean => !disposed && enabled && revision === request;
+
+  async function paintThumbnail(preview: HTMLElement, id: string, request: number): Promise<void> {
+    if (!active(request) || !tiles.contains(preview)) return;
+    try {
+      // Previews are optional. Never read the full wallpaper just to paint its tile.
+      const blob = await store.getThumbnail?.(id);
+      if (!blob || !active(request) || !tiles.contains(preview)) return;
+      const url = URL.createObjectURL(blob);
+      urls.add(url);
+      preview.style.backgroundImage = `url("${url}")`;
+      preview.textContent = '';
+    } catch {
+      // Keep the image/video label when its preview is missing or unreadable.
+    }
+  }
+
+  function loadThumbnails(): void {
+    while (loading < 3 && pending.length) {
+      const { preview, id, request } = pending.shift()!;
+      if (!active(request) || !tiles.contains(preview)) continue;
+      loading++;
+      void paintThumbnail(preview, id, request).finally(() => {
+        loading--;
+        loadThumbnails();
+      });
+    }
+  }
+
+  const observer =
+    typeof IntersectionObserver === 'undefined'
+      ? null
+      : new IntersectionObserver((items) => {
+          for (const { isIntersecting, target } of items) {
+            if (!isIntersecting || !(target instanceof HTMLElement) || !tiles.contains(target))
+              continue;
+            observer?.unobserve(target);
+            const id = target.dataset.woodfishWorkshopPreview;
+            if (id) pending.push({ preview: target, id, request: revision });
+          }
+          loadThumbnails();
+        });
+
+  function clearGallery(): void {
+    observer?.disconnect();
+    pending.length = 0;
+    tiles.replaceChildren();
+    status.textContent = '';
+    for (const url of urls) URL.revokeObjectURL(url);
+    urls.clear();
+  }
+
+  async function load(request: number): Promise<void> {
+    status.textContent = '正在读取本地工坊壁纸……';
+    try {
+      const entries: CodexWorkshopEntry[] = await listWorkshop();
+      if (!active(request)) return;
+      status.textContent = entries.length ? '' : '未找到已下载的图片或视频壁纸';
+      const fragment = document.createDocumentFragment();
+      for (const { id, name, kind } of entries) {
+        const preview = element(
+          'span',
+          'woodfish-settings-preview woodfish-background-thumb',
+          { 'aria-hidden': 'true', 'data-woodfish-workshop-preview': id },
+          [kind === 'video' ? '视频' : '图片']
+        );
+        fragment.append(
+          element(
+            'button',
+            'woodfish-settings-tile',
+            { type: 'button', role: 'radio', 'data-woodfish-background': id },
+            [preview, element('span', '', { title: name }, [name])]
+          )
+        );
+        if (observer) observer.observe(preview);
+        else pending.push({ preview, id, request });
+      }
+      tiles.replaceChildren(fragment);
+      loadThumbnails();
+      sync();
+    } catch {
+      if (active(request)) status.textContent = '无法读取本地工坊壁纸';
+    }
+  }
+
+  function sync(): void {
+    if (disposed) return;
+    const next = options.workshopEnabled();
+    toggle.setAttribute('aria-checked', String(next));
+    if (enabled !== next) {
+      enabled = next;
+      const request = ++revision;
+      gallery.hidden = !enabled;
+      if (enabled) void load(request);
+      else clearGallery();
+    }
+    for (const tile of tiles.querySelectorAll<HTMLElement>('[data-woodfish-background]')) {
+      tile.setAttribute(
+        'aria-checked',
+        String(tile.dataset.woodfishBackground === options.image())
+      );
+    }
+  }
+
+  toggle.addEventListener('click', () => {
+    if (disposed) return;
+    options.setWorkshopEnabled(!options.workshopEnabled());
+    syncBackground();
+  });
+  tiles.addEventListener('click', (event) => {
+    if (disposed || !enabled) return;
+    const target = event.target instanceof Element ? event.target : null;
+    const choice = target?.closest<HTMLElement>('[data-woodfish-background]');
+    const id = choice?.dataset.woodfishBackground;
+    if (!id || !isWorkshopBackgroundId(id)) return;
+    options.choose(id);
+    syncBackground();
+  });
+
+  return {
+    rows: [
+      element('div', look.row, {}, [
+        labelBlock(
+          look,
+          label,
+          '仅扫描此电脑上已下载的图片和视频壁纸，不会下载内容。关闭后保留选择，暂用默认背景。'
+        ),
+        element('div', look.rowRight, {}, [toggle]),
+      ]),
+      gallery,
+    ],
+    sync,
+    dispose(): void {
+      disposed = true;
+      clearGallery();
+    },
+  };
+}
+
 export function buildBackgroundSection(
   look: Look,
   options: BackgroundPanelOptions
@@ -127,7 +294,7 @@ export function buildBackgroundSection(
     ].join(','),
     hidden: '',
   });
-  const pauseLabel = '失去焦点时暂停视频背景';
+  const pauseLabel = '视频壁纸失焦时暂停';
   const pauseSwitch = switchControl(pauseLabel, { 'data-woodfish-background-pause-video': '' });
   pauseSwitch.addEventListener('click', () => {
     options.setPauseVideoWhenUnfocused(!options.pauseVideoWhenUnfocused());
@@ -223,8 +390,15 @@ export function buildBackgroundSection(
     ]);
   }
 
+  const workshop = buildWorkshopSection(look, options, sync);
+
   function sync(): void {
-    const image = options.image();
+    const saved = options.image();
+    const image =
+      isWorkshopBackgroundId(saved) && (!workshop || !options.workshopEnabled())
+        ? CODEX_DEFAULT_BACKGROUND_ID
+        : saved;
+    workshop?.sync();
     pauseSwitch.setAttribute('aria-checked', String(options.pauseVideoWhenUnfocused()));
     for (const button of tiles.querySelectorAll<HTMLElement>('[data-woodfish-background]')) {
       button.setAttribute('aria-checked', String(button.dataset.woodfishBackground === image));
@@ -390,13 +564,14 @@ export function buildBackgroundSection(
         input,
         status,
       ]),
+      ...(workshop?.rows ?? []),
       ...(store.canSave
         ? [
             element('div', look.row, {}, [
               labelBlock(
                 look,
                 pauseLabel,
-                '回到 Codex 后从暂停的位置继续。关闭后需重启 Codex 才会在窗口被遮挡时继续播放，并会增加后台功耗。'
+                '修改后需完全退出并重新启动 Codex 才会生效。关闭后允许视频壁纸在后台播放，会增加功耗。'
               ),
               element('div', look.rowRight, {}, [pauseSwitch]),
             ]),
@@ -406,6 +581,7 @@ export function buildBackgroundSection(
     sync,
     dispose(): void {
       disposed = true;
+      workshop?.dispose();
       observer?.disconnect();
       window.removeEventListener('dragover', onDragOver, true);
       window.removeEventListener('drop', onDrop, true);

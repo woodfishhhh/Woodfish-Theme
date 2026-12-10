@@ -90,9 +90,17 @@ Codex 里 Woodfish 画的每个效果都是一个**插件文件夹**，放在 `%
 ### 窗口背景是怎么存的
 
 - 支持 JPG、PNG 和静态 WebP。设置面板会把图片缩到长边 2560 像素以内并转成静态 WebP。
-- 支持导入 216 MB 以内的 MP4、WebM、MOV 和 MKV。Woodfish 按块复制原文件，Codex 从本地副本按需读取，解码后静音循环播放。解码失败会弹窗提示。
+- 手动导入支持 216 MiB 以内的 MP4、WebM、MOV 和 MKV。Woodfish 按块复制原文件，Codex 从本地副本按需读取，解码后静音循环播放。解码失败会弹窗提示。
 - 图片字节通过单独的 CDP binding（`__woodfishCodexBackground`）传输。视频通过该 binding 交换素材编号和文件引用，播放和首帧预览由 Chromium 从磁盘读取。素材按内容哈希存进 `%APPDATA%\Woodfish\backgrounds\`，最多保存 30 个。移动或删除原文件仍可使用背景。
 - **Codex++ 用户脚本模式**没有监视进程：脚本里自带《彩云》，可以切换《彩云》和彩云渐变、调三个滑块（存在 localStorage），不能上传自己的图片。
+
+### Wallpaper Engine Workshop 背景
+
+- **默认关闭、明确同意后扫描**：Windows 用户在 **设置 → 外观 → Woodfish 外观** 的背景区明确开启后，`codex.json` 中的 `workshopEnabled` 才变为 `true`，自动发现 Steam 并扫描已下载的 Workshop。默认 `false` 时不探测 Steam、不扫描、不读取 Workshop 媒体。
+- **只读原文件**：Workshop 背景直接引用 Steam 原文件，不走上面的手动导入复制流程，不复制、不删除 Steam 原文件。原文件移动、删除或取消订阅后，临时回退默认背景，不改写保存的选择。
+- **格式范围**：校验 JPG、PNG 和静态 WebP 图片；视频沿用 MP4、WebM、MOV、MKV 支持格式。不支持 Scene、Web、Application 壁纸。
+- **视频不设 Workshop 体积上限**：通过磁盘文件流式播放；手动导入仍限 **216 MiB**。格式校验通过不保证宿主可解码，播放能力与性能取决于编解码器、视频编码和分辨率。
+- **本地磁盘**：仅扫描本地 Steam 库，不访问 UNC 网络共享；面板按需加载工坊缩略图。
 
 ## 从源码构建
 

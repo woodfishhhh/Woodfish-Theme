@@ -43,6 +43,7 @@ describe('normalizeCodexSettings', () => {
       palette: { dark: null, light: null },
       backgroundImage: 'caiyun',
       pauseVideoWhenUnfocused: true,
+      workshopEnabled: false,
       customCss: [],
     });
   });
@@ -57,6 +58,7 @@ describe('normalizeCodexSettings', () => {
       palette: { dark: 'neon', light: null },
       backgroundImage: 'caiyun',
       pauseVideoWhenUnfocused: true,
+      workshopEnabled: false,
       customCss: ['a { color: red }'],
     });
   });
@@ -138,6 +140,7 @@ describe('applyCodexSettingsPatch', () => {
       palette: { dark: 'dracula', light: 'light' },
       backgroundImage: 'gradient',
       pauseVideoWhenUnfocused: false,
+      workshopEnabled: false,
       customCss: ['a { color: red }'],
     });
     expect(base.palette.dark).toBe('neon');

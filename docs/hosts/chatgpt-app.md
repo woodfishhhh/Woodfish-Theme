@@ -82,8 +82,18 @@ VS Code 一侧在 1.144 的测试版里实测：工作台的 CSP 带 `require-tr
 | --- | --- |
 | 支持格式与上限 | 支持 MP4、WebM、MOV、MKV，体积上限 **216 MiB**（`CODEX_BACKGROUND_VIDEO_MAX_MB = 216`，即 `216 × 1024 × 1024` 字节）。`apps/chatgpt-app/src/backgroundVideo.ts` 校验 EBML DocType（`webm` / `matroska`）与 ISO BMFF / QuickTime box 结构及 `ftyp` 品牌（含 `av01`、`hev1`、`hvc1`、`qt  ` 等），明确拒绝动态 WebP |
 | 磁盘流式引用与存储 | 导入时由 `saveBackgroundVideo` 按块流式校验大小与 SHA-256，在 `%APPDATA%\Woodfish\backgrounds\` 落盘（12 位哈希命名，最多 30 个素材，索引由 `backgroundIndexLock` 并发协调）。播放与面板预览不经 base64 CDP binding 传视频字节，而是通过 `__woodfishCodexBackground` 交换素材编号后，由监视进程用 `DOM.setFileInputFiles` 将磁盘文件路径直接注入隐藏 `<input type="file">`，页面侧以 `URL.createObjectURL` 驱动隐藏 `<video>` 静音循环播放；首帧缩略图按需截取 240px 静态 WebP 缓存在 `<id>.thumb.webp` |
-| 失焦自动暂停省电 | 默认开启 `pauseVideoWhenUnfocused`（写于 `codex.json`）：窗口失焦或隐藏时先把当前帧绘制到隐藏 `<canvas>` 保持画面并暂停 `<video>`，恢复焦点后从原进度继续；前台播放期不再定时回读帧（仅 `loadeddata` 与暂停抓帧）。若用户关闭该开关且当前选用有效视频背景，启动链传入 `keepBackgroundRendering` 禁用 Chromium 后台渲染节流（需重启 Codex 生效） |
+| 视频壁纸失焦时暂停 | `pauseVideoWhenUnfocused` 默认开启：失焦或隐藏时定格并暂停视频，恢复焦点后从原进度继续。修改设置后需完全退出并重新启动 Codex 才会生效；关闭时 Woodfish 启动 Codex 会带上禁用窗口遮挡节流的参数，无论是否启用背景、选了哪种壁纸。当前进程始终沿用启动时的模式。前台播放不定时抓帧。 |
 | 异常回退与句柄释放 | 前台播放就绪（`ready`）后启动 1s 看门狗（避免大视频首帧解码超过 5 秒误触发回退），连续 5 秒无新渲染帧、`error`/`ended` 事件或 `SystemInfo.getInfo` GPU 进程崩溃计数上升均自动回退到默认静态《彩云》，解码失败时仅在前台弹出非阻断右下角 `<dialog>`；切换或删除正在播放的视频前先卸载 `<video>` `src` 释放 Windows 文件句柄，磁盘删除与落盘重命名均通过 `retryFileLock` / `maxRetries` 重试 |
+
+### Wallpaper Engine Workshop 图片与视频
+
+| 项目 | 边界 |
+| --- | --- |
+| 明确启用后才发现 | 仅 Windows；用户在外观面板明确开启 `workshopEnabled: true` 后，才自动发现 Steam 并扫描已下载的 Workshop。默认 `false`，不做 Steam 探测、Workshop 扫描或媒体读取 |
+| 扫描与预览 | Steam 注册表查询与本地库扫描异步执行；目录按批检查，不访问 UNC 路径。面板按需加载预览，最多并发请求 3 张工坊缩略图 |
+| 图片与视频校验 | 图片仅接受通过校验的 JPG、PNG、静态 WebP；视频沿用 MP4、WebM、MOV、MKV 格式校验。不支持 Scene、Web、Application 壁纸 |
+| 原文件与失效回退 | 只读引用 Steam 原文件，不复制到 Woodfish 素材库，也不删除 Steam 原文件；文件消失时临时回退默认背景，保留已存选择，不将回退结果写回设置 |
+| 视频体积与性能 | Workshop 视频从磁盘流式引用，不设 Workshop 文件大小上限；上节手动导入的 **216 MiB** 上限保持不变。容器格式通过校验不保证可解码，播放能力与开销取决于宿主编解码器、视频编码和分辨率 |
 
 ## 一直生效：自动恢复
 
@@ -135,7 +145,7 @@ VS Code 一侧在 1.144 的测试版里实测：工作台的 CSP 带 `require-tr
 | --- | --- |
 | 关闭窗口 | `CloseMainWindow` 只会把窗口缩到托盘，全部进程继续运行。要重启只能结束进程树（`taskkill /T /F`），需先征得用户同意 |
 | 后台任务 | `~/.codex/packages/app-server-daemon/.../codex.exe` 是独立进程，界面进程重启时它不受影响 |
-| 带端口启动 | `Invoke-CommandInDesktopPackage -PackageFamilyName <family> -AppId App -Command cmd.exe -Args '/d /c "<wrapper.cmd>"' -PreventBreakaway` 可行，wrapper 内用 `start "" /b "<ChatGPT.exe>" --remote-debugging-port=P --remote-allow-origins=http://127.0.0.1:P`。**不需要开发者模式** |
+| 带端口启动 | `Invoke-CommandInDesktopPackage -PackageFamilyName <family> -AppId App -Command conhost.exe -Args '--headless cmd.exe /d /c "<wrapper.cmd>"' -PreventBreakaway` 让包内批处理不弹控制台；wrapper 内用 `start "" /b "<ChatGPT.exe>" --remote-debugging-port=P --remote-allow-origins=http://127.0.0.1:P`。**不需要开发者模式** |
 | 端口绑定 | 只监听 `127.0.0.1:P`，属于主进程 |
 | `DevToolsActivePort` | **Codex 不写这个文件**，包目录里那份是旧文件，不能用来判断端口。改为按主进程查监听端口，再用 `/json/version` 确认 |
 | CDP 目标 | 主窗口为 `type=page`、`url=app://-/index.html`。另有 `?initialRoute=/avatar-overlay`、`detached-window.html`、webview（`chatgpt.com`、`codex-sandbox://...`）和 iframe，全部跳过 |

@@ -150,8 +150,8 @@ export function buildLaunchScript(installation: CodexInstallation, wrapperPath: 
     'Invoke-CommandInDesktopPackage',
     `  -PackageFamilyName ${psQuote(installation.familyName)}`,
     `  -AppId ${psQuote(installation.appId)}`,
-    "  -Command 'cmd.exe'",
-    `  -Args ${psQuote(`/d /c "${wrapperPath}"`)}`,
+    "  -Command 'conhost.exe'",
+    `  -Args ${psQuote(`--headless cmd.exe /d /c "${wrapperPath}"`)}`,
     '  -PreventBreakaway',
   ].join(' `\n');
 }
