@@ -233,8 +233,8 @@ describe('background binding answers', () => {
     },
   });
 
-  it('uploads, lists, reads and removes pictures', () => {
-    const upload = answerBackgroundRequest(store(), {
+  it('uploads, lists, reads and removes pictures', async () => {
+    const upload = await answerBackgroundRequest(store(), {
       type: 'upload',
       nonce: 'n-1',
       name: 'sky',
@@ -242,18 +242,22 @@ describe('background binding answers', () => {
     });
     expect(upload?.reply.ok).toBe(true);
     const id = upload?.reply.ok ? upload.reply.id : '';
-    expect(answerBackgroundRequest(store(), { type: 'list', nonce: 'n-2' })?.reply).toEqual({
-      ok: true,
-      entries: [{ id, name: 'sky' }],
-    });
-    const got = answerBackgroundRequest(store(), { type: 'get', nonce: 'n-3', id });
-    expect(got?.reply).toMatchObject({ ok: true, type: 'image/png' });
-    expect(answerBackgroundRequest(store(), { type: 'remove', nonce: 'n-4', id })?.reply).toEqual({
-      ok: true,
-    });
-    expect(answerBackgroundRequest(store(), { type: 'get', nonce: 'n-5', id })?.reply.ok).toBe(
-      false
+    expect((await answerBackgroundRequest(store(), { type: 'list', nonce: 'n-2' }))?.reply).toEqual(
+      {
+        ok: true,
+        entries: [{ id, name: 'sky' }],
+      }
     );
+    const got = await answerBackgroundRequest(store(), { type: 'get', nonce: 'n-3', id });
+    expect(got?.reply).toMatchObject({ ok: true, type: 'image/png' });
+    expect(
+      (await answerBackgroundRequest(store(), { type: 'remove', nonce: 'n-4', id }))?.reply
+    ).toEqual({
+      ok: true,
+    });
+    expect(
+      (await answerBackgroundRequest(store(), { type: 'get', nonce: 'n-5', id }))?.reply.ok
+    ).toBe(false);
   });
 
   it('lists a large video without exposing its bytes through the image binding', async () => {
@@ -261,27 +265,33 @@ describe('background binding answers', () => {
     fs.writeFileSync(file, Buffer.from('\x00\x00\x00\x10ftypmp42\x00\x00\x00\x00'));
     fs.truncateSync(file, 45 * 1024 * 1024);
     const { id } = await saveBackgroundVideo(paths, file, 'loop.mp4');
-    expect(answerBackgroundRequest(store(), { type: 'list', nonce: 'video-list' })?.reply).toEqual({
+    expect(
+      (await answerBackgroundRequest(store(), { type: 'list', nonce: 'video-list' }))?.reply
+    ).toEqual({
       ok: true,
       entries: [{ id, name: 'loop.mp4', video: true }],
     });
-    const loaded = answerBackgroundRequest(store(), { type: 'get', nonce: 'video-get', id })?.reply;
+    const loaded = (await answerBackgroundRequest(store(), { type: 'get', nonce: 'video-get', id }))
+      ?.reply;
     expect(loaded?.ok).toBe(false);
     const saved = findBackgroundVideo(paths, id);
     expect(saved?.type).toBe('video/mp4');
     expect(saved && fs.statSync(saved.file).size).toBe(45 * 1024 * 1024);
   });
 
-  it('ignores malformed requests and refuses bad data', () => {
-    expect(answerBackgroundRequest(store(), { type: 'list' })).toBeNull();
-    expect(answerBackgroundRequest(store(), { type: 'list', nonce: '<script>' })).toBeNull();
+  it('ignores malformed requests and refuses bad data', async () => {
+    expect(await answerBackgroundRequest(store(), { type: 'list' })).toBeNull();
+    expect(await answerBackgroundRequest(store(), { type: 'list', nonce: '<script>' })).toBeNull();
     expect(
-      answerBackgroundRequest(store(), { type: 'upload', nonce: 'a', data: '!!' })?.reply
+      (await answerBackgroundRequest(store(), { type: 'upload', nonce: 'a', data: '!!' }))?.reply
     ).toEqual({ ok: false, error: '图片数据无效' });
     expect(
-      answerBackgroundRequest(store(), { type: 'get', nonce: 'a', id: '../codex' })?.reply.ok
+      (await answerBackgroundRequest(store(), { type: 'get', nonce: 'a', id: '../codex' }))?.reply
+        .ok
     ).toBe(false);
-    expect(answerBackgroundRequest(store(), { type: 'eval', nonce: 'a' })?.reply.ok).toBe(false);
+    expect((await answerBackgroundRequest(store(), { type: 'eval', nonce: 'a' }))?.reply.ok).toBe(
+      false
+    );
   });
 });
 

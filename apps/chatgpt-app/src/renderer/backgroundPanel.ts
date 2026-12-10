@@ -123,23 +123,37 @@ function buildWorkshopSection(
     status,
   ]);
   const urls = new Set<string>();
+  const pending: { preview: HTMLElement; id: string; request: number }[] = [];
+  let loading = 0;
   let enabled = false;
   let disposed = false;
   let revision = 0;
   const active = (request: number): boolean => !disposed && enabled && revision === request;
 
   async function paintThumbnail(preview: HTMLElement, id: string, request: number): Promise<void> {
-    if (!active(request)) return;
+    if (!active(request) || !tiles.contains(preview)) return;
     try {
       // Previews are optional. Never read the full wallpaper just to paint its tile.
       const blob = await store.getThumbnail?.(id);
-      if (!blob || !active(request)) return;
+      if (!blob || !active(request) || !tiles.contains(preview)) return;
       const url = URL.createObjectURL(blob);
       urls.add(url);
       preview.style.backgroundImage = `url("${url}")`;
       preview.textContent = '';
     } catch {
       // Keep the image/video label when its preview is missing or unreadable.
+    }
+  }
+
+  function loadThumbnails(): void {
+    while (loading < 3 && pending.length) {
+      const { preview, id, request } = pending.shift()!;
+      if (!active(request) || !tiles.contains(preview)) continue;
+      loading++;
+      void paintThumbnail(preview, id, request).finally(() => {
+        loading--;
+        loadThumbnails();
+      });
     }
   }
 
@@ -152,12 +166,14 @@ function buildWorkshopSection(
               continue;
             observer?.unobserve(target);
             const id = target.dataset.woodfishWorkshopPreview;
-            if (id) void paintThumbnail(target, id, revision);
+            if (id) pending.push({ preview: target, id, request: revision });
           }
+          loadThumbnails();
         });
 
   function clearGallery(): void {
     observer?.disconnect();
+    pending.length = 0;
     tiles.replaceChildren();
     status.textContent = '';
     for (const url of urls) URL.revokeObjectURL(url);
@@ -187,9 +203,10 @@ function buildWorkshopSection(
           )
         );
         if (observer) observer.observe(preview);
-        else void paintThumbnail(preview, id, request);
+        else pending.push({ preview, id, request });
       }
       tiles.replaceChildren(fragment);
+      loadThumbnails();
       sync();
     } catch {
       if (active(request)) status.textContent = '无法读取本地工坊壁纸';

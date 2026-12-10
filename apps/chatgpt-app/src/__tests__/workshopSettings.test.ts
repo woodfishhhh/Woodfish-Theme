@@ -7,6 +7,8 @@ import {
   isWorkshopBackgroundId,
   normalizeCodexSettings,
 } from '../settings';
+import { buildBackgroundSection } from '../renderer/backgroundPanel';
+import { readLook } from '../renderer/panelDom';
 
 describe('Workshop settings', () => {
   const id = 'we-1234567890';
@@ -107,4 +109,51 @@ describe('Workshop settings', () => {
       expect(composeCodexCoreView(settings, {}).background.image).toBe(backgroundImage);
     }
   );
+});
+
+it('limits Workshop thumbnails to three in flight and drops queued work after opt-out', async () => {
+  const release: Array<(result: Blob | null) => void> = [];
+  const getThumbnail = jest.fn(() => new Promise<Blob | null>((resolve) => release.push(resolve)));
+  let enabled = true;
+  const section = buildBackgroundSection(readLook(document.createElement('div')), {
+    image: () => CODEX_DEFAULT_BACKGROUND_ID,
+    choose: () => undefined,
+    workshopEnabled: () => enabled,
+    setWorkshopEnabled: (next) => (enabled = next),
+    pauseVideoWhenUnfocused: () => true,
+    setPauseVideoWhenUnfocused: () => undefined,
+    store: {
+      canSave: true,
+      get: async () => new Blob(),
+      list: async () => [],
+      listWorkshop: async () =>
+        Array.from({ length: 8 }, (_, index) => ({
+          id: 'we-' + index,
+          name: 'Image ' + index,
+          kind: 'image' as const,
+        })),
+      getThumbnail,
+      upload: async () => '',
+      remove: async () => undefined,
+      reply: () => undefined,
+      dispose: () => undefined,
+    },
+  });
+  try {
+    section.sync();
+    await Promise.resolve();
+    expect(getThumbnail).toHaveBeenCalledTimes(3);
+    release.shift()!(null);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(getThumbnail).toHaveBeenCalledTimes(4);
+    enabled = false;
+    section.sync();
+    release.splice(0).forEach((finish) => finish(null));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(getThumbnail).toHaveBeenCalledTimes(4);
+  } finally {
+    section.dispose();
+  }
 });

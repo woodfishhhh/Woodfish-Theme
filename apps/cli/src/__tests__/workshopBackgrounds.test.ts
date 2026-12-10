@@ -56,7 +56,57 @@ function gifWithFrames(width: number, height: number, count: number): Buffer {
   return Buffer.concat([header, ...Array<Buffer>(count).fill(frame), Buffer.from([0x3b])]);
 }
 
-it('discovers Windows-style Steam library manifests and serves only original image/video media', () => {
+it('shares concurrent list requests, yields during disk scanning, and returns all batches', async () => {
+  for (let id = 1; id <= 25; id++) {
+    const dir = project(String(id), { type: 'image', file: 'still' });
+    fs.writeFileSync(path.join(dir, 'still'), PNG);
+  }
+  const discover = jest.fn(() => [steam]);
+  const store = createWorkshopBackgrounds(discover);
+  const completed = jest.fn();
+  const listing = store.list().then(completed);
+  const next = store.list();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(completed).not.toHaveBeenCalled();
+  await listing;
+  expect(await next).toHaveLength(25);
+  expect(discover).toHaveBeenCalledTimes(1);
+});
+
+it('can restore a selected item without opening the Workshop listing', async () => {
+  const folder = project('1', { type: 'image', file: 'still' });
+  fs.writeFileSync(path.join(folder, 'still'), PNG);
+  const opendir = jest.spyOn(fs.promises, 'opendir');
+  try {
+    expect((await workshop.image('we-1'))?.data).toEqual(PNG);
+    expect(opendir).not.toHaveBeenCalled();
+  } finally {
+    opendir.mockRestore();
+  }
+});
+
+it('never resolves UNC Steam roots or UNC entries read from libraryfolders.vdf', async () => {
+  const steamapps = path.join(steam, 'steamapps');
+  fs.mkdirSync(steamapps, { recursive: true });
+  // NUL ensures even a regression cannot attempt real network I/O.
+  const root = '\\\\server\0\\steam';
+  const library = '//server\0/workshop';
+  fs.writeFileSync(path.join(steamapps, 'libraryfolders.vdf'), '"path" "' + library + '"');
+  const native = jest.spyOn(fs.realpath, 'native');
+  let createStore!: typeof createWorkshopBackgrounds;
+  try {
+    jest.isolateModules(() => {
+      createStore = jest.requireActual('../codex/workshopBackgrounds').createWorkshopBackgrounds;
+    });
+    expect(await createStore(() => [root, steam]).list()).toEqual([]);
+    expect(native).toHaveBeenCalled();
+    expect(native.mock.calls.every(([file]) => !String(file).includes('server'))).toBe(true);
+  } finally {
+    native.mockRestore();
+  }
+});
+
+it('discovers Windows-style Steam library manifests and serves only original image/video media', async () => {
   const library = path.join(temp, 'alternate');
   const steamapps = path.join(steam, 'steamapps');
   fs.mkdirSync(steamapps, { recursive: true });
@@ -90,32 +140,32 @@ it('discovers Windows-style Steam library manifests and serves only original ima
     fs.writeFileSync(path.join(dir, 'preview.gif'), GIF);
   }
 
-  expect(workshop.list()).toEqual([
+  expect(await workshop.list()).toEqual([
     { id: 'we-2', name: 'Art', kind: 'image' },
     { id: 'we-1', name: 'Clip', kind: 'video', video: true },
   ]);
-  expect(workshop.video('we-1')).toEqual({
+  expect(await workshop.video('we-1')).toEqual({
     file: fs.realpathSync.native(videoFile),
     type: 'video/mp4',
   });
   expect(fs.statSync(videoFile).size).toBe(videoSize);
-  expect(workshop.image('we-1')).toBeNull();
-  expect(workshop.video('we-2')).toBeNull();
-  expect(workshop.image('we-2')).toEqual({ data: PNG, type: 'image/png' });
-  expect(workshop.preview('we-2')).toEqual({ data: GIF, type: 'image/gif' });
-  expect(workshop.preview('we-3')).toBeNull();
-  expect(workshop.image('we-invalid')).toBeNull();
+  expect(await workshop.image('we-1')).toBeNull();
+  expect(await workshop.video('we-2')).toBeNull();
+  expect(await workshop.image('we-2')).toEqual({ data: PNG, type: 'image/png' });
+  expect(await workshop.preview('we-2')).toEqual({ data: GIF, type: 'image/gif' });
+  expect(await workshop.preview('we-3')).toBeNull();
+  expect(await workshop.image('we-invalid')).toBeNull();
 
   fs.rmSync(videoFile);
   fs.rmSync(stillFile);
   fs.rmSync(previewFile);
-  expect(workshop.video('we-1')).toBeNull();
-  expect(workshop.image('we-2')).toBeNull();
-  expect(workshop.preview('we-2')).toBeNull();
-  expect(workshop.list()).toEqual([]);
+  expect(await workshop.video('we-1')).toBeNull();
+  expect(await workshop.image('we-2')).toBeNull();
+  expect(await workshop.preview('we-2')).toBeNull();
+  expect(await workshop.list()).toEqual([]);
 });
 
-it('bounds Steam and Workshop manifests and revalidates cached project manifests', () => {
+it('bounds Steam and Workshop manifests and revalidates cached project manifests', async () => {
   const folder = project('1', { type: 'image', file: 'still' });
   fs.writeFileSync(path.join(folder, 'still'), PNG);
   const file = path.join(folder, 'project.json');
@@ -130,41 +180,41 @@ it('bounds Steam and Workshop manifests and revalidates cached project manifests
     `"path" "${secondary.replace(/\\/g, '\\\\')}"`.padEnd(1024 * 1024 + 1, ' ')
   );
 
-  expect(workshop.list().map(({ id }) => id)).toEqual(['we-1']);
-  expect(workshop.image('we-1')?.data).toEqual(PNG);
+  expect((await workshop.list()).map(({ id }) => id)).toEqual(['we-1']);
+  expect((await workshop.image('we-1'))?.data).toEqual(PNG);
   fs.appendFileSync(file, ' ');
-  expect(workshop.image('we-1')).toBeNull();
+  expect(await workshop.image('we-1')).toBeNull();
   fs.writeFileSync(file, '[]');
-  expect(workshop.image('we-1')).toBeNull();
+  expect(await workshop.image('we-1')).toBeNull();
   fs.rmSync(file);
-  expect(workshop.image('we-1')).toBeNull();
-  expect(workshop.list()).toEqual([]);
+  expect(await workshop.image('we-1')).toBeNull();
+  expect(await workshop.list()).toEqual([]);
 });
 
-it('sniffs original video content and does not fall back to an image preview', () => {
+it('sniffs original video content and does not fall back to an image preview', async () => {
   const dir = project('1', { type: 'video', file: 'clip.mp4', preview: 'preview' });
   fs.writeFileSync(path.join(dir, 'clip.mp4'), PNG);
   fs.writeFileSync(path.join(dir, 'preview'), WEBP);
-  expect(workshop.video('we-1')).toBeNull();
-  expect(workshop.image('we-1')).toBeNull();
-  expect(workshop.preview('we-1')).toEqual({ data: WEBP, type: 'image/webp' });
+  expect(await workshop.video('we-1')).toBeNull();
+  expect(await workshop.image('we-1')).toBeNull();
+  expect(await workshop.preview('we-1')).toEqual({ data: WEBP, type: 'image/webp' });
 });
 
-it('bounds image and preview bytes, pixels and animation', () => {
+it('bounds image and preview bytes, pixels and animation', async () => {
   const dir = project('1', { type: 'image', file: 'image', preview: 'preview' });
   const image = path.join(dir, 'image');
   const preview = path.join(dir, 'preview');
   fs.writeFileSync(image, PNG);
   fs.writeFileSync(preview, gifWithFrames(1024, 1024, 64));
-  expect(workshop.preview('we-1')?.type).toBe('image/gif');
-  expect(workshop.image('we-1')?.type).toBe('image/png');
+  expect((await workshop.preview('we-1'))?.type).toBe('image/gif');
+  expect((await workshop.image('we-1'))?.type).toBe('image/png');
 
   const oversizedPng = Buffer.from(PNG);
   oversizedPng.writeUInt32BE(5000, 16);
   oversizedPng.writeUInt32BE(5000, 20);
   for (const data of [GIF, APNG, ANIMATED_WEBP, oversizedPng, PNG.subarray(0, -1)]) {
     fs.writeFileSync(image, data);
-    expect(workshop.image('we-1')).toBeNull();
+    expect(await workshop.image('we-1')).toBeNull();
   }
   for (const data of [
     gifWithFrames(2, 2, 301),
@@ -175,7 +225,7 @@ it('bounds image and preview bytes, pixels and animation', () => {
     oversizedPng,
   ]) {
     fs.writeFileSync(preview, data);
-    expect(workshop.preview('we-1')).toBeNull();
+    expect(await workshop.preview('we-1')).toBeNull();
   }
   for (const [file, read] of [
     [image, workshop.image],
@@ -183,11 +233,11 @@ it('bounds image and preview bytes, pixels and animation', () => {
   ] as const) {
     fs.writeFileSync(file, PNG);
     fs.truncateSync(file, BACKGROUND_IMAGE_LIMITS.maxStoredBytes + 1);
-    expect(read('we-1')).toBeNull();
+    expect(await read('we-1')).toBeNull();
   }
 });
 
-it('rejects path traversal, absolute paths, streams, and links outside the item', () => {
+it('rejects path traversal, absolute paths, streams, and links outside the item', async () => {
   const source = project('1', { type: 'image', file: 'original' });
   const original = path.join(source, 'original');
   fs.writeFileSync(original, PNG);
@@ -202,55 +252,55 @@ it('rejects path traversal, absolute paths, streams, and links outside the item'
   directoryLink(source, path.join(safe, 'linked'));
   directoryLink(source, path.join(path.dirname(source), '4'));
 
-  expect(workshop.list().map(({ id }) => id)).toEqual(['we-1', 'we-3']);
-  expect(workshop.preview('we-3')).toBeNull();
-  expect(workshop.image('we-2')).toBeNull();
-  expect(workshop.image('we-4')).toBeNull();
+  expect((await workshop.list()).map(({ id }) => id)).toEqual(['we-1', 'we-3']);
+  expect(await workshop.preview('we-3')).toBeNull();
+  expect(await workshop.image('we-2')).toBeNull();
+  expect(await workshop.image('we-4')).toBeNull();
 });
 
-it('rejects linked library and Workshop ancestors before discovery', () => {
+it('rejects linked library and Workshop ancestors before discovery', async () => {
   const outside = path.join(temp, 'outside');
   const folder = project('1', { type: 'image', file: 'original' }, outside);
   fs.writeFileSync(path.join(folder, 'original'), PNG);
   const alias = path.join(temp, 'alias');
   directoryLink(outside, alias);
-  expect(createWorkshopBackgrounds(() => [alias]).list()).toEqual([]);
+  expect(await createWorkshopBackgrounds(() => [alias]).list()).toEqual([]);
 
   fs.mkdirSync(path.join(steam, 'steamapps'), { recursive: true });
   directoryLink(
     path.join(outside, 'steamapps', 'workshop'),
     path.join(steam, 'steamapps', 'workshop')
   );
-  expect(workshop.list()).toEqual([]);
+  expect(await workshop.list()).toEqual([]);
 });
 
 it.each(['item', 'Workshop root', 'Steam root'])(
   'rejects a cached %s replaced by a link',
-  (level) => {
+  async (level) => {
     const folder = project('1', { type: 'image', file: 'original', preview: 'original' });
     fs.writeFileSync(path.join(folder, 'original'), PNG);
-    expect(workshop.list()).toHaveLength(1);
+    expect(await workshop.list()).toHaveLength(1);
     const dir =
       level === 'item' ? folder : level === 'Workshop root' ? path.dirname(folder) : steam;
     const moved = path.join(temp, 'moved');
     fs.renameSync(dir, moved);
     directoryLink(moved, dir);
-    expect(workshop.image('we-1')).toBeNull();
-    expect(workshop.preview('we-1')).toBeNull();
-    expect(workshop.list()).toEqual([]);
+    expect(await workshop.image('we-1')).toBeNull();
+    expect(await workshop.preview('we-1')).toBeNull();
+    expect(await workshop.list()).toEqual([]);
   }
 );
 
 it.each(['darwin', 'linux'])(
   'skips automatic discovery on %s, but honors injected roots',
-  (platform) => {
+  async (platform) => {
     const folder = project('1', { type: 'image', file: 'original' });
     fs.writeFileSync(path.join(folder, 'original'), PNG);
     const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
     Object.defineProperty(process, 'platform', { ...original, value: platform });
     try {
-      expect(createWorkshopBackgrounds().list()).toEqual([]);
-      expect(workshop.list()).toHaveLength(1);
+      expect(await createWorkshopBackgrounds().list()).toEqual([]);
+      expect(await workshop.list()).toHaveLength(1);
     } finally {
       Object.defineProperty(process, 'platform', original);
     }

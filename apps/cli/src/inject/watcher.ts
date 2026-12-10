@@ -71,13 +71,16 @@ const MAX_BACKGROUND_PAYLOAD = Math.ceil(BACKGROUND_IMAGE_LIMITS.maxStoredBytes 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const NONCE = /^[A-Za-z0-9-]{1,64}$/;
 
+type MaybePromise<T> = T | Promise<T>;
+type BackgroundPicture = { type: string; data: Buffer };
+
 export interface WatcherBackgrounds {
   list: () => CodexBackgroundEntry[];
-  listWorkshop?: () => CodexWorkshopEntry[];
+  listWorkshop?: () => MaybePromise<CodexWorkshopEntry[]>;
   workshopEnabled?: () => boolean;
-  workshopPreview?: (id: string) => { type: string; data: Buffer } | null;
-  get: (id: string) => { type: string; data: Buffer } | null;
-  video?: (id: string) => { type: string; file: string } | null;
+  workshopPreview?: (id: string) => MaybePromise<BackgroundPicture | null>;
+  get: (id: string) => MaybePromise<BackgroundPicture | null>;
+  video?: (id: string) => MaybePromise<{ type: string; file: string } | null>;
   save: (name: string, data: Buffer) => string;
   saveVideo?: (name: string, file: string) => Promise<string>;
   getThumbnail?: (id: string) => Buffer | null;
@@ -85,10 +88,10 @@ export interface WatcherBackgrounds {
   remove: (id: string) => void;
 }
 
-export function answerBackgroundRequest(
+export async function answerBackgroundRequest(
   store: WatcherBackgrounds,
   request: unknown
-): { nonce: string; reply: CodexBackgroundReply } | null {
+): Promise<{ nonce: string; reply: CodexBackgroundReply } | null> {
   if (!request || typeof request !== 'object') return null;
   const { type, nonce, id, name, data } = request as Record<string, unknown>;
   if (typeof nonce !== 'string' || !NONCE.test(nonce)) return null;
@@ -97,20 +100,24 @@ export function answerBackgroundRequest(
     reply: { ok: false, error },
   });
   try {
+    const workshopEnabled = (): boolean => store.workshopEnabled?.() === true;
     if (type === 'list-workshop') {
+      const entries = workshopEnabled() ? ((await store.listWorkshop?.()) ?? []) : [];
       return {
         nonce,
         reply: {
           ok: true,
-          workshop: store.workshopEnabled?.() === true ? (store.listWorkshop?.() ?? []) : [],
+          workshop: workshopEnabled() ? entries : [],
         },
       };
     }
-    if (typeof id === 'string' && isWorkshopBackgroundId(id)) {
-      if (store.workshopEnabled?.() !== true) return fail('创意工坊未启用');
+    const isWorkshop = typeof id === 'string' && isWorkshopBackgroundId(id);
+    if (isWorkshop) {
+      if (!workshopEnabled()) return fail('创意工坊未启用');
       if (type === 'remove' || type === 'save-thumbnail') return fail('工坊素材仅供只读引用');
       if (type === 'get-thumbnail') {
-        const pic = store.workshopPreview?.(id);
+        const pic = await store.workshopPreview?.(id);
+        if (!workshopEnabled()) return fail('创意工坊未启用');
         return {
           nonce,
           reply: { ok: true, ...(pic && { type: pic.type, data: pic.data.toString('base64') }) },
@@ -129,7 +136,8 @@ export function answerBackgroundRequest(
       };
     }
     if (type === 'get') {
-      const pic = isCodexBackgroundId(id) ? store.get(id) : null;
+      const pic = isCodexBackgroundId(id) ? await store.get(id) : null;
+      if (isWorkshop && !workshopEnabled()) return fail('创意工坊未启用');
       return pic
         ? { nonce, reply: { ok: true, type: pic.type, data: pic.data.toString('base64') } }
         : fail('找不到这个背景');
@@ -257,34 +265,36 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
 
   async function checkVideoGpu(): Promise<void> {
     if (stopped || connection.isClosed || !options.backgrounds || checkingGpu) return;
+    const backgrounds = options.backgrounds;
     const backgroundId = snapshot.settings.backgroundImage;
-    const checkKey = `${backgroundId}:${snapshot.settings.workshopEnabled}`;
-    if (checkKey !== checkedBackgroundId) {
-      watchingVideo = isWorkshopBackgroundId(backgroundId)
-        ? options.backgrounds.workshopEnabled?.() === true &&
-          !!options.backgrounds.video?.(backgroundId)
-        : options.backgrounds.list().some((entry) => entry.id === backgroundId && entry.video);
-      checkedBackgroundId = checkKey;
-      lastGpuCrashCount = undefined;
-    }
-    if (
-      !watchingVideo ||
-      (isWorkshopBackgroundId(backgroundId) && options.backgrounds.workshopEnabled?.() !== true)
-    )
-      return;
-
+    const workshopEnabled = snapshot.settings.workshopEnabled;
+    const checkKey = `${backgroundId}:${workshopEnabled}`;
+    const stillSelected = (): boolean =>
+      !stopped &&
+      !connection.isClosed &&
+      snapshot.settings.backgroundImage === backgroundId &&
+      snapshot.settings.workshopEnabled === workshopEnabled;
     checkingGpu = true;
     try {
+      if (checkKey !== checkedBackgroundId) {
+        const isVideo = isWorkshopBackgroundId(backgroundId)
+          ? backgrounds.workshopEnabled?.() === true && !!(await backgrounds.video?.(backgroundId))
+          : backgrounds.list().some((entry) => entry.id === backgroundId && entry.video);
+        if (!stillSelected()) return;
+        watchingVideo = isVideo;
+        checkedBackgroundId = checkKey;
+        lastGpuCrashCount = undefined;
+      }
+      if (
+        !watchingVideo ||
+        (isWorkshopBackgroundId(backgroundId) && backgrounds.workshopEnabled?.() !== true)
+      )
+        return;
       const info = (await connection.send('SystemInfo.getInfo')) as {
         gpu?: { auxAttributes?: { processCrashCount?: number } };
       };
       const count = info.gpu?.auxAttributes?.processCrashCount;
-      if (
-        stopped ||
-        snapshot.settings.backgroundImage !== backgroundId ||
-        typeof count !== 'number'
-      )
-        return;
+      if (!stillSelected() || typeof count !== 'number') return;
       const previous = lastGpuCrashCount;
       lastGpuCrashCount = count;
       if (previous === undefined || count <= previous) return;
@@ -370,7 +380,7 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
       return { ok: false, error: '创意工坊未启用' };
     }
     if (req.type === 'get' && isCodexBackgroundId(req.id)) {
-      const video = store.video?.(req.id);
+      const video = await store.video?.(req.id);
       if (video) {
         await withBackgroundFile(sessionId, nonce, (objectId) => {
           if (isWorkshopBackgroundId(req.id as string) && store.workshopEnabled?.() !== true) {
@@ -405,7 +415,7 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
         uploadingVideo = false;
       }
     }
-    return answerBackgroundRequest(store, req)?.reply;
+    return (await answerBackgroundRequest(store, req))?.reply;
   }
 
   async function onBackgroundBinding(sessionId: string, payload: unknown): Promise<void> {

@@ -359,9 +359,9 @@ describe('answerBackgroundRequest Workshop access', () => {
 
   it.each([false, undefined])(
     'returns an empty Workshop list without scanning when enabled is %s',
-    (enabled) => {
+    async (enabled) => {
       const store = makeStore(enabled);
-      expect(answerBackgroundRequest(store, { type: 'list-workshop', nonce })).toEqual({
+      expect(await answerBackgroundRequest(store, { type: 'list-workshop', nonce })).toEqual({
         nonce,
         reply: { ok: true, workshop: [] },
       });
@@ -371,10 +371,12 @@ describe('answerBackgroundRequest Workshop access', () => {
 
   it.each(['get', 'get-thumbnail', 'remove', 'save-thumbnail'])(
     'rejects disabled Workshop %s before touching any media method',
-    (type) => {
+    async (type) => {
       for (const enabled of [false, undefined]) {
         const store = makeStore(enabled);
-        expect(answerBackgroundRequest(store, { type, nonce, id, data: 'cHJldmlldw==' })).toEqual({
+        expect(
+          await answerBackgroundRequest(store, { type, nonce, id, data: 'cHJldmlldw==' })
+        ).toEqual({
           nonce,
           reply: { ok: false, error: '创意工坊未启用' },
         });
@@ -383,27 +385,40 @@ describe('answerBackgroundRequest Workshop access', () => {
     }
   );
 
-  it('lists enabled Workshop entries and fetches the selected image', () => {
+  it('lists enabled Workshop entries and fetches the selected image', async () => {
     const store = makeStore(true);
-    expect(answerBackgroundRequest(store, { type: 'list-workshop', nonce })).toEqual({
+    expect(await answerBackgroundRequest(store, { type: 'list-workshop', nonce })).toEqual({
       nonce,
       reply: { ok: true, workshop: entries },
     });
     expect(store.listWorkshop).toHaveBeenCalledTimes(1);
-    expect(answerBackgroundRequest(store, { type: 'get', nonce, id })).toEqual({
+    expect(await answerBackgroundRequest(store, { type: 'get', nonce, id })).toEqual({
       nonce,
       reply: { ok: true, type: 'image/webp', data: Buffer.from('image').toString('base64') },
     });
     expect(store.get).toHaveBeenCalledWith(id);
   });
 
+  it('does not publish a scan that finishes after Workshop is turned off', async () => {
+    const store = makeStore(true);
+    let finish!: (value: typeof entries) => void;
+    const listWorkshop = () => new Promise<typeof entries>((resolve) => (finish = resolve));
+    const pending = answerBackgroundRequest(
+      { ...store, listWorkshop },
+      { type: 'list-workshop', nonce }
+    );
+    store.workshopEnabled!.mockReturnValue(false);
+    finish(entries);
+    expect(await pending).toEqual({ nonce, reply: { ok: true, workshop: [] } });
+  });
+
   it.each(['image/png', 'image/jpeg', 'image/webp'])(
     'preserves %s Workshop preview MIME without using local thumbnails',
-    (type) => {
+    async (type) => {
       const store = makeStore(true);
       const data = Buffer.from('workshop-preview');
       store.workshopPreview.mockReturnValue({ type, data });
-      expect(answerBackgroundRequest(store, { type: 'get-thumbnail', nonce, id })).toEqual({
+      expect(await answerBackgroundRequest(store, { type: 'get-thumbnail', nonce, id })).toEqual({
         nonce,
         reply: { ok: true, type, data: data.toString('base64') },
       });
@@ -415,9 +430,11 @@ describe('answerBackgroundRequest Workshop access', () => {
 
   it.each(['remove', 'save-thumbnail'])(
     'rejects enabled Workshop %s as read-only without mutation',
-    (type) => {
+    async (type) => {
       const store = makeStore(true);
-      expect(answerBackgroundRequest(store, { type, nonce, id, data: 'cHJldmlldw==' })).toEqual({
+      expect(
+        await answerBackgroundRequest(store, { type, nonce, id, data: 'cHJldmlldw==' })
+      ).toEqual({
         nonce,
         reply: { ok: false, error: '工坊素材仅供只读引用' },
       });

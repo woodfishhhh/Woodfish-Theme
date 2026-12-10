@@ -15,7 +15,8 @@ import {
   decideDaemonAction,
 } from '../commands/autostart';
 import { codexEffectsScript } from '../codex/effects';
-import { startCodexWithPort } from '../commands/inject';
+import { runWatcher, startCodexWithPort } from '../commands/inject';
+import * as watcherModule from '../inject/watcher';
 import {
   USERSCRIPT_KEY,
   buildUserScript,
@@ -200,6 +201,40 @@ it('sets Windows background rendering at launch from the pause setting regardles
   await expectFlags('caiyun', false, true);
   expect(await run(['codex', 'background', 'clear'], { io, context })).toBe(0);
   await expectFlags(saved.codex.backgroundImage, false, true);
+});
+
+it.each(['discover', 'inspect'] as const)('continues injecting when %s fails', async (stage) => {
+  const io = memoryIo();
+  const platform = fakePlatform({
+    [stage]: () => {
+      throw new Error('transient Windows probe error');
+    },
+  });
+  const watcher = jest.spyOn(watcherModule, 'startWatcher').mockResolvedValue({
+    pages: () => 1,
+    refresh: async () => undefined,
+    reload: async () => undefined,
+    stop: async () => undefined,
+    closed: Promise.resolve(),
+  });
+  try {
+    await runWatcher(
+      { paths, platform: () => platform, io, cliPath: '', nodePath: '' },
+      12345,
+      io.out
+    );
+    expect(watcher).toHaveBeenCalledWith(
+      expect.objectContaining({ keepBackgroundRendering: false })
+    );
+    expect(io.output).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('transient Windows probe error'),
+        expect.stringContaining('已注入 1 个窗口'),
+      ])
+    );
+  } finally {
+    watcher.mockRestore();
+  }
 });
 
 describe('run', () => {

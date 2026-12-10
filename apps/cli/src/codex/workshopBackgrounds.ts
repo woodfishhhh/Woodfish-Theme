@@ -1,6 +1,8 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
 import * as path from 'node:path';
+import { promisify } from 'node:util';
 import {
   BackgroundVideoType,
   CodexWorkshopEntry,
@@ -16,29 +18,35 @@ const VIDEO_HEAD_BYTES = 4096;
 const IMAGE_MAX_PIXELS = 16 * 1024 * 1024;
 const GIF_MAX_FRAMES = 300;
 const GIF_MAX_TOTAL_PIXELS = 64 * 1024 * 1024;
+const SCAN_BATCH_SIZE = 8;
+const execFileAsync = promisify(execFile);
+const realpathNative = promisify(fs.realpath.native);
 
 type WorkshopImage = { data: Buffer; type: string };
 type WorkshopProject = { entry: CodexWorkshopEntry; folder: string };
 type ProjectManifest = { kind: 'image' | 'video'; file: unknown; preview: unknown; title: unknown };
 
 interface WorkshopBackgrounds {
-  list(): CodexWorkshopEntry[];
-  video(id: string): { file: string; type: BackgroundVideoType } | null;
-  image(id: string): WorkshopImage | null;
-  preview(id: string): WorkshopImage | null;
+  list(): Promise<CodexWorkshopEntry[]>;
+  video(id: string): Promise<{ file: string; type: BackgroundVideoType } | null>;
+  image(id: string): Promise<WorkshopImage | null>;
+  preview(id: string): Promise<WorkshopImage | null>;
 }
 
-function withRegularFile<T>(file: string, read: (fd: number, size: number) => T): T | null {
+async function withRegularFile<T>(
+  file: string,
+  read: (fd: FileHandle, size: number) => Promise<T>
+): Promise<T | null> {
   try {
-    const fd = fs.openSync(
+    const fd = await fs.promises.open(
       file,
       fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0) | (fs.constants.O_NOFOLLOW ?? 0)
     );
     try {
-      const stat = fs.fstatSync(fd);
-      return stat.isFile() && stat.size > 0 ? read(fd, stat.size) : null;
+      const stat = await fd.stat();
+      return stat.isFile() && stat.size > 0 ? await read(fd, stat.size) : null;
     } finally {
-      fs.closeSync(fd);
+      await fd.close();
     }
   } catch {
     // Steam can replace, remove or lock a file while updating a library.
@@ -46,61 +54,72 @@ function withRegularFile<T>(file: string, read: (fd: number, size: number) => T)
   }
 }
 
-function readUpTo(fd: number, length: number): Buffer {
+async function readUpTo(fd: FileHandle, length: number): Promise<Buffer> {
   const data = Buffer.allocUnsafe(length);
   let offset = 0;
   while (offset < length) {
-    const read = fs.readSync(fd, data, offset, length - offset, offset);
-    if (!read) break;
-    offset += read;
+    const { bytesRead } = await fd.read(data, offset, length - offset, offset);
+    if (!bytesRead) break;
+    offset += bytesRead;
   }
   return data.subarray(0, offset);
 }
 
-function readBoundedFile(file: string, maxBytes: number): Buffer | null {
-  return withRegularFile(file, (fd, size) => {
+function readBoundedFile(file: string, maxBytes: number): Promise<Buffer | null> {
+  return withRegularFile(file, async (fd, size) => {
     if (size > maxBytes) return null;
     // Read one extra byte on the same descriptor to detect growth without an unbounded read.
-    const data = readUpTo(fd, size + 1);
+    const data = await readUpTo(fd, size + 1);
     return data.length === size ? data : null;
   });
 }
 
-function steamRoots(): string[] {
+function isLocalAbsolute(root: string): boolean {
+  return path.isAbsolute(root) && !/^[\\/]{2}/.test(root);
+}
+
+async function steamRoots(): Promise<string[]> {
   if (process.platform !== 'win32') return [];
-  const defaultRoot = process.env['ProgramFiles(x86)'];
+  const programFiles = process.env['ProgramFiles(x86)'];
+  const defaultRoot =
+    programFiles && isLocalAbsolute(programFiles) ? path.join(programFiles, 'Steam') : undefined;
   let registryRoot: string | undefined;
   try {
-    const result = execFileSync(
+    const { stdout } = await execFileAsync(
       'reg.exe',
       ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath'],
-      { encoding: 'utf8', windowsHide: true, timeout: 2500, stdio: ['ignore', 'pipe', 'ignore'] }
+      { encoding: 'utf8', windowsHide: true, timeout: 2500 }
     );
-    registryRoot = /^\s*SteamPath\s+REG_SZ\s+(.+)$/m.exec(result)?.[1].trim();
+    registryRoot = /^\s*SteamPath\s+REG_SZ\s+(.+)$/m.exec(stdout)?.[1].trim();
   } catch {
     // Steam can be installed in the default folder without a per-user registry entry.
   }
-  return [registryRoot, defaultRoot && path.join(defaultRoot, 'Steam')].filter(
-    (root): root is string => typeof root === 'string' && path.isAbsolute(root)
+  return [registryRoot, defaultRoot].filter(
+    (root): root is string => typeof root === 'string' && isLocalAbsolute(root)
   );
 }
 
-function canonicalDirectory(dir: string): string | null {
+async function canonicalDirectory(dir: string): Promise<string | null> {
+  if (!isLocalAbsolute(dir)) return null;
   try {
-    const resolved = fs.realpathSync.native(dir);
+    const resolved = await realpathNative(dir);
     // Do not change the trusted root through a symlink or a junction at any ancestor.
-    return path.relative(dir, resolved) === '' && fs.lstatSync(dir).isDirectory() ? resolved : null;
+    return isLocalAbsolute(resolved) &&
+      path.relative(dir, resolved) === '' &&
+      (await fs.promises.lstat(dir)).isDirectory()
+      ? resolved
+      : null;
   } catch {
     return null;
   }
 }
 
-function canonicalChildDirectory(parent: string, name: string): string | null {
-  const child = canonicalDirectory(path.join(parent, name));
+async function canonicalChildDirectory(parent: string, name: string): Promise<string | null> {
+  const child = await canonicalDirectory(path.join(parent, name));
   return child && path.dirname(child) === parent ? child : null;
 }
 
-function containedFile(folder: string, name: unknown): string | null {
+async function containedFile(folder: string, name: unknown): Promise<string | null> {
   if (typeof name !== 'string' || !name || path.win32.isAbsolute(name)) return null;
   const segments = name.split(/[\\/]/);
   // Reject parent traversal, alternate data streams and Win32 path aliases such as `.. `.
@@ -111,40 +130,40 @@ function containedFile(folder: string, name: unknown): string | null {
   )
     return null;
   try {
-    if (canonicalDirectory(folder) !== folder) return null;
-    const file = fs.realpathSync.native(path.join(folder, ...segments));
+    if ((await canonicalDirectory(folder)) !== folder) return null;
+    const file = await realpathNative(path.join(folder, ...segments));
     // Both paths are canonical; compare their actual names even on case-sensitive Windows volumes.
     const prefix = folder.endsWith(path.sep) ? folder : folder + path.sep;
-    return file.startsWith(prefix) && fs.statSync(file).isFile() ? file : null;
+    return file.startsWith(prefix) && (await fs.promises.stat(file)).isFile() ? file : null;
   } catch {
     return null;
   }
 }
 
-function libraryFolders(roots: string[]): string[] {
+async function libraryFolders(roots: string[]): Promise<string[]> {
   const libraries = new Set<string>();
   for (const root of roots) {
-    if (!path.isAbsolute(root)) continue;
-    const library = canonicalDirectory(path.resolve(root));
+    if (!isLocalAbsolute(root)) continue;
+    const library = await canonicalDirectory(path.resolve(root));
     if (!library) continue;
     libraries.add(library);
-    const steamapps = canonicalChildDirectory(library, 'steamapps');
-    const manifest = steamapps && containedFile(steamapps, 'libraryfolders.vdf');
-    const bytes = manifest && readBoundedFile(manifest, MANIFEST_MAX_BYTES);
+    const steamapps = await canonicalChildDirectory(library, 'steamapps');
+    const manifest = steamapps && (await containedFile(steamapps, 'libraryfolders.vdf'));
+    const bytes = manifest && (await readBoundedFile(manifest, MANIFEST_MAX_BYTES));
     if (!bytes) continue;
     for (const match of bytes.toString('utf8').matchAll(/"path"\s+"((?:\\.|[^"\\])*)"/gi)) {
       const listed = match[1].replace(/\\\\/g, '\\');
-      if (!path.isAbsolute(listed)) continue;
-      const resolved = canonicalDirectory(path.resolve(listed));
+      if (!isLocalAbsolute(listed)) continue;
+      const resolved = await canonicalDirectory(path.resolve(listed));
       if (resolved) libraries.add(resolved);
     }
   }
   return [...libraries];
 }
 
-function readProjectManifest(folder: string): ProjectManifest | null {
-  const file = containedFile(folder, 'project.json');
-  const bytes = file && readBoundedFile(file, MANIFEST_MAX_BYTES);
+async function readProjectManifest(folder: string): Promise<ProjectManifest | null> {
+  const file = await containedFile(folder, 'project.json');
+  const bytes = file && (await readBoundedFile(file, MANIFEST_MAX_BYTES));
   if (!bytes) return null;
   try {
     const project: unknown = JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''));
@@ -267,9 +286,13 @@ function staticWebp(data: Buffer, width: number, height: number): boolean {
   return hasImage && at === data.length;
 }
 
-function readWorkshopImage(folder: string, name: unknown, allowGif: boolean): WorkshopImage | null {
-  const file = containedFile(folder, name);
-  const data = file && readBoundedFile(file, BACKGROUND_IMAGE_LIMITS.maxStoredBytes);
+async function readWorkshopImage(
+  folder: string,
+  name: unknown,
+  allowGif: boolean
+): Promise<WorkshopImage | null> {
+  const file = await containedFile(folder, name);
+  const data = file && (await readBoundedFile(file, BACKGROUND_IMAGE_LIMITS.maxStoredBytes));
   if (!data) return null;
   const header = data.toString('latin1', 0, 6);
   if (header === 'GIF87a' || header === 'GIF89a') {
@@ -283,75 +306,125 @@ function readWorkshopImage(folder: string, name: unknown, allowGif: boolean): Wo
   return { data, type: info.type };
 }
 
-function scanWorkshop(roots: string[]): Map<string, WorkshopProject> {
+async function workshopDirectory(library: string): Promise<string | null> {
+  let dir: string | null = library;
+  for (const child of WORKSHOP) {
+    if (!dir) return null;
+    dir = await canonicalChildDirectory(dir, child);
+  }
+  return dir;
+}
+
+async function readProject(workshop: string, item: string): Promise<WorkshopProject | null> {
+  const folder = await canonicalChildDirectory(workshop, item);
+  if (!folder) return null;
+  const manifest = await readProjectManifest(folder);
+  if (!manifest || !(await containedFile(folder, manifest.file))) return null;
+  const { kind, title } = manifest;
+  const name = typeof title === 'string' ? title.trim().slice(0, 100) || item : item;
+  return {
+    entry: { id: 'we-' + item, name, kind, ...(kind === 'video' && { video: true }) },
+    folder,
+  };
+}
+
+async function scanWorkshop(libraries: string[]): Promise<Map<string, WorkshopProject>> {
   const projects = new Map<string, WorkshopProject>();
-  for (const library of libraryFolders(roots)) {
-    const workshop = WORKSHOP.reduce<string | null>(
-      (dir, child) => (dir ? canonicalChildDirectory(dir, child) : null),
-      library
-    );
+  for (const library of libraries) {
+    const workshop = await workshopDirectory(library);
     if (!workshop) continue;
-    let items: fs.Dirent[];
+    let batch: Promise<WorkshopProject | null>[] = [];
+    const collect = async (): Promise<void> => {
+      for (const project of await Promise.all(batch)) {
+        if (project) projects.set(project.entry.id, project);
+      }
+      batch = [];
+    };
     try {
-      items = fs.readdirSync(workshop, { withFileTypes: true });
+      for await (const item of await fs.promises.opendir(workshop)) {
+        if (!item.isDirectory() || !WORKSHOP_ID.test(item.name) || projects.has('we-' + item.name))
+          continue;
+        batch.push(readProject(workshop, item.name));
+        if (batch.length === SCAN_BATCH_SIZE) await collect();
+      }
     } catch {
-      continue;
+      // The Workshop directory may disappear during an update.
     }
-    for (const item of items) {
-      if (!item.isDirectory() || !WORKSHOP_ID.test(item.name)) continue;
-      const id = `we-${item.name}`;
-      if (projects.has(id)) continue;
-      const folder = canonicalChildDirectory(workshop, item.name);
-      if (!folder) continue;
-      const manifest = readProjectManifest(folder);
-      if (!manifest || !containedFile(folder, manifest.file)) continue;
-      const { kind, title } = manifest;
-      const name = typeof title === 'string' ? title.trim().slice(0, 100) || item.name : item.name;
-      projects.set(id, {
-        entry: { id, name, kind, ...(kind === 'video' && { video: true }) },
-        folder,
-      });
-    }
+    if (batch.length) await collect();
   }
   return projects;
 }
 
-export function createWorkshopBackgrounds(discover = steamRoots): WorkshopBackgrounds {
+export function createWorkshopBackgrounds(
+  discover: () => string[] | Promise<string[]> = steamRoots
+): WorkshopBackgrounds {
   let projects: Map<string, WorkshopProject> | undefined;
-  function find(id: string): { folder: string; manifest: ProjectManifest } | null {
+  let libraries: string[] | undefined;
+  let discovering: Promise<string[]> | undefined;
+  let listing: Promise<CodexWorkshopEntry[]> | undefined;
+
+  function getLibraries(refresh: boolean): Promise<string[]> {
+    if (discovering) return discovering;
+    if (!refresh && libraries) return Promise.resolve(libraries);
+    discovering = Promise.resolve()
+      .then(discover)
+      .then(libraryFolders)
+      .then((found) => (libraries = found))
+      .finally(() => (discovering = undefined));
+    return discovering;
+  }
+
+  async function find(id: string): Promise<{ folder: string; manifest: ProjectManifest } | null> {
     if (!isWorkshopBackgroundId(id)) return null;
-    projects ??= scanWorkshop(discover());
-    const project = projects.get(id);
-    if (!project) return null;
-    const manifest = readProjectManifest(project.folder);
-    return manifest?.kind === project.entry.kind ? { folder: project.folder, manifest } : null;
+    const cached = projects?.get(id);
+    if (cached) {
+      const manifest = await readProjectManifest(cached.folder);
+      return manifest?.kind === cached.entry.kind ? { folder: cached.folder, manifest } : null;
+    }
+    if (projects) return null;
+    // Restore a saved selection without enumerating the entire Workshop on startup.
+    for (const library of await getLibraries(false)) {
+      const workshop = await workshopDirectory(library);
+      const folder = workshop && (await canonicalChildDirectory(workshop, id.slice(3)));
+      const manifest = folder && (await readProjectManifest(folder));
+      if (folder && manifest && (await containedFile(folder, manifest.file)))
+        return { folder, manifest };
+    }
+    return null;
   }
   return {
     list() {
-      projects = scanWorkshop(discover());
-      return [...projects.values()]
-        .map(({ entry }) => entry)
-        .sort((a, b) => a.name.localeCompare(b.name));
+      // Several attached settings pages can request the same scan at once.
+      listing ??= getLibraries(true)
+        .then(scanWorkshop)
+        .then((found) => {
+          projects = found;
+          return [...found.values()]
+            .map(({ entry }) => entry)
+            .sort((a, b) => a.name.localeCompare(b.name));
+        })
+        .finally(() => (listing = undefined));
+      return listing;
     },
-    video(id) {
-      const project = find(id);
+    async video(id) {
+      const project = await find(id);
       if (project?.manifest.kind !== 'video') return null;
-      const file = containedFile(project.folder, project.manifest.file);
+      const file = await containedFile(project.folder, project.manifest.file);
       if (!file) return null;
       // Originals stay in Steam. Sniff the same descriptor's header and size without an import cap.
-      return withRegularFile(file, (fd, size) => {
-        const format = readBackgroundVideoFormat(readUpTo(fd, VIDEO_HEAD_BYTES), size);
+      return withRegularFile(file, async (fd, size) => {
+        const format = readBackgroundVideoFormat(await readUpTo(fd, VIDEO_HEAD_BYTES), size);
         return format ? { file, type: format.type } : null;
       });
     },
-    image(id) {
-      const project = find(id);
+    async image(id) {
+      const project = await find(id);
       return project?.manifest.kind === 'image'
         ? readWorkshopImage(project.folder, project.manifest.file, false)
         : null;
     },
-    preview(id) {
-      const project = find(id);
+    async preview(id) {
+      const project = await find(id);
       return project ? readWorkshopImage(project.folder, project.manifest.preview, true) : null;
     },
   };

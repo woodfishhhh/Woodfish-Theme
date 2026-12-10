@@ -310,12 +310,17 @@ export async function runWatcher(
   signal?: AbortSignal
 ): Promise<void> {
   const bundle = loadOverlayBundle();
-  const platform = context.platform();
-  const { installation } = platform.discover();
-  const runtime = installation ? platform.inspect(installation) : undefined;
-  const commandLine = runtime?.debugPort === port ? (runtime.main?.commandLine ?? '') : '';
-  const keepBackgroundRendering =
-    /(?:^|\s|\x22)--disable-backgrounding-occluded-windows(?=\s|\x22|$)/.test(commandLine);
+  let keepBackgroundRendering = false;
+  try {
+    const platform = context.platform();
+    const { installation } = platform.discover();
+    const runtime = installation ? platform.inspect(installation) : undefined;
+    const commandLine = runtime?.debugPort === port ? (runtime.main?.commandLine ?? '') : '';
+    keepBackgroundRendering =
+      /(?:^|\s|\x22)--disable-backgrounding-occluded-windows(?=\s|\x22|$)/.test(commandLine);
+  } catch (error) {
+    log('无法读取 Codex 启动参数，继续注入并沿用默认的视频暂停行为：' + (error as Error).message);
+  }
   try {
     cleanInterruptedVideoImports(context.paths);
   } catch (error) {
