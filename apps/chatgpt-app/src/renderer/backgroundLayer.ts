@@ -136,7 +136,7 @@ function watchVideoPlayback(
 export function createCodexBackgroundLayer(
   styles: StyleManager,
   store: BackgroundStore,
-  reportVideoFailure: (reason: string) => void,
+  reportFailure: (reason: string) => void,
   pauseVideoWhenUnfocused = true
 ): {
   show: (bg: BackgroundView) => Promise<void>;
@@ -222,12 +222,13 @@ export function createCodexBackgroundLayer(
             clearSceneFrame();
             image.dispose();
           },
-          () => {
+          (reason) => {
             if (scene !== mount) return;
             failedBackgroundId = bg.image;
             clearScene();
             clearSceneFrame();
             syncScene();
+            reportFailure(`工坊场景 ${bg.image}：${reason}`);
           }
         );
         scene = mount;
@@ -267,7 +268,7 @@ export function createCodexBackgroundLayer(
     revision += 1;
     failedBackgroundId = id;
     void showImage(selected, wanted, loadDefault).catch(() => undefined);
-    reportVideoFailure(reason);
+    reportFailure(reason);
     if (reason === VIDEO_DECODE_ERROR && isForeground()) {
       closeVideoFailure = showVideoParseFailure(false);
     }

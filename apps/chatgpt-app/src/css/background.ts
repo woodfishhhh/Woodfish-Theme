@@ -87,7 +87,14 @@ export function buildBackgroundCss(settings: CodexCoreView): string {
     ]),
     rule(scene, ['  z-index: -3;']),
     rule(`${scene}:not([data-woodfish-scene-rendered])`, ['  visibility: hidden;']),
-    rule(sceneStill, ['  z-index: -2;', '  width: 100%;', '  height: 100%;']),
+    rule(sceneStill, [
+      '  z-index: -2;',
+      '  width: 100%;',
+      '  height: 100%;',
+      `  object-fit: ${background.size};`,
+      '  object-position: center;',
+      `  background-color: ${surface};`,
+    ]),
     // Leave the background opacity veil in place above the live scene and its still frame.
     rule(
       `${playingBody}::before,\n${stillBody}::before,\n${sceneBody}::before,\n${sceneStillBody}::before`,

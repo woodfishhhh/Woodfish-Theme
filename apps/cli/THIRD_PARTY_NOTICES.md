@@ -4,10 +4,6 @@
 
 打包进单文件的第三方代码：
 
-## WebWallGL
-
-https://github.com/oneincase/webwallgl ，MIT 许可。用于 Codex 的 Wallpaper Engine 场景渲染。完整许可保留在单独生成的可选渲染器脚本开头。
-
 ## smol-toml
 
 https://github.com/squirrelchat/smol-toml ，BSD-3-Clause 许可。Woodfish 只用它读取和校验 `config.toml`，写入由 Woodfish 自己按键修改完成。
@@ -93,6 +89,13 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## 单独构建的可选场景渲染器
+
+可选的 `out/woodfish-scene-engine.js` 不打包进 Woodfish 单文件 CLI 或 Codex 界面产物。
+
+- [WebWallGL](https://github.com/oneincase/webwallgl)（MIT）：用于 Wallpaper Engine 场景渲染，完整许可保留在可选渲染器的脚本开头。
+- [Mediabunny 源码](https://github.com/Vanilagy/mediabunny)（[MPL-2.0](https://github.com/Vanilagy/mediabunny/blob/main/LICENSE)）：媒体处理代码由上游 WebWallGL 的浏览器产物包含。源码及许可链接也保留在可选渲染器的脚本开头。
 
 ## 说明
 

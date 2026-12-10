@@ -329,7 +329,15 @@ async function scenePackage(folder: string, name: unknown): Promise<string | nul
   const candidate = typeof name === 'string' && /\.pkg$/i.test(name) ? name : 'scene.pkg';
   const file = await containedFile(folder, candidate);
   if (!file) return null;
-  const valid = await withRegularFile(file, (_, size) => size <= SCENE_PACKAGE_MAX_BYTES);
+  const valid = await withRegularFile(file, async (fd, size) => {
+    if (size < 16 || size > SCENE_PACKAGE_MAX_BYTES) return false;
+    const head = await readUpTo(fd, 12);
+    return (
+      head.length === 12 &&
+      head.readUInt32LE(0) === 8 &&
+      /^PKGV\d{4}$/.test(head.toString('latin1', 4))
+    );
+  });
   return valid ? file : null;
 }
 

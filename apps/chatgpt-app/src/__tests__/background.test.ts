@@ -118,6 +118,15 @@ describe('buildBackgroundCss', () => {
     expect(css).toMatch(/body::before \{[^}]*z-index: -1;[^}]*background-image: linear-gradient/s);
   });
 
+  it.each(['cover', 'contain'])('fits the scene still without stretching it (%s)', (size) => {
+    const css = buildBackgroundCss(view(CODEX_DEFAULT_BACKGROUND_ID, { ...ON, size }));
+    const start = css.indexOf('#woodfish-codex-workshop-scene-still {\n  z-index: -2;');
+    expect(start).toBeGreaterThan(-1);
+    const rule = css.slice(start, css.indexOf('}', start));
+    expect(rule).toContain('object-fit: ' + size);
+    expect(rule).toContain('object-position: center');
+  });
+
   it('clears the thread and draws panels and bands as static copies of the layer', () => {
     const css = buildBackgroundCss(view());
     expect(css.startsWith('@media not (prefers-reduced-transparency: reduce) {')).toBe(true);

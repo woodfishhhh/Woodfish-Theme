@@ -139,6 +139,24 @@ it('only mounts the selected scene in the foreground and cancels pending scene r
   }
 });
 
+it('reports why a Workshop scene fell back', async () => {
+  const { layer, get, report } = setup({
+    getScene: async () => {
+      throw new Error('场景包已移动');
+    },
+  });
+  get.mockResolvedValueOnce(new Blob([], { type: CODEX_WORKSHOP_SCENE_TYPE }));
+  try {
+    await layer.show({ ...background, image: 'we-1' });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(get).toHaveBeenCalledWith(CODEX_DEFAULT_BACKGROUND_ID);
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledWith('工坊场景 we-1：场景包已移动');
+  } finally {
+    layer.dispose();
+  }
+});
+
 it('holds the last scene frame through destruction and until a new first frame', async () => {
   const file = new File([], 'scene.pkg');
   const project = {};

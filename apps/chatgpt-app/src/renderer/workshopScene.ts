@@ -60,7 +60,7 @@ export function startWorkshopScene(
   store: Pick<BackgroundStore, 'getScene'>,
   currentFit: () => 'cover' | 'contain',
   ready: () => void,
-  fallback: () => void
+  fallback: (reason: string) => void
 ): { sync: () => void; captureFrame: () => HTMLCanvasElement | undefined; dispose: () => void } {
   const host = document.createElement('div');
   host.id = 'woodfish-codex-workshop-scene';
@@ -116,6 +116,15 @@ export function startWorkshopScene(
       host.remove();
     }
   };
+  const fail = (reason: string): void => {
+    if (events.signal.aborted) return;
+    try {
+      dispose();
+    } catch {
+      // Use the original playback error even if the engine also fails while being torn down.
+    }
+    fallback(reason);
+  };
   const run = async (): Promise<void> => {
     const media = await store.getScene?.(id, events.signal);
     if (events.signal.aborted) return;
@@ -168,14 +177,10 @@ export function startWorkshopScene(
         scene.setProperties(next);
       }, 1000);
     }
-    scene.canvas.addEventListener(
-      'webglcontextlost',
-      () => {
-        dispose();
-        fallback();
-      },
-      { once: true, signal: events.signal }
-    );
+    scene.canvas.addEventListener('webglcontextlost', () => fail('WebGL 上下文丢失'), {
+      once: true,
+      signal: events.signal,
+    });
     // Give the live canvas a paint cycle below the outgoing image before removing it.
     host.dataset.woodfishSceneRendered = '';
     revealFrame = window.requestAnimationFrame(() => {
@@ -188,10 +193,8 @@ export function startWorkshopScene(
       });
     });
   };
-  void run().catch(() => {
-    if (events.signal.aborted) return;
-    dispose();
-    fallback();
+  void run().catch((error: unknown) => {
+    fail(error instanceof Error && error.message ? error.message : '无法加载场景');
   });
   return { sync, captureFrame, dispose };
 }

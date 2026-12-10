@@ -12,16 +12,18 @@ function start(load: () => Promise<void>) {
   const previous = host.__woodfishLocalSceneEngine;
   host.__woodfishLocalSceneEngine = { createScene: () => engine };
   const ready = jest.fn();
+  const fallback = jest.fn();
   const controller = startWorkshopScene(
     'we-1',
     { getScene: async () => ({ file, project }) },
     () => 'cover',
     ready,
-    jest.fn()
+    fallback
   );
   return {
     engine,
     ready,
+    fallback,
     controller,
     restore() {
       controller.dispose();
@@ -44,6 +46,7 @@ test('destroys an unfinished Scene immediately when the background changes', asy
     await settle();
     expect(run.engine.destroy).toHaveBeenCalledTimes(1);
     expect(run.ready).not.toHaveBeenCalled();
+    expect(run.fallback).not.toHaveBeenCalled();
     expect(document.querySelector('#woodfish-codex-workshop-scene')).toBeNull();
   } finally {
     run.restore();
@@ -58,6 +61,7 @@ test('destroys the Scene when loading fails before its first frame', async () =>
     await settle();
     expect(run.engine.destroy).toHaveBeenCalledTimes(1);
     expect(run.ready).not.toHaveBeenCalled();
+    expect(run.fallback).toHaveBeenCalledWith('mount timed out');
     expect(document.querySelector('#woodfish-codex-workshop-scene')).toBeNull();
   } finally {
     run.restore();

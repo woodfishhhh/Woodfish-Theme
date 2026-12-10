@@ -51,15 +51,21 @@ function directoryLink(target: string, link: string): void {
 it('lists scenes only with the optional renderer and resolves only contained scene packages', async () => {
   const good = project('1', { title: 'Scene', type: 'scene', file: 'scene.json' });
   const bad = project('2', { type: 'scene', file: '../1/scene.pkg' });
+  const corrupt = project('3', { type: 'scene', file: 'broken.pkg' });
   const pkg = path.join(good, 'scene.pkg');
-  fs.writeFileSync(pkg, 'package');
-  fs.writeFileSync(path.join(bad, 'scene.pkg'), 'not the declared package');
+  const header = Buffer.from('\x08\0\0\0PKGV0012\0\0\0\0');
+  fs.writeFileSync(pkg, header);
+  fs.writeFileSync(path.join(bad, 'scene.pkg'), header);
+  fs.writeFileSync(path.join(corrupt, 'broken.pkg'), 'not a scene package');
   expect(await workshop.list()).toEqual([]);
   expect(await workshop.scene('we-1')).toBeNull();
   const withScenes = createWorkshopBackgrounds(() => [steam], true);
   expect((await withScenes.scene('we-1'))?.file).toBe(pkg);
+  expect(await withScenes.scene('we-3')).toBeNull();
   expect(await withScenes.list()).toEqual([{ id: 'we-1', name: 'Scene', kind: 'scene' }]);
   expect(await withScenes.scene('we-2')).toBeNull();
+  fs.writeFileSync(pkg, header.subarray(0, 12));
+  expect(await withScenes.scene('we-1')).toBeNull();
   fs.rmSync(pkg);
   expect(await withScenes.scene('we-1')).toBeNull();
 });
