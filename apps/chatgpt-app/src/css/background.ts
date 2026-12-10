@@ -51,11 +51,12 @@ export function buildBackgroundCss(settings: CodexCoreView): string {
   const still = `${heldVideo} + canvas[${CODEX_BACKGROUND_VIDEO_FRAME}]`;
   const playingBody = `body:has(> ${video}[${CODEX_BACKGROUND_VIDEO_READY}]:not([${CODEX_BACKGROUND_VIDEO_STILL}]))`;
   const stillBody = `body:has(> ${still})`;
-  const videoBody = `:is(${playingBody}, ${stillBody})`;
   const scene = '#woodfish-codex-workshop-scene';
   const sceneStill = '#woodfish-codex-workshop-scene-still';
   const sceneReady = `${scene}[data-woodfish-scene-ready]`;
-  const sceneBody = `body:has(> :is(${sceneReady}, ${sceneStill}))`;
+  const sceneBody = `body:has(> ${sceneReady})`;
+  const sceneStillBody = `body:has(> ${sceneStill})`;
+  const dynamicBody = `:is(${playingBody}, ${stillBody}, ${sceneBody}, ${sceneStillBody})`;
 
   const css = [
     rule(':root', [`  ${SURFACE}: var(--color-surface);`]),
@@ -81,14 +82,17 @@ export function buildBackgroundCss(settings: CodexCoreView): string {
     rule(`${scene},\n${sceneStill}`, [
       '  position: fixed;',
       '  inset: 0;',
-      '  z-index: -2;',
       '  pointer-events: none;',
       '  overflow: hidden;',
     ]),
+    rule(scene, ['  z-index: -3;']),
     rule(`${scene}:not([data-woodfish-scene-rendered])`, ['  visibility: hidden;']),
-    rule(sceneStill, ['  z-index: -1;', '  width: 100%;', '  height: 100%;']),
-    rule(`${sceneBody}::before`, ['  background: none !important;']),
-    rule(`${playingBody}::before,\n${stillBody}::before`, ['  background-color: transparent;']),
+    rule(sceneStill, ['  z-index: -2;', '  width: 100%;', '  height: 100%;']),
+    // Leave the background opacity veil in place above the live scene and its still frame.
+    rule(
+      `${playingBody}::before,\n${stillBody}::before,\n${sceneBody}::before,\n${sceneStillBody}::before`,
+      ['  background-color: transparent;']
+    ),
     // These host surfaces paint above the negative-z picture, including body itself.
     rule(
       [
@@ -115,10 +119,10 @@ export function buildBackgroundCss(settings: CodexCoreView): string {
     ),
     rule(topFade, ['  mask-image: linear-gradient(to bottom, #000, transparent);']),
     rule(footerFade, ['  mask-image: linear-gradient(to top, #000, transparent);']),
-    rule(`${videoBody} :is(${topFade}, ${footerFade})`, [
+    rule(`${dynamicBody} :is(${topFade}, ${footerFade})`, [
       `  background: color-mix(in oklab, ${surface} 90%, transparent) !important;`,
     ]),
-    rule(`${videoBody} :is(${footer})`, ['  background: transparent !important;']),
+    rule(`${dynamicBody} :is(${footer})`, ['  background: transparent !important;']),
     // Codex 26.1120+ paints a gradient (::before) and solid strip (::after) on the wrapper
     // around [data-thread-scroll-footer]; clear both so the window background shows through
     // beside and below the composer without altering the composer surface itself.

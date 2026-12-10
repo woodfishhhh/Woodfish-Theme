@@ -1,5 +1,5 @@
 import { BackgroundStore } from './background';
-import { prepareWorkshopClock } from './workshopClock';
+import { prepareWorkshopClock, readWorkshopSceneBytes } from './workshopClock';
 
 type SceneSource = {
   scenePkg(signal: AbortSignal): Promise<ArrayBuffer>;
@@ -36,27 +36,11 @@ type Engine = {
   ): Scene;
 };
 
-function readScenePackage(file: Blob, signal: AbortSignal): Promise<ArrayBuffer> {
-  return new Promise((resolve, reject) => {
-    signal.throwIfAborted();
-    const reader = new FileReader();
-    const abort = (): void => reader.abort();
-    signal.addEventListener('abort', abort, { once: true });
-    reader.onloadend = (): void => signal.removeEventListener('abort', abort);
-    reader.onload = (): void => resolve(reader.result as ArrayBuffer);
-    reader.onerror = (): void =>
-      reject(new Error('Failed to read scene package', { cause: reader.error }));
-    reader.onabort = (): void =>
-      reject(new Error('Scene package read aborted', { cause: signal.reason }));
-    reader.readAsArrayBuffer(file);
-  });
-}
-
 function createSceneSource(file: Blob, project: Record<string, unknown>): SceneSource {
   let bytes: (ArrayBuffer & { transfer?(length: number): ArrayBuffer }) | undefined;
   return {
     async scenePkg(signal): Promise<ArrayBuffer> {
-      const loaded = await readScenePackage(file, signal);
+      const loaded = await readWorkshopSceneBytes(file, signal);
       signal.throwIfAborted();
       bytes = loaded;
       return loaded;
@@ -138,7 +122,11 @@ export function startWorkshopScene(
     const engine = (globalThis as { __woodfishLocalSceneEngine?: Engine })
       .__woodfishLocalSceneEngine;
     if (!media || !engine) throw new Error('场景不可用');
-    const { file, project, values } = await prepareWorkshopClock(media.file, media.project);
+    const { file, project, values } = await prepareWorkshopClock(
+      media.file,
+      media.project,
+      events.signal
+    );
     if (events.signal.aborted) return;
     document.body.prepend(host);
     appliedFit = currentFit();

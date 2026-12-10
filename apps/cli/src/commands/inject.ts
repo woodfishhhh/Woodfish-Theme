@@ -28,6 +28,7 @@ import {
   watchEffectsDir,
 } from '../codex/effects';
 import { createWorkshopBackgrounds } from '../codex/workshopBackgrounds';
+import { hasLocalSceneEngine, readLocalSceneEngine } from '../inject/sceneEngine';
 import { startWatcher, watchFile } from '../inject/watcher';
 import { CodexInstallation, CodexPlatform, CodexRuntimeState } from '../platform';
 import {
@@ -339,7 +340,7 @@ export async function runWatcher(
   }
   // Construction does not probe Steam; all discovery is behind explicit opt-in.
   const sceneEngineFile = path.join(context.paths.dataDir, 'woodfish-scene-engine.js');
-  const workshop = createWorkshopBackgrounds(undefined, fs.existsSync(sceneEngineFile));
+  const workshop = createWorkshopBackgrounds(undefined, await hasLocalSceneEngine(sceneEngineFile));
   const workshopEnabled = (): boolean => loadSettings(context.paths).codex.workshopEnabled;
   const watcher = await startWatcher({
     port,
@@ -365,7 +366,7 @@ export async function runWatcher(
       listWorkshop: () => (workshopEnabled() ? workshop.list() : []),
       workshopPreview: (id) => (workshopEnabled() ? workshop.preview(id) : null),
       workshopScene: (id) => (workshopEnabled() ? workshop.scene(id) : null),
-      loadSceneEngine: () => fs.readFileSync(sceneEngineFile, 'utf8'),
+      loadSceneEngine: () => readLocalSceneEngine(sceneEngineFile),
       get: (id: string) =>
         isWorkshopBackgroundId(id)
           ? workshopEnabled()

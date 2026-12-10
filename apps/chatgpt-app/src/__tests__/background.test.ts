@@ -103,6 +103,21 @@ describe('buildBackgroundCss', () => {
     expect(buildBackgroundCss(view(CODEX_DEFAULT_BACKGROUND_ID, null))).toBe('');
   });
 
+  it('keeps the opacity veil above both scene layers and clears the scene footer backing', () => {
+    const css = buildBackgroundCss(view());
+    const scene = '#woodfish-codex-workshop-scene';
+    const still = scene + '-still';
+    const active = 'body:has(> ' + scene + '[data-woodfish-scene-ready])';
+    const frozen = 'body:has(> ' + still + ')';
+    expect(css).toContain(scene + ' {\n  z-index: -3;');
+    expect(css).toContain(still + ' {\n  z-index: -2;');
+    expect(css).toContain(
+      active + '::before,\n' + frozen + '::before {\n  background-color: transparent;'
+    );
+    expect(css).toContain(active + ', ' + frozen + ') :is([data-thread-scroll-footer]');
+    expect(css).toMatch(/body::before \{[^}]*z-index: -1;[^}]*background-image: linear-gradient/s);
+  });
+
   it('clears the thread and draws panels and bands as static copies of the layer', () => {
     const css = buildBackgroundCss(view());
     expect(css.startsWith('@media not (prefers-reduced-transparency: reduce) {')).toBe(true);
@@ -144,6 +159,8 @@ describe('buildBackgroundCss', () => {
         'body',
         'body:has(> #woodfish-codex-background-video[data-woodfish-background-video-ready]:not([data-woodfish-background-video-still]))::before',
         'body:has(> #woodfish-codex-background-video[data-woodfish-background-video-still] + canvas[data-woodfish-background-video-frame])::before',
+        'body:has(> #woodfish-codex-workshop-scene[data-woodfish-scene-ready])::before',
+        'body:has(> #woodfish-codex-workshop-scene-still)::before',
         'main.bg-surface',
         '[data-app-shell-main-surface]',
         '[data-codex-history-swipe-page] > .electron\\:bg-surface',

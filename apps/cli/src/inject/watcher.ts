@@ -24,7 +24,7 @@ import { CdpConnection, CdpEvent, WebSocketConstructor, evaluate } from '../cdp/
 import { fetchVersion } from '../cdp/http';
 import { isMainWindowTarget, validateDebuggerUrl } from '../cdp/targets';
 import { sha256 } from '../store';
-import { localSceneEngine } from './sceneEngine';
+import { localSceneEngine, localSceneEngineReady } from './sceneEngine';
 import {
   DISPOSE_EXPRESSION,
   buildIncrementalUpdateScript,
@@ -84,7 +84,7 @@ export interface WatcherBackgrounds {
   workshopScene?: (
     id: string
   ) => MaybePromise<{ file: string; project: Record<string, unknown> } | null>;
-  loadSceneEngine?: () => string;
+  loadSceneEngine?: () => MaybePromise<string>;
   get: (id: string) => MaybePromise<BackgroundPicture | null>;
   video?: (id: string) => MaybePromise<{ type: string; file: string } | null>;
   save: (name: string, data: Buffer) => string;
@@ -391,15 +391,10 @@ export async function startWatcher(options: WatcherOptions): Promise<RunningWatc
       if (!scene || !store.loadSceneEngine) return { ok: true };
       await withBackgroundFile(sessionId, nonce, async (objectId) => {
         if (store.workshopEnabled?.() !== true) throw new Error('创意工坊未启用');
-        if (
-          !(await evaluate(
-            connection,
-            'typeof globalThis.__woodfishLocalSceneEngine?.createScene === "function"',
-            sessionId
-          ))
-        ) {
-          const source = store.loadSceneEngine?.();
+        if (!(await evaluate(connection, localSceneEngineReady, sessionId))) {
+          const source = await store.loadSceneEngine?.();
           if (!source) throw new Error('未安装场景渲染器');
+          if (store.workshopEnabled?.() !== true) throw new Error('创意工坊未启用');
           await evaluate(connection, localSceneEngine(source), sessionId);
         }
         if (store.workshopEnabled?.() !== true) throw new Error('创意工坊未启用');
