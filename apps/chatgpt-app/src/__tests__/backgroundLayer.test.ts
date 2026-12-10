@@ -86,9 +86,11 @@ it('only mounts the selected scene in the foreground and cancels pending scene r
   const id = 'we-1';
   const file = new File([], 'scene.pkg');
   const project = {};
-  const getScene = jest.fn<Promise<{ file: File; project: object }>, [string, AbortSignal?]>(
-    async () => ({ file, project })
-  );
+  type GetScene = NonNullable<BackgroundStore['getScene']>;
+  const getScene = jest.fn<ReturnType<GetScene>, Parameters<GetScene>>(async () => ({
+    file,
+    project,
+  }));
   jest.mocked(prepareWorkshopClock).mockResolvedValue({ file, project });
   const scene = {
     canvas: document.createElement('canvas'),
