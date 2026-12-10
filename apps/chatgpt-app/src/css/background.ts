@@ -52,6 +52,10 @@ export function buildBackgroundCss(settings: CodexCoreView): string {
   const playingBody = `body:has(> ${video}[${CODEX_BACKGROUND_VIDEO_READY}]:not([${CODEX_BACKGROUND_VIDEO_STILL}]))`;
   const stillBody = `body:has(> ${still})`;
   const videoBody = `:is(${playingBody}, ${stillBody})`;
+  const scene = '#woodfish-codex-workshop-scene';
+  const sceneStill = '#woodfish-codex-workshop-scene-still';
+  const sceneReady = `${scene}[data-woodfish-scene-ready]`;
+  const sceneBody = `body:has(> :is(${sceneReady}, ${sceneStill}))`;
 
   const css = [
     rule(':root', [`  ${SURFACE}: var(--color-surface);`]),
@@ -74,6 +78,16 @@ export function buildBackgroundCss(settings: CodexCoreView): string {
       `  background-color: ${surface};`,
     ]),
     rule(heldVideo, ['  visibility: hidden;']),
+    rule(`${scene},\n${sceneStill}`, [
+      '  position: fixed;',
+      '  inset: 0;',
+      '  z-index: -2;',
+      '  pointer-events: none;',
+      '  overflow: hidden;',
+    ]),
+    rule(`${scene}:not([data-woodfish-scene-rendered])`, ['  visibility: hidden;']),
+    rule(sceneStill, ['  z-index: -1;', '  width: 100%;', '  height: 100%;']),
+    rule(`${sceneBody}::before`, ['  background: none !important;']),
     rule(`${playingBody}::before,\n${stillBody}::before`, ['  background-color: transparent;']),
     // These host surfaces paint above the negative-z picture, including body itself.
     rule(

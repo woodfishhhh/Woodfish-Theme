@@ -48,6 +48,22 @@ function directoryLink(target: string, link: string): void {
   fs.symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
 }
 
+it('lists scenes only with the optional renderer and resolves only contained scene packages', async () => {
+  const good = project('1', { title: 'Scene', type: 'scene', file: 'scene.json' });
+  const bad = project('2', { type: 'scene', file: '../1/scene.pkg' });
+  const pkg = path.join(good, 'scene.pkg');
+  fs.writeFileSync(pkg, 'package');
+  fs.writeFileSync(path.join(bad, 'scene.pkg'), 'not the declared package');
+  expect(await workshop.list()).toEqual([]);
+  expect(await workshop.scene('we-1')).toBeNull();
+  const withScenes = createWorkshopBackgrounds(() => [steam], true);
+  expect((await withScenes.scene('we-1'))?.file).toBe(pkg);
+  expect(await withScenes.list()).toEqual([{ id: 'we-1', name: 'Scene', kind: 'scene' }]);
+  expect(await withScenes.scene('we-2')).toBeNull();
+  fs.rmSync(pkg);
+  expect(await withScenes.scene('we-1')).toBeNull();
+});
+
 function gifWithFrames(width: number, height: number, count: number): Buffer {
   const header = Buffer.from(GIF.subarray(0, 25));
   header.writeUInt16LE(width, 6);

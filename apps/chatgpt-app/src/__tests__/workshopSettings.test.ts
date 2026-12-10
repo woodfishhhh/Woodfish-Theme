@@ -115,6 +115,9 @@ it('limits Workshop thumbnails to three in flight and drops queued work after op
   const release: Array<(result: Blob | null) => void> = [];
   const getThumbnail = jest.fn(() => new Promise<Blob | null>((resolve) => release.push(resolve)));
   let enabled = true;
+  const layout = window.getComputedStyle(document.documentElement);
+  Object.defineProperty(layout, 'gridTemplateColumns', { value: '120px 120px 120px 120px' });
+  const computedStyle = jest.spyOn(window, 'getComputedStyle').mockReturnValue(layout);
   const section = buildBackgroundSection(readLook(document.createElement('div')), {
     image: () => CODEX_DEFAULT_BACKGROUND_ID,
     choose: () => undefined,
@@ -142,6 +145,9 @@ it('limits Workshop thumbnails to three in flight and drops queued work after op
   try {
     section.sync();
     await Promise.resolve();
+    expect(
+      section.rows.flatMap((row) => [...row.querySelectorAll('[data-woodfish-workshop-preview]')])
+    ).toHaveLength(4);
     expect(getThumbnail).toHaveBeenCalledTimes(3);
     release.shift()!(null);
     await Promise.resolve();
@@ -155,5 +161,6 @@ it('limits Workshop thumbnails to three in flight and drops queued work after op
     expect(getThumbnail).toHaveBeenCalledTimes(4);
   } finally {
     section.dispose();
+    computedStyle.mockRestore();
   }
 });

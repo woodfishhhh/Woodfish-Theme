@@ -446,68 +446,77 @@ describe('answerBackgroundRequest Workshop access', () => {
 describe('startWatcher', () => {
   const settings = normalizeCodexSettings({ palette: { dark: 'neon' } });
 
-  it('does not hand off a Workshop video when opted out during the file-input lookup', async () => {
-    const id = 'we-1234567890';
-    const nonce = 'delayed-workshop-video';
-    let enabled = true;
-    let releaseLookup: () => void = () => undefined;
-    const lookupGate = new Promise<void>((resolve) => {
-      releaseLookup = resolve;
-    });
-    let sawLookup: () => void = () => undefined;
-    const lookupStarted = new Promise<void>((resolve) => {
-      sawLookup = resolve;
-    });
-    let receiveReply: (expression: string) => void = () => undefined;
-    const replied = new Promise<string>((resolve) => {
-      receiveReply = resolve;
-    });
-    const video = jest.fn(() => ({ type: 'video/mp4', file: 'workshop.mp4' }));
-    const watcher = await startWatcher({
-      port: browser.port,
-      bundle: '/* bundle */',
-      loadSettings: () => settings,
-      backgrounds: {
-        list: () => [],
-        workshopEnabled: () => enabled,
-        video,
-        get: () => null,
-        save: () => '123456789abc',
-        remove: () => undefined,
-      },
-      WebSocketCtor,
-    });
-    try {
-      browser.onEvaluate = (expression) => {
-        if (expression.includes(`backgroundFile?.("${nonce}")`)) {
-          sawLookup();
-          return lookupGate;
-        }
-        if (expression.includes(`backgroundReply?.("${nonce}"`)) receiveReply(expression);
-        return undefined;
-      };
-      browser.broadcast({
-        method: 'Runtime.bindingCalled',
-        sessionId: browser.pages[0].sessionId,
-        params: {
-          name: CODEX_BACKGROUND_BINDING,
-          payload: JSON.stringify({ type: 'get', id, nonce }),
-        },
+  it.each(['video', 'scene'] as const)(
+    'does not hand off a Workshop %s when opted out during the file-input lookup',
+    async (kind) => {
+      const id = 'we-1234567890';
+      const nonce = 'delayed-workshop-' + kind;
+      let enabled = true;
+      let releaseLookup: () => void = () => undefined;
+      const lookupGate = new Promise<void>((resolve) => {
+        releaseLookup = resolve;
       });
-      await lookupStarted;
-      expect(video).toHaveBeenCalledWith(id);
-      enabled = false;
-      releaseLookup();
-      const reply = await replied;
-      expect(reply).toContain('"ok":false');
-      expect(reply).toContain('创意工坊未启用');
-      expect(browser.commands).not.toContain('DOM.setFileInputFiles');
-      expect(browser.commands).toContain('Runtime.releaseObject');
-    } finally {
-      releaseLookup();
-      await watcher.stop();
+      let sawLookup: () => void = () => undefined;
+      const lookupStarted = new Promise<void>((resolve) => {
+        sawLookup = resolve;
+      });
+      let receiveReply: (expression: string) => void = () => undefined;
+      const replied = new Promise<string>((resolve) => {
+        receiveReply = resolve;
+      });
+      const video = jest.fn(() => ({ type: 'video/mp4', file: 'workshop.mp4' }));
+      const workshopScene = jest.fn(async () => ({
+        file: 'scene.pkg',
+        project: { type: 'scene' },
+      }));
+      const loadSceneEngine = jest.fn(() => '/* engine */');
+      const watcher = await startWatcher({
+        port: browser.port,
+        bundle: '/* bundle */',
+        loadSettings: () => settings,
+        backgrounds: {
+          list: () => [],
+          workshopEnabled: () => enabled,
+          ...(kind === 'video' ? { video } : { workshopScene, loadSceneEngine }),
+          get: () => null,
+          save: () => '123456789abc',
+          remove: () => undefined,
+        },
+        WebSocketCtor,
+      });
+      try {
+        browser.onEvaluate = (expression) => {
+          if (expression.includes(`backgroundFile?.("${nonce}")`)) {
+            sawLookup();
+            return lookupGate;
+          }
+          if (expression.includes(`backgroundReply?.("${nonce}"`)) receiveReply(expression);
+          return undefined;
+        };
+        browser.broadcast({
+          method: 'Runtime.bindingCalled',
+          sessionId: browser.pages[0].sessionId,
+          params: {
+            name: CODEX_BACKGROUND_BINDING,
+            payload: JSON.stringify({ type: kind === 'video' ? 'get' : 'get-scene', id, nonce }),
+          },
+        });
+        await lookupStarted;
+        expect(kind === 'video' ? video : workshopScene).toHaveBeenCalledWith(id);
+        enabled = false;
+        releaseLookup();
+        const reply = await replied;
+        expect(reply).toContain('"ok":false');
+        expect(reply).toContain('创意工坊未启用');
+        expect(browser.commands).not.toContain('DOM.setFileInputFiles');
+        expect(loadSceneEngine).not.toHaveBeenCalled();
+        expect(browser.commands).toContain('Runtime.releaseObject');
+      } finally {
+        releaseLookup();
+        await watcher.stop();
+      }
     }
-  });
+  );
 
   it('starts GPU polling after enabling the same selected Workshop video', async () => {
     const id = 'we-1234567890';

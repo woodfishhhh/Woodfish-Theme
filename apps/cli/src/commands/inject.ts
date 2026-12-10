@@ -338,7 +338,8 @@ export async function runWatcher(
     log(`这些效果已不再随包提供，你改过所以留着：${synced.retiredKept.join('、')}`);
   }
   // Construction does not probe Steam; all discovery is behind explicit opt-in.
-  const workshop = createWorkshopBackgrounds();
+  const sceneEngineFile = path.join(context.paths.dataDir, 'woodfish-scene-engine.js');
+  const workshop = createWorkshopBackgrounds(undefined, fs.existsSync(sceneEngineFile));
   const workshopEnabled = (): boolean => loadSettings(context.paths).codex.workshopEnabled;
   const watcher = await startWatcher({
     port,
@@ -363,6 +364,8 @@ export async function runWatcher(
       workshopEnabled,
       listWorkshop: () => (workshopEnabled() ? workshop.list() : []),
       workshopPreview: (id) => (workshopEnabled() ? workshop.preview(id) : null),
+      workshopScene: (id) => (workshopEnabled() ? workshop.scene(id) : null),
+      loadSceneEngine: () => fs.readFileSync(sceneEngineFile, 'utf8'),
       get: (id: string) =>
         isWorkshopBackgroundId(id)
           ? workshopEnabled()

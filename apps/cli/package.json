@@ -16,6 +16,7 @@
     "dist": "node scripts/dist.js --check",
     "codex:build": "node scripts/build.js --assets",
     "codex:check": "node scripts/build.js --check",
+    "codex:scene:build": "node scripts/build-scene.js",
     "format": "prettier --write \"src/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\"",
     "lint": "eslint src",
@@ -36,6 +37,7 @@
     "@woodfish/renderer-runtime": "workspace:*",
     "@woodfish/theme-core": "workspace:*",
     "postject": "1.0.0-alpha.6",
+    "webwallgl": "3.1.1",
     "ws": "^8.18.0"
   }
 }

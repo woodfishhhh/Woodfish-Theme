@@ -99,6 +99,9 @@ importers:
       ws:
         specifier: ^8.18.0
         version: 8.22.0
+      webwallgl:
+        specifier: 3.1.1
+        version: 3.1.1
 
   apps/dsh-web:
     dependencies:
@@ -3549,6 +3552,19 @@ packages:
 
   zwitch@2.0.4:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
+
+  '@types/dom-mediacapture-transform@0.1.12':
+    resolution: {integrity: sha512-d7/QsLRwF864A5mgIM/YrfiglHoYn7zgCcAoJgW404r+2DwnNr7EBbLnCWpmOMgH8y0te73L1AV6H1bmauaWFw==}
+
+  '@types/dom-webcodecs@0.1.13':
+    resolution: {integrity: sha512-O5hkiFIcjjszPIYyUSyvScyvrBoV3NOEEZx/pMlsu44TKzWNkLVBBxnxJz42in5n3QIolYOcBYFCPZZ0h8SkwQ==}
+
+  mediabunny@1.66.5:
+    resolution: {integrity: sha512-g2H+TdA0cKszM4ZKae9JszxWKLUpmte1Je/F9TY5Et0uO9a6k82V7HGrI3X9RT6ILFOK3Vi2nB9SjifWn5yyPw==}
+
+  webwallgl@3.1.1:
+    resolution: {integrity: sha512-ATab0jDEWFMyMRBlrb8Dk3yFbCruS8uJ/yuH7UzOcpjoKPa0M5jZRssmxtKZ9vi1I3a3Wk4ySW5uErFhuL/Gdg==}
+
 
 snapshots:
 
@@ -7368,3 +7384,18 @@ snapshots:
   yocto-queue@0.1.0: {}
 
   zwitch@2.0.4: {}
+
+  '@types/dom-mediacapture-transform@0.1.12':
+    dependencies:
+      '@types/dom-webcodecs': 0.1.13
+
+  '@types/dom-webcodecs@0.1.13': {}
+
+  mediabunny@1.66.5:
+    dependencies:
+      '@types/dom-mediacapture-transform': 0.1.12
+      '@types/dom-webcodecs': 0.1.13
+
+  webwallgl@3.1.1:
+    dependencies:
+      mediabunny: 1.66.5

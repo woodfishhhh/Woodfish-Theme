@@ -4,6 +4,10 @@
 
 打包进单文件的第三方代码：
 
+## WebWallGL
+
+https://github.com/oneincase/webwallgl ，MIT 许可。用于 Codex 的 Wallpaper Engine 场景渲染。完整许可保留在单独生成的可选渲染器脚本开头。
+
 ## smol-toml
 
 https://github.com/squirrelchat/smol-toml ，BSD-3-Clause 许可。Woodfish 只用它读取和校验 `config.toml`，写入由 Woodfish 自己按键修改完成。

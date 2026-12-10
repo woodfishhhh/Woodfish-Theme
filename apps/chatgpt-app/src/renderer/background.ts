@@ -2,6 +2,7 @@ import { base64ToBlob, blobToBase64 } from '@woodfish/renderer-runtime';
 import { isBackgroundVideoType } from '../backgroundVideo';
 import {
   CODEX_BACKGROUND_BINDING,
+  CODEX_WORKSHOP_SCENE_TYPE,
   CodexBackgroundEntry,
   CodexBackgroundRequest,
   CodexOverlaySource,
@@ -27,6 +28,8 @@ type Answer = {
   data?: string;
   file?: true;
   video?: Blob;
+  scene?: Record<string, unknown>;
+  sceneFile?: File;
 };
 type Request = CodexBackgroundRequest extends infer R
   ? R extends { nonce: string }
@@ -70,6 +73,10 @@ export interface BackgroundStore {
   get(id: string): Promise<Blob>;
   list(): Promise<CodexBackgroundEntry[]>;
   listWorkshop?(): Promise<CodexWorkshopEntry[]>;
+  getScene?(
+    id: string,
+    signal?: AbortSignal
+  ): Promise<{ file: File; project: Record<string, unknown> } | null>;
   setWorkshopEnabled?(enabled: boolean): void;
   /** Saves a prepared picture; resolves with its id. */
   upload(name: string, picture: Blob, original?: File): Promise<string>;
@@ -143,12 +150,18 @@ export function createBackgroundStore(source: CodexOverlaySource): BackgroundSto
     return binding();
   }
 
-  async function send(request: Request, upload?: File): Promise<Answer> {
+  function sceneAbortError(signal?: AbortSignal): Error {
+    const reason: unknown = signal?.reason;
+    return reason instanceof Error ? reason : new Error('场景请求已取消', { cause: reason });
+  }
+
+  async function send(request: Request, upload?: File, signal?: AbortSignal): Promise<Answer> {
     const workshop =
       request.type === 'list-workshop' || ('id' in request && isWorkshopBackgroundId(request.id));
     const revision = workshopRevision;
     if (workshop && !workshopEnabled) throw new Error('创意工坊未启用');
     const call = await waitForBinding();
+    if (signal?.aborted) throw sceneAbortError(signal);
     if (workshop && revision !== workshopRevision) throw new Error('创意工坊设置已改变');
     if (!call) {
       throw new Error(
@@ -157,8 +170,12 @@ export function createBackgroundStore(source: CodexOverlaySource): BackgroundSto
     }
     counter += 1;
     const nonce = `${Date.now().toString(36)}-${counter}`;
-    const file = request.type === 'get' ? document.createElement('input') : upload;
+    const file =
+      request.type === 'get' || request.type === 'get-scene'
+        ? document.createElement('input')
+        : upload;
     if (file instanceof HTMLInputElement) file.type = 'file';
+    let abort: (() => void) | undefined;
     const answer = await new Promise<Answer>((resolve, reject) => {
       const timer = globalThis.setTimeout(
         () => {
@@ -168,8 +185,17 @@ export function createBackgroundStore(source: CodexOverlaySource): BackgroundSto
         request.type === 'upload-video' ? VIDEO_UPLOAD_TIMEOUT_MS : REPLY_TIMEOUT_MS
       );
       pending.set(nonce, { resolve, reject, timer, file, workshop });
+      abort = (): void => {
+        pending.delete(nonce);
+        globalThis.clearTimeout(timer);
+        reject(sceneAbortError(signal));
+      };
+      signal?.addEventListener('abort', abort, { once: true });
       call(JSON.stringify({ ...request, nonce }));
+    }).finally(() => {
+      if (abort) signal?.removeEventListener('abort', abort);
     });
+    if (signal?.aborted) throw sceneAbortError(signal);
     if (workshop && revision !== workshopRevision) throw new Error('创意工坊设置已改变');
     return answer;
   }
@@ -193,6 +219,11 @@ export function createBackgroundStore(source: CodexOverlaySource): BackgroundSto
       const answer = await send({ type: 'list-workshop' });
       return Array.isArray(answer.workshop) ? answer.workshop : [];
     },
+    async getScene(id, signal) {
+      if (source !== 'cdp' || !workshopEnabled) return null;
+      const { scene, sceneFile } = await send({ type: 'get-scene', id }, undefined, signal);
+      return scene && sceneFile ? { file: sceneFile, project: scene } : null;
+    },
     async get(id: string): Promise<Blob> {
       if (lastVideo?.id === id) return lastVideo.blob;
       const cached = blobs.get(id);
@@ -206,6 +237,8 @@ export function createBackgroundStore(source: CodexOverlaySource): BackgroundSto
         const answer = await send({ type: 'get', id });
         if (answer.video) {
           blob = answer.video;
+        } else if (isWorkshopBackgroundId(id) && answer.type === CODEX_WORKSHOP_SCENE_TYPE) {
+          return new Blob([], { type: CODEX_WORKSHOP_SCENE_TYPE });
         } else if (typeof answer.data === 'string' && typeof answer.type === 'string') {
           blob = base64ToBlob(answer.data, answer.type);
         } else {
@@ -263,11 +296,18 @@ export function createBackgroundStore(source: CodexOverlaySource): BackgroundSto
         const answer = readAnswer(reply);
         if (answer.file) {
           const video = entry.file instanceof HTMLInputElement ? entry.file.files?.[0] : null;
-          if (!video || typeof answer.type !== 'string' || !isBackgroundVideoType(answer.type)) {
+          if (video && answer.scene && typeof answer.scene === 'object') {
+            entry.resolve({ ...answer, sceneFile: video });
+          } else if (
+            !video ||
+            typeof answer.type !== 'string' ||
+            !isBackgroundVideoType(answer.type)
+          ) {
             throw new Error('监视进程返回的视频无效');
+          } else {
+            // A slice only adjusts the MIME type. Chromium keeps it backed by the disk file.
+            entry.resolve({ ...answer, video: video.slice(0, video.size, answer.type) });
           }
-          // A slice only adjusts the MIME type. Chromium keeps it backed by the disk file.
-          entry.resolve({ ...answer, video: video.slice(0, video.size, answer.type) });
         } else {
           entry.resolve(answer);
         }
