@@ -8,6 +8,23 @@
 > 从 4.x 开始，Woodfish Theme 进入 integrated runtime 时代，主路径是内置 workbench 注入。
 > 旧版本 (3.x 及更早) 的记录保留历史事实，其中出现的 Custom CSS / 外部 Loader 相关描述仅代表当时实现。
 
+## [8.7.0] - 2026-12-13
+
+### 新增 / Added
+
+- **Gemini Dark / Light 原创双配色、本地渐进字体适配与 Win10 滚动性能优化**：
+  - **两套 Gemini 原创主题（全 7 宿主同步上线）**：新增 **Woodfish Gemini Dark**（`#131314` / `#1E1F20` / `#282A2C`，`#8AB4F8` / `#C58AF9`）与 **Woodfish Gemini Light**（`#FFFFFF` / `#F0F4F9` / `#E9EEF6`，`#0B57D0` / `#7B42BC`）原创调色板及手调渐变预设，完整覆盖 VS Code、Codex、dsh、JetBrains、Neovim、Terminal 与在线演示站并全量通过 WCAG 2.1 对比度门禁。
+  - **本地渐进字体适配（零远程字体请求）**：在 Codex 与 dsh 新增字体预设（`auto` / `gemini` / `system`），`auto` 会在选中 Gemini 主题时自动匹配本地 `Google Sans` / `Inter` / `HarmonyOS Sans SC` / `PingFang SC` / `Microsoft YaHei UI` 与 `JetBrains Mono` / `Cascadia Code` / `Consolas`，不发起任何外部网络请求。
+  - **Win10 滚动性能优化与一键流畅模式**：将固定背景层提升至独立合成层，移除滚动容器中的 `background-attachment: fixed`、`mask-image` 与逐帧 `filter: blur(14px)` 静态化重绘陷阱，移除破坏 `position: fixed` 弹出层的容器 `contain: layout style`，并新增保留配色、字体与苹果圆角（squircle）的一键「流畅模式」（Performance）及「仅标题」彩虹字范围。
+- **Codex 桌面端支持 Wallpaper Engine 工坊壁纸与启动防闪窗（[#52](https://github.com/woodfishhhh/Woodfish-Theme/pull/52)、[#53](https://github.com/woodfishhhh/Woodfish-Theme/pull/53)，感谢 [@xuqixuan0212](https://github.com/xuqixuan0212)）**：
+  - **本地工坊图片、视频与场景壁纸**：支持在 Codex 中可选接入本地 Wallpaper Engine 工坊图片、视频与基于 WebWallGL 按需加载的 3D/Shader 场景壁纸，带分页列表、窗口失焦时保持末帧并释放 WebGL 上下文，以及场景包校验与异常自动回退。
+  - **消除启动 CMD 闪窗**：优化 Windows 下 `woodfish codex launch` 等启动路径的子进程创建方式，消除启动过程中的命令行闪烁，并保持重启后视频暂停偏好生效。
+
+### 修复 / Fixes
+
+- **修复 VS Code 开启通用叠层与背景毛玻璃后顶部菜单栏下拉被裁剪的问题（[#54](https://github.com/woodfishhhh/Woodfish-Theme/issues/54)）**：此前直接将 `backdrop-filter` 挂在工作台区域容器（`.part.titlebar`、`.part.activitybar`、`.part.sidebar` 等）上，使其成为 `position: fixed` 的包含块与层叠上下文，导致 `overflow: hidden` 将 `.menubar-menu-items-holder` 等弹出菜单裁剪在 35px 标题栏内；现将工作台半透明毛玻璃背景迁移至负层级 `::before` 伪元素并移除容器级 `isolation: isolate`，彻底解决菜单下拉裁剪问题，同时在诊断输出中补齐 `squircleCorners`、`background` 与 `effects` 状态。
+- **English Summary**: Added **Woodfish Gemini Dark** and **Woodfish Gemini Light** original palettes and hand-tuned gradient presets across all 7 hosts (VS Code, Codex, dsh, JetBrains, Neovim, Terminal, and Site) with full WCAG 2.1 contrast verification; added zero-network local progressive typography presets (`auto` / `gemini` / `system`) in Codex and dsh; optimized Windows 10 scroll rendering (compositor-promoted fixed background, removal of `background-attachment: fixed`, scroll-container `mask-image`, per-frame blur traps, and fixed-popup-breaking `contain: layout style`) alongside a one-click **Performance** mode that preserves palettes, typography, and squircle corners; added opt-in local Wallpaper Engine Workshop image, video, and on-demand WebWallGL scene wallpapers for Codex desktop plus Windows CMD launch flash suppression ([#52](https://github.com/woodfishhhh/Woodfish-Theme/pull/52), [#53](https://github.com/woodfishhhh/Woodfish-Theme/pull/53), thanks to [@xuqixuan0212](https://github.com/xuqixuan0212)); and fixed VS Code menu bar dropdowns being clipped inside the 35px titlebar when frosted background glass is enabled by moving `backdrop-filter` to negative-z `::before` pseudo-elements without host `isolation: isolate` ([#54](https://github.com/woodfishhhh/Woodfish-Theme/issues/54)).
+
 ## [8.6.0] - 2026-12-09
 
 ### 新增 / Added

@@ -1,5 +1,6 @@
 # 文档索引
 
+- [8.7.0 更新说明](../CHANGELOG.md#870---2026-12-13)：新增 Woodfish Gemini Dark / Light 双配色与全 7 宿主适配、本地渐进字体预设、Win10 滚动性能优化与保留苹果圆角的一键流畅模式，Codex 支持 Wallpaper Engine 工坊图片/视频/场景壁纸与启动去闪窗（[#52](https://github.com/woodfishhhh/Woodfish-Theme/pull/52)、[#53](https://github.com/woodfishhhh/Woodfish-Theme/pull/53)），并修复 VS Code 通用叠层 + 背景毛玻璃下顶部菜单栏下拉裁剪问题（[#54](https://github.com/woodfishhhh/Woodfish-Theme/issues/54)）。
 - [8.6.0 更新说明](../CHANGELOG.md#860---2026-12-09)：Codex 桌面端正式上线本地视频背景（[#50](https://github.com/woodfishhhh/Woodfish-Theme/pull/50)，支持 MP4/WebM/MOV/MKV、最大 216 MiB），复用 CDP 磁盘流式引用与按需首帧缩略图，默认失焦自动暂停省电并内置异常回退、句柄释放与锁票据回收保护。
 - [8.5.2 更新说明](../CHANGELOG.md#852---2026-12-09)：完整兼容 PowerShell `ConstrainedLanguage` 受限语言模式（守卫 `[Console]::OutputEncoding`、以内置 cmdlet / `whoami.exe` / `schtasks.exe` / UTF-8 临时文件替代被阻断的 `.NET` 与 COM 调用），并实现不依赖 `WScript.Shell` 的纯字节标准 `MS-SHLLINK`（`.lnk`）快捷方式生成器。
 - [8.5.1 更新说明](../CHANGELOG.md#851---2026-12-08)：修复 Windows 复用旧 PID 导致 Codex 守护进程误判存活并退出的根因（#49），引入零模块 .NET WMI 进程身份核验与 `tasklist.exe` 兜底、启动自动恢复、原子写入锁重试、停止侧防误杀保护及 VS Code 扩展同步。
