@@ -147,7 +147,13 @@ export function splitSettingsPatch(
   const file: Record<string, unknown> = {};
   const effects: Record<string, Record<string, unknown>> = {};
   for (const [key, value] of Object.entries(patch)) {
-    if (key === 'palette' || key === 'customCss' || key === 'backgroundImage') {
+    if (
+      key === 'palette' ||
+      key === 'customCss' ||
+      key === 'backgroundImage' ||
+      key === 'fontPreset' ||
+      key === 'performanceMode'
+    ) {
       file[key] = value;
       continue;
     }

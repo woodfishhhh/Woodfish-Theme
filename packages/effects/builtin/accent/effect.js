@@ -37,8 +37,10 @@ module.exports = function accent(ctx) {
       parts.push(`:is(${ctx.selectors.composerSurface}):focus-within {
   box-shadow:
     0 0 0 1px color-mix(in oklab, var(--woodfish-accent) 55%, transparent),
-    0 0 ${Math.round(22 * p.glow)}px -8px var(--woodfish-accent),
-    0 0 ${Math.round(34 * p.glow)}px -14px var(--woodfish-accent-alt) !important;
+    0 0 ${Math.round(14 * p.glow)}px -6px color-mix(in oklab, var(--woodfish-accent) 65%, transparent) !important;
+}
+:root[data-woodfish-perf="performance"] :is(${ctx.selectors.composerSurface}):focus-within {
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--woodfish-accent) 65%, transparent) !important;
 }`);
     }
     if (p.sendButton) {
@@ -48,7 +50,10 @@ module.exports = function accent(ctx) {
     var(--woodfish-accent),
     color-mix(in oklab, var(--woodfish-accent-alt) 50%, var(--woodfish-accent))
   ) !important;
-  box-shadow: 0 0 ${Math.round(14 * p.glow)}px -4px color-mix(in oklab, var(--woodfish-accent) 70%, transparent) !important;
+  box-shadow: 0 0 ${Math.round(10 * p.glow)}px -3px color-mix(in oklab, var(--woodfish-accent) 65%, transparent) !important;
+}
+:root[data-woodfish-perf="performance"] ${ctx.selectors.composerPrimaryButton} {
+  box-shadow: none !important;
 }`);
     }
     if (p.tabBar) {
@@ -75,6 +80,7 @@ ${ctx.selectors.activeTab}::after {
 :root[data-woodfish-paused] ${ctx.selectors.activeTab}::after {
   animation-play-state: paused;
 }
+:root[data-woodfish-perf="performance"] ${ctx.selectors.activeTab}::after,
 :root[data-reduced-motion="true"] ${ctx.selectors.activeTab}::after {
   animation: none;
   background-size: 100% 100%;

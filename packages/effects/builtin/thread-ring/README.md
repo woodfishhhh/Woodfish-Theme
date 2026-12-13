@@ -4,9 +4,9 @@ Codex 和 dsh 侧栏选中的会话，照抄 Bifrost 控制台「创建 Key」�
 
 - 1.5px 透明边框里用 `border-box` 画七色 `conic-gradient` 光谱环，`@property` 角度 3.2 秒转一圈；
 - `::after` 是里面干净的面（圆角 8.5px），悬停换成更亮一档；
-- `::before` 是同一个光谱环向外扩 5px、`blur(14px)`、0.5 浓度的柔光晕，悬停 0.85 并上浮 1px；
+- `::before` 是向外扩 6px 的静态三段径向渐变柔光晕（避免每帧 `filter: blur(14px)` GPU 合成开销），默认 0.5 浓度，悬停 0.85 并上浮 1px；
 - 没选中但在运行的会话用弱化版（光晕 0.2、不上浮）；
-- 窗口在后台时停转，“减少动态”时不转。
+- 窗口在后台时停转，“减少动态”或开启流畅模式时停转并收起外光晕。
 
 圆角：宿主定义了 `--squircle-k` 和 `--squircle-shape` 时（dsh）画成连续曲率的“苹果圆角”，半径乘 `--squircle-k`，里面的面同心缩进边框宽度；Codex 没有定义这两个变量，仍是 Bifrost 原样的正圆角。
 
@@ -28,5 +28,5 @@ Codex 和 dsh 侧栏选中的会话，照抄 Bifrost 控制台「创建 Key」�
 ## 想改哪里
 
 - 七色：`BANDS`；里面的面：`FACE`。
-- 光晕大小：`::before` 的 `inset: -5px` 和 `blur(14px)`。
+- 光晕大小与配色：`::before` 的 `inset: -6px` 和 `--woodfish-thread-ring-halo-bg`。
 - 运行中的样子：`${running}:not(${active})::before`。

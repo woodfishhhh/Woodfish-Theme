@@ -1,12 +1,12 @@
 # Woodfish Theme for JetBrains IDEs
 
-Choose one of 15 coordinated editor and UI themes in **Settings → Appearance & Behavior → Appearance**. Enable or tune editor effects in **Settings → Tools → Woodfish Theme**. The editor preview updates as you adjust a setting. Apply saves the changes for other editors.
+Choose one of 17 coordinated editor and UI themes in **Settings → Appearance & Behavior → Appearance**. Enable or tune editor effects in **Settings → Tools → Woodfish Theme**. The editor preview updates as you adjust a setting. Apply saves the changes for other editors.
 
 ## Effects
 
 | Effect | Controls and behavior |
 |---|---|
-| Syntax gradients | The five original themes use their hand-tuned stops and angles. Other colors use the same OKLCH algorithm as VS Code. The full foreground rainbow and CJK glyphs use the editor's character positions. |
+| Syntax gradients | The seven built-in themes use their hand-tuned stops and angles. Other colors use the same OKLCH algorithm as VS Code. The full foreground rainbow and CJK glyphs use the editor's character positions. |
 | Text glow | Modern mode layers halos underneath glyphs. Light backgrounds use a bright tint. Classic (5.x) uses bold text and a wider halo. |
 | Caret | Set the rainbow stops, animation period, radius, glow opacity and blur. The overlay follows the native caret. |
 | Caret trail and typing particles | Enable either effect independently. The same built-in modules drive Java2D paths in the editor and canvas paths in VS Code. Both are off by default. |

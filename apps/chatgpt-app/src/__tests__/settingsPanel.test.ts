@@ -164,7 +164,7 @@ describe('settings panel', () => {
     const dark = [
       ...document.querySelectorAll<HTMLElement>('[data-woodfish-mode="dark"] [role="radio"]'),
     ];
-    expect(dark).toHaveLength(13);
+    expect(dark).toHaveLength(14);
     expect(tile('dark', 'dracula').getAttribute('aria-checked')).toBe('true');
     expect(tile('light', '').getAttribute('aria-checked')).toBe('true');
     expect(effectSwitch('typing-particles').getAttribute('aria-checked')).toBe('true');
@@ -183,6 +183,37 @@ describe('settings panel', () => {
     expect(param('colors').getAttribute('role')).toBe('radiogroup');
     expect((param('color') as HTMLInputElement).type).toBe('color');
     expect(section?.querySelector('[data-woodfish-effects-reload]')).not.toBeNull();
+    expect(
+      section
+        ?.querySelector('[data-woodfish-font-preset] [data-value="auto"]')
+        ?.getAttribute('aria-checked')
+    ).toBe('true');
+    expect(
+      section
+        ?.querySelector('[data-woodfish-perf-mode] [data-value="standard"]')
+        ?.getAttribute('aria-checked')
+    ).toBe('true');
+  });
+
+  it('switches fontPreset and performanceMode live and persists patches', () => {
+    const saves = captureSaves();
+    const overlay = startCodexOverlay({}, 'cdp', [particles()]);
+    (
+      document.querySelector('[data-woodfish-font-preset] [data-value="gemini"]') as HTMLElement
+    ).click();
+    (
+      document.querySelector('[data-woodfish-perf-mode] [data-value="performance"]') as HTMLElement
+    ).click();
+    expect(overlay.settings().fontPreset).toBe('gemini');
+    expect(overlay.settings().performanceMode).toBe('performance');
+    expect(document.documentElement.dataset.woodfishPerf).toBe('performance');
+    expect(document.getElementById('woodfish-codex-performance')?.textContent).toContain(
+      'contain: layout style;'
+    );
+    settle();
+    expect(saves).toEqual([{ fontPreset: 'gemini', performanceMode: 'performance' }]);
+    overlay.dispose();
+    expect(document.documentElement.dataset.woodfishPerf).toBeUndefined();
   });
 
   it('applies changes at once and saves them through the watcher binding', () => {

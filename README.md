@@ -17,13 +17,13 @@
   <a href="./apps/vscode-extension/docs/TROUBLESHOOTING.md">故障排查</a>
 </p>
 
-Woodfish Theme 给代码文字加上渐变和发光，再加上彩虹光标和毛玻璃。自带 5 套 Woodfish 主题（每套都有手工调好的渐变），另附 10 套热门主题；换成别的颜色主题也能用，渐变会照着同样的规律自动算出来。VS Code、Cursor、Kiro、Windsurf、Trae、VSCodium 都能用。
+Woodfish Theme 给代码文字加上渐变和发光，再加上彩虹光标和毛玻璃。自带 7 套 Woodfish 主题（每套都有手工调好的渐变，含 Gemini 深浅双色），另附 10 套热门主题；换成别的颜色主题也能用，渐变会照着同样的规律自动算出来。VS Code、Cursor、Kiro、Windsurf、Trae、VSCodium 都能用。
 
 本页图片都由扩展实际的渲染代码生成：代码图来自 [render-readme-images.js](./apps/vscode-extension/scripts/render-readme-images.js)，「效果一览」和热门主题来自 [render-readme-effects.js](./apps/vscode-extension/scripts/promo/render-readme-effects.js)（和宣传片同一套逐帧渲染，动图是 WebP）；只有 Codex 设置页那张是真机截图。
 
 ## 效果预览
 
-### 五套内置主题
+### 七套内置主题
 
 **Woodfish Dark**：Bearded Theme Arc 的配色，渐变是 5.x 时手写的那一套。
 
@@ -44,6 +44,10 @@ Woodfish Theme 给代码文字加上渐变和发光，再加上彩虹光标和�
 **Woodfish Light**：暖白底的浅色主题，渐变往深处走，发光是同色相的亮色。
 
 <img src="https://github.com/woodfishhhh/Woodfish-Theme/raw/v8.6.0/assets/readme/theme-light.png" width="100%" alt="Woodfish Light">
+
+**Woodfish Gemini Dark**：柔和深灰表面层级（`#131314` / `#1E1F20` / `#282A2C`）配克制的蓝紫点缀（`#8AB4F8` / `#C58AF9`），兼顾高对比度与长时间阅读舒适度；在 Codex / dsh 中默认联动现代无衬线与等宽代码本地字体栈。
+
+**Woodfish Gemini Light**：清透纯白与柔和雾蓝表面（`#FFFFFF` / `#F0F4F9` / `#E9EEF6`）配深蓝紫强调色（`#0B57D0` / `#7B42BC`），满足 WCAG AA 可读性标准，并默认联动现代无衬线与等宽代码本地字体栈。
 
 ### 十套热门主题
 
@@ -134,7 +138,7 @@ Woodfish Theme 给代码文字加上渐变和发光，再加上彩虹光标和�
   </tr>
   <tr>
     <td><img src="https://github.com/woodfishhhh/Woodfish-Theme/raw/v8.6.0/assets/readme/effects/codex-settings.webp" alt="Codex 设置页里的 Woodfish 外观：主题卡片和效果插件"></td>
-    <td><b>Codex 设置页「Woodfish 外观」</b><br>设置 → 外观 里多出一节：深色、浅色各选一套主题（15 套，点一下整个界面就换色），每个效果一行开关，「参数」展开全部滑块和取色器，顶上有「刷新效果」「全部恢复默认」。<br><sub>这一张是真机截图（Codex 26.1013，2026-11-14）</sub></td>
+    <td><b>Codex 设置页「Woodfish 外观」</b><br>设置 → 外观 里多出一节：深色、浅色各选一套主题（17 套，点一下整个界面就换色），内置字体方案与流畅模式预设，每个效果一行开关，「参数」展开全部滑块和取色器，顶上有「刷新效果」「全部恢复默认」。<br><sub>这一张是真机截图（Codex 26.1013，2026-11-14）</sub></td>
   </tr>
   <tr>
     <td><img src="https://github.com/woodfishhhh/Woodfish-Theme/raw/v8.6.0/assets/readme/effects/vscode-effects.webp" alt="VS Code 里打字时的光标拖尾和打字粒子"></td>
@@ -209,7 +213,7 @@ Woodfish Theme 给代码文字加上渐变和发光，再加上彩虹光标和�
    - VS Code：从 [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=zhongjun.woodfish-theme) 安装。
    - Cursor、Kiro、Windsurf、Trae、VSCodium：在扩展面板里搜索 `Woodfish Theme`（来自 [Open VSX](https://open-vsx.org/extension/zhongjun/woodfish-theme)）。
    - 让 AI 装：把这句话发给你的 AI：“运行 `code --install-extension zhongjun.woodfish-theme` 帮我装上 Woodfish Theme。”（Cursor 把 `code` 换成 `cursor`，其他编辑器同理）
-2. 选一个你喜欢的颜色主题，想要特调效果就选 Woodfish Dark / Dracula / Black / Neon / Light 这五套。
+2. 选一个你喜欢的颜色主题，想要特调效果就选 Woodfish Dark / Dracula / Black / Neon / Light / Gemini Dark / Gemini Light 这七套。
 3. 点右下角弹出的 **重新加载窗口**。
 
 叠层默认开启，不会替你切换颜色主题。点击状态栏右下角的 `Woodfish ...` 打开功能菜单，可以开关各项效果、选预设、开毛玻璃。
@@ -236,8 +240,8 @@ code --install-extension woodfish-theme-8.6.0.vsix
 | Windsurf / Devin | 1.126 | 扩展面板（Open VSX） | 结构已核对 |
 | Trae / Trae CN | 1.107 | 扩展面板（Open VSX） | 结构已核对 |
 | Ghostty、Windows Terminal、bat、Yazi、Starship、lsd、zsh-syntax-highlighting | 不依赖 VS Code | [终端配色与安装说明](./apps/terminal/README.md) | 静态配色 |
-| Neovim 0.12 | 不依赖 VS Code | [woodfish.nvim](https://github.com/woodfishhhh/woodfish.nvim)（[说明](./apps/neovim/README.md)） | 15 套配色，无头加载 + 与 VS Code 逐字符比对 |
-| JetBrains 系列 IDE（IntelliJ IDEA、PyCharm、WebStorm、GoLand、CLion 等，2024.2 起） | 不依赖 VS Code | [插件市场](https://plugins.jetbrains.com/plugin/36347-woodfish-theme)：设置 → 插件 → 市场，搜索 `Woodfish Theme` 安装。或从 [GitHub Release](https://github.com/woodfishhhh/Woodfish-Theme/releases/tag/v8.6.0) 下载 `woodfish-theme-jetbrains-8.6.0.zip`，设置 → 插件 → 齿轮 → 从磁盘安装插件，选这个 zip。装好后到设置 → 外观与行为 → 外观里选 Woodfish 主题（[说明](./apps/jetbrains/README.zh-CN.md)） | 15 套配色，以及与 VS Code 对齐的语法渐变、发光、彩虹光标、输入动效、编辑器背景和苹果圆角；IntelliJ IDEA 和 PyCharm 里与 VS Code 逐 token 比对（[对照表](./docs/hosts/jetbrains-colors.md)） |
+| Neovim 0.12 | 不依赖 VS Code | [woodfish.nvim](https://github.com/woodfishhhh/woodfish.nvim)（[说明](./apps/neovim/README.md)） | 17 套配色，无头加载 + 与 VS Code 逐字符比对 |
+| JetBrains 系列 IDE（IntelliJ IDEA、PyCharm、WebStorm、GoLand、CLion 等，2024.2 起） | 不依赖 VS Code | [插件市场](https://plugins.jetbrains.com/plugin/36347-woodfish-theme)：设置 → 插件 → 市场，搜索 `Woodfish Theme` 安装。或从 [GitHub Release](https://github.com/woodfishhhh/Woodfish-Theme/releases/tag/v8.6.0) 下载 `woodfish-theme-jetbrains-8.6.0.zip`，设置 → 插件 → 齿轮 → 从磁盘安装插件，选这个 zip。装好后到设置 → 外观与行为 → 外观里选 Woodfish 主题（[说明](./apps/jetbrains/README.zh-CN.md)） | 17 套配色，以及与 VS Code 对齐的语法渐变、发光、彩虹光标、输入动效、编辑器背景和苹果圆角；IntelliJ IDEA 和 PyCharm 里与 VS Code 逐 token 比对（[对照表](./docs/hosts/jetbrains-colors.md)） |
 
 “结构已核对”表示已逐项检查过该编辑器安装包里的 workbench 路径、安全策略（CSP）、校验和与主进程格式，与实测通过的编辑器一致。提示信息会显示你正在用的编辑器名字，比如“请重新加载 Cursor”。Remote SSH、WSL 和开发容器里同样有效：Woodfish 始终运行在本地界面这一侧。
 
@@ -413,7 +417,7 @@ code --install-extension woodfish-theme-8.6.0.vsix
 
 - **小地图（minimap）没有渐变**：小地图是 canvas 绘制的，CSS 改不了。
 - **网页版和 Remote 服务器端**：效果只能注入到桌面版编辑器的本地界面。
-- **JetBrains 系列（如 CLion）**：插件提供 15 套配色，以及与 VS Code 共用算法的渐变、发光、彩虹光标、拖尾、打字粒子、编辑器背景和苹果圆角，可在插件市场或 GitHub Release 安装。[安装与设置](./apps/jetbrains/README.zh-CN.md)
+- **JetBrains 系列（如 CLion）**：插件提供 17 套配色，以及与 VS Code 共用算法的渐变、发光、彩虹光标、拖尾、打字粒子、编辑器背景和苹果圆角，可在插件市场或 GitHub Release 安装。[安装与设置](./apps/jetbrains/README.zh-CN.md)
 - **Visual Studio**：不是基于 VS Code 的，Woodfish 无法支持。
 - **截图类扩展（如 CodeSnap）**：截图里不会带上 Woodfish 的效果。
 
@@ -443,7 +447,7 @@ AI 打不开 GitHub 的话，把地址换成 `https://cdn.jsdelivr.net/gh/woodfi
 
 <img src="https://github.com/woodfishhhh/Woodfish-Theme/raw/v8.6.0/assets/readme/effects/codex-settings.webp" width="60%" alt="Codex 设置页里的 Woodfish 外观：深色、浅色主题卡片和效果插件">
 
-- **换主题、开关效果**：Codex 的 **设置 → 外观 → Woodfish 外观**。15 套主题点一下就换，每个效果一行开关，「参数」里有它的全部滑块和取色。
+- **换主题、字体与性能预设**：Codex 的 **设置 → 外观 → Woodfish 外观**。17 套主题（含 Gemini 深浅双色）点一下就换；**字体方案**支持「跟随主题 / Gemini 字体 / 宿主默认」（纯本地渐进字体栈，不依赖外链）；**滚动与性能预设**提供一键「流畅模式」，专为 Windows 10 与核显滚动优化，保留配色、字体与苹果圆角的同时关闭全屏透明叠加、正文彩虹重绘、流光动画与大半径阴影；每个效果仍保留独立开关与全部滑块、取色参数。
 - **Wallpaper Engine Workshop 背景**：在外观面板明确开启后（`workshopEnabled: true`），Windows 才会自动发现 Steam 并扫描已下载的 Workshop 图片与视频；默认 `false`，不探测 Steam、不扫描、不读取 Workshop 媒体。支持校验后的 JPG、PNG、静态 WebP，以及现有支持的 MP4、WebM、MOV、MKV 视频；只读引用 Steam 原文件，不复制、不删除，文件消失时临时回退默认背景，不改写已保存的选择。Workshop 视频从磁盘流式播放，无文件大小上限（手动导入仍限 216 MiB），解码与性能取决于编解码器和分辨率。安装本地场景渲染器后也可使用场景；不支持 Web 或 Application 壁纸；详见 [桌面工具说明](./apps/cli/README.md)。
 - **让 AI 改效果**：对 Codex 或 Claude 说“把打字粒子改成金色，效果文件夹在 %APPDATA%\Woodfish\effects”，它会照文件夹里写给 AI 的 `AGENTS.md` 改好并刷新。
 - **停用和卸载**：VS Code 里运行 **为 Codex 停用 Woodfish** 或 **从 Codex 卸载 Woodfish**。用 exe 的话，在 `woodfish.exe` 所在的文件夹打开终端：停用是 `.\woodfish.exe codex autostart off` 再 `.\woodfish.exe codex stop-inject`，全部撤销是 `.\woodfish.exe codex uninstall`。之后重启一次 Codex，调试端口就关了。
@@ -453,7 +457,7 @@ AI 打不开 GitHub 的话，把地址换成 `https://cdn.jsdelivr.net/gh/woodfi
 
 ## DeepSeek Harness（dsh）原生插件
 
-DeepSeek Harness（`dsh 0.2.2+`，支持 `dsh web` 与 `dsh desktop`）以官方双端原生插件 `woodfish-dsh-plugin` 接入，无需浏览器扩展：内置 15 套深/浅色主题、自定义背景图上传、全局侵入式苹果圆角，以及全部 12 项效果（彩虹输入光标与拖尾、打字粒子、吐字光标与新字淡入、回复正文彩虹、侧栏流光边框、《彩云》窗口背景与毛玻璃、浮层毛玻璃、代码与 Diff 渐变等）。安装后直接在 dsh 的 **设置 → Woodfish** 中实时调节每一项效果的全部参数与 `user.css`，并通过 dsh 原生配置持久化。运行 `woodfish dsh install` 或 `dsh plugin --profile web add woodfish-dsh-plugin` 安装；详见 [dsh 适配说明](./docs/hosts/dsh-web.md)。
+DeepSeek Harness（`dsh 0.2.2+`，支持 `dsh web` 与 `dsh desktop`）以官方双端原生插件 `woodfish-dsh-plugin` 接入，无需浏览器扩展：内置 17 套深/浅色主题（含 Gemini 深浅双色与本地字体适配）、一键流畅模式、自定义背景图上传、全局侵入式苹果圆角，以及全部 12 项效果（彩虹输入光标与拖尾、打字粒子、吐字光标与新字淡入、回复正文彩虹、侧栏流光边框、《彩云》窗口背景与毛玻璃、浮层毛玻璃、代码与 Diff 渐变等）。安装后直接在 dsh 的 **设置 → Woodfish** 中实时调节每一项效果的全部参数与 `user.css`，并通过 dsh 原生配置持久化。运行 `woodfish dsh install` 或 `dsh plugin --profile web add woodfish-dsh-plugin` 安装；详见 [dsh 适配说明](./docs/hosts/dsh-web.md)。
 
 ## 本地开发
 

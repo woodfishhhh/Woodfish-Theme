@@ -3,6 +3,7 @@ import { buildBackgroundCss } from './background';
 import { buildCornerCss } from './corners';
 import { buildCodeCss } from './effects';
 import { buildPaletteCss } from './palette';
+import { buildTypographyCss } from './typography';
 
 export type DshStyleName = 'palette' | 'corners' | 'background' | 'code' | 'custom';
 
@@ -21,8 +22,14 @@ export function buildDshCss(view: DshCoreView): Record<DshStyleName, string> {
   const key = JSON.stringify(view);
   const cached = dshCssCache.get(key);
   if (cached) return { ...cached };
+  const paletteCss = [
+    buildPaletteCss(view.palette),
+    buildTypographyCss(view.fontPreset, view.palette),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
   const built: Record<DshStyleName, string> = {
-    palette: buildPaletteCss(view.palette),
+    palette: paletteCss,
     corners: view.squircleCorners.enabled
       ? buildCornerCss({
           scale: view.squircleCorners.scale,
@@ -42,3 +49,5 @@ export { buildBackgroundCss } from './background';
 export { SQUIRCLE_K, buildCornerCss } from './corners';
 export { buildPaletteCss, buildPaletteVariables, buildShikiVariables } from './palette';
 export { buildCodeCss } from './effects';
+export { buildPerformanceCss } from './performance';
+export { buildTypographyCss } from './typography';

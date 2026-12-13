@@ -42,6 +42,8 @@ export {
   buildDshCss,
   buildPaletteCss,
   buildPaletteVariables,
+  buildPerformanceCss,
   buildShikiVariables,
+  buildTypographyCss,
 } from './css';
 export type { DshStyleName } from './css';

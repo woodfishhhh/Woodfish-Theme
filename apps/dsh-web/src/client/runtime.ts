@@ -1,5 +1,11 @@
 import { EffectSource, EffectStatus } from '@woodfish/renderer-runtime';
-import { defaultEffectValues } from '@woodfish/theme-core';
+import {
+  FontPresetId,
+  PerformanceMode,
+  defaultEffectValues,
+  normalizeFontPreset,
+  normalizePerformanceMode,
+} from '@woodfish/theme-core';
 import { DSH_BOOT_GLOBAL, DSH_SETTINGS_NAMESPACE, DshPersistedConfig } from '../protocol';
 import {
   DEFAULT_DSH_SETTINGS,
@@ -40,6 +46,8 @@ const PERSIST_KEYS: ReadonlyArray<keyof DshPersistedConfig> = [
   'paletteDark',
   'paletteLight',
   'backgroundImage',
+  'fontPreset',
+  'performanceMode',
   'customCss',
   'userCss',
   'effectsJson',
@@ -132,6 +140,20 @@ export class WoodfishClientRuntime {
   setBackgroundImage(id: DshBackgroundId): void {
     this.applyLocal(
       normalizeDshSettings({ ...this.settings, backgroundImage: normalizeBackgroundId(id) }),
+      true
+    );
+  }
+
+  setFontPreset(preset: FontPresetId): void {
+    this.applyLocal(
+      normalizeDshSettings({ ...this.settings, fontPreset: normalizeFontPreset(preset) }),
+      true
+    );
+  }
+
+  setPerformanceMode(mode: PerformanceMode): void {
+    this.applyLocal(
+      normalizeDshSettings({ ...this.settings, performanceMode: normalizePerformanceMode(mode) }),
       true
     );
   }

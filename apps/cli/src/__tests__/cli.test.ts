@@ -378,11 +378,38 @@ describe('run', () => {
     const saved = JSON.parse(fs.readFileSync(paths.settingsFile, 'utf8')) as { codex: unknown };
     expect(saved.codex).toEqual({
       palette: { dark: 'dracula', light: null },
+      fontPreset: 'auto',
+      performanceMode: 'standard',
       backgroundImage: 'gradient',
       pauseVideoWhenUnfocused: true,
       workshopEnabled: false,
       customCss: [],
     });
+  });
+
+  it('accepts Gemini palettes, fontPreset and performanceMode through codex settings', async () => {
+    const io = memoryIo();
+    expect(
+      await run(
+        [
+          'codex',
+          'settings',
+          '--set',
+          'palette.dark=gemini-dark',
+          '--set',
+          'palette.light=gemini-light',
+          '--set',
+          'fontPreset=gemini',
+          '--set',
+          'performanceMode=performance',
+        ],
+        { io, context: { paths } }
+      )
+    ).toBe(0);
+    const saved = loadSettings(paths).codex;
+    expect(saved.palette).toEqual({ dark: 'gemini-dark', light: 'gemini-light' });
+    expect(saved.fontPreset).toBe('gemini');
+    expect(saved.performanceMode).toBe('performance');
   });
 
   it('lists, resets and restores effects, and asks for a reload', async () => {

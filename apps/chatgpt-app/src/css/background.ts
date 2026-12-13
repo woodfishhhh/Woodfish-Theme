@@ -111,6 +111,7 @@ export function buildBackgroundCss(settings: CodexCoreView): string {
       ].join(',\n'),
       ['  background-color: transparent !important;']
     ),
+    rule(selectorOf('timeline'), ['  contain: layout style;']),
     rule(
       selectorOf('sidebar'),
       buildBackgroundCopyDeclarations(background, {
@@ -120,12 +121,16 @@ export function buildBackgroundCss(settings: CodexCoreView): string {
         tint: surface,
       })
     ),
-    rule(
-      `${topFade},\n${footerFade},\n${footer}`,
-      buildBackgroundCopyDeclarations(background, { base: surface, image: fill })
-    ),
-    rule(topFade, ['  mask-image: linear-gradient(to bottom, #000, transparent);']),
-    rule(footerFade, ['  mask-image: linear-gradient(to top, #000, transparent);']),
+    // Paint top/bottom scroll fades and footer with lightweight translucent theme veils
+    // instead of `background-attachment: fixed` copies + `mask-image`, so the chat timeline
+    // stays on Chromium's GPU compositor scroll path (especially on Win10 / integrated GPUs).
+    rule(topFade, [
+      `  background: linear-gradient(to bottom, color-mix(in oklab, ${surface} 92%, transparent), transparent) !important;`,
+    ]),
+    rule(footerFade, [
+      `  background: linear-gradient(to top, color-mix(in oklab, ${surface} 92%, transparent), transparent) !important;`,
+    ]),
+    rule(footer, [`  background: color-mix(in oklab, ${surface} 90%, transparent) !important;`]),
     rule(`${dynamicBody} :is(${topFade}, ${footerFade})`, [
       `  background: color-mix(in oklab, ${surface} 90%, transparent) !important;`,
     ]),

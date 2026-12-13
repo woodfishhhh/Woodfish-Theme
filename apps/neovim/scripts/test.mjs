@@ -11,7 +11,7 @@ import { createShiki, joinChars, loadCaptures, loadTheme, majority, splitName, t
 
 const hex = /^#[0-9A-F]{6}$/;
 const palettes = await selectedPalettes();
-assert.equal(palettes.length, 15);
+assert.equal(palettes.length, 17);
 
 // Every palette has well-formed colors, 16 terminal colors and a color for each measured capture.
 const entryColor = (value) => (typeof value === 'string' ? value : value.fg);

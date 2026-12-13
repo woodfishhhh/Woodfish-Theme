@@ -27,6 +27,23 @@ export { findPresetGradient, matchGradientPreset } from './gradient/presets';
 export type { GradientPreset, PresetGradient } from './gradient/presets';
 
 export * from './effects/params';
+export {
+  DEFAULT_FONT_PRESET,
+  FONT_PRESETS,
+  FONT_PRESET_IDS,
+  GEMINI_TYPOGRAPHY,
+  isGeminiPaletteSlug,
+  normalizeFontPreset,
+  resolveTypography,
+} from './effects/typography';
+export type { FontPresetId, FontPresetSpec, TypographyStack } from './effects/typography';
+export {
+  DEFAULT_PERFORMANCE_MODE,
+  PERFORMANCE_MODES,
+  PERFORMANCE_MODE_SPECS,
+  normalizePerformanceMode,
+} from './effects/performance';
+export type { PerformanceMode, PerformanceModeSpec } from './effects/performance';
 export { GLOW_RADII } from './effects/glow';
 export { BUILT_IN_PRESETS, PRESET_KEYS } from './effects/looks';
 export type { BuiltInPreset, PresetValues } from './effects/looks';

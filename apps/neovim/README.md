@@ -1,6 +1,6 @@
 # Woodfish for Neovim
 
-与 VS Code 扩展同款的 15 套配色，作为 Neovim 配色方案使用。这里是生成源码；要安装，用分发仓库 [woodfishhhh/woodfish.nvim](https://github.com/woodfishhhh/woodfish.nvim)（插件管理器只认仓库根目录）。生成方法、取色口径和实测数据见 [docs/hosts/neovim.md](../../docs/hosts/neovim.md)。
+与 VS Code 扩展同款的 17 套配色，作为 Neovim 配色方案使用。这里是生成源码；要安装，用分发仓库 [woodfishhhh/woodfish.nvim](https://github.com/woodfishhhh/woodfish.nvim)（插件管理器只认仓库根目录）。生成方法、取色口径和实测数据见 [docs/hosts/neovim.md](../../docs/hosts/neovim.md)。
 
 ## 安装
 

@@ -12,13 +12,15 @@ import {
 } from '../index';
 
 describe('original palettes', () => {
-  it('ships Light, Black and Neon with unique slugs', () => {
+  it('ships Light, Black, Neon, Gemini Dark and Gemini Light with unique slugs', () => {
     expect(ORIGINAL_PALETTES.map((palette) => palette.label)).toEqual([
       'Woodfish Light',
       'Woodfish Black',
       'Woodfish Neon',
+      'Woodfish Gemini Dark',
+      'Woodfish Gemini Light',
     ]);
-    expect(new Set(ORIGINAL_PALETTES.map((palette) => palette.slug)).size).toBe(3);
+    expect(new Set(ORIGINAL_PALETTES.map((palette) => palette.slug)).size).toBe(5);
   });
 
   it('passes every readability rule', () => {
@@ -95,7 +97,7 @@ describe('ported palettes', () => {
     }
   });
 
-  it('guarantees WCAG text contrast on derived UI text levels across all 15 palettes', () => {
+  it('guarantees WCAG text contrast on derived UI text levels across all palettes', () => {
     for (const palette of WOODFISH_PALETTES) {
       const { ui } = palette;
       for (const surface of [ui.bg, ui.bgAlt, ui.bgDeep, ui.bgWidget]) {
@@ -117,6 +119,8 @@ describe('ported palettes', () => {
       'light',
       'black',
       'neon',
+      'gemini-dark',
+      'gemini-light',
       'onedark',
       'tokyonight',
       'catppuccin-mocha',

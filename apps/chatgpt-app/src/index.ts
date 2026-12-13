@@ -51,6 +51,8 @@ export {
   buildHljsRoleCss,
   buildPaletteCss,
   buildPaletteVariables,
+  buildPerformanceCss,
+  buildTypographyCss,
 } from './css';
 export type { CodexStyleName } from './css';
 export {

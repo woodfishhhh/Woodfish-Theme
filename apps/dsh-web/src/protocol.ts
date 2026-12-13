@@ -58,6 +58,10 @@ export interface DshPersistedConfig {
   paletteLight: string;
   /** Selected background id: `'caiyun'`, `'gradient'`, or an uploaded image id. */
   backgroundImage: string;
+  /** Font preset id: `'auto'`, `'gemini'`, or `'system'`. */
+  fontPreset: string;
+  /** Performance mode id: `'standard'` or `'performance'`. */
+  performanceMode: string;
   /** Sanitized extra CSS rules appended after core styles. */
   customCss: string;
   /** Highest-priority custom CSS (`user.css`), mounted in `<body>` to override effect CSS variables. */

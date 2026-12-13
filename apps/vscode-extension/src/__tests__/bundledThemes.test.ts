@@ -36,18 +36,21 @@ describe('bundled Woodfish themes', () => {
     ).toBe('vs');
   });
 
-  it.each(['light', 'black', 'neon'])('keeps generated %s theme files in sync', (slug) => {
-    const palette = generator.PALETTES.find((entry) => entry.slug === slug);
-    expect(palette).toBeDefined();
-    expect(generator.validate(palette)).toEqual([]);
-    const file = path.join(root, 'themes', slug, `${palette?.label}.json`);
-    expect(JSON.parse(fs.readFileSync(file, 'utf-8'))).toEqual(generator.buildTheme(palette));
-    const meta = JSON.parse(
-      fs.readFileSync(path.join(root, 'themes', slug, 'theme.meta.json'), 'utf-8')
-    );
-    expect(meta).toMatchObject({ label: palette?.label, slug });
-    expect(meta.runtime.cursorDefaults.gradientStops.length).toBeGreaterThanOrEqual(2);
-  });
+  it.each(['light', 'black', 'neon', 'gemini-dark', 'gemini-light'])(
+    'keeps generated %s theme files in sync',
+    (slug) => {
+      const palette = generator.PALETTES.find((entry) => entry.slug === slug);
+      expect(palette).toBeDefined();
+      expect(generator.validate(palette)).toEqual([]);
+      const file = path.join(root, 'themes', slug, `${palette?.label}.json`);
+      expect(JSON.parse(fs.readFileSync(file, 'utf-8'))).toEqual(generator.buildTheme(palette));
+      const meta = JSON.parse(
+        fs.readFileSync(path.join(root, 'themes', slug, 'theme.meta.json'), 'utf-8')
+      );
+      expect(meta).toMatchObject({ label: palette?.label, slug });
+      expect(meta.runtime.cursorDefaults.gradientStops.length).toBeGreaterThanOrEqual(2);
+    }
+  );
 
   it('ships every bundled upstream theme unmodified with its license and accents', () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -82,7 +85,7 @@ describe('bundled Woodfish themes', () => {
     }
   });
 
-  it.each(['light', 'black', 'neon'])(
+  it.each(['light', 'black', 'neon', 'gemini-dark', 'gemini-light'])(
     'meets WCAG 2.1 contrast thresholds for core UI, diagnostics, focus, selection and forms in %s',
     (slug) => {
       const palette = generator.PALETTES.find((entry) => entry.slug === slug);

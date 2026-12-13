@@ -3,12 +3,16 @@ import {
   BackgroundParams,
   DEFAULT_CURSOR,
   EffectValues,
+  FontPresetId,
   GlowParams,
+  PerformanceMode,
   TextGradientParams,
   WOODFISH_PALETTES,
   WoodfishPalette,
   normalizeBackground,
+  normalizeFontPreset,
   normalizeGlow,
+  normalizePerformanceMode,
   normalizeTextGradient,
   sanitizeCustomCssRules,
 } from '@woodfish/theme-core';
@@ -21,6 +25,8 @@ const PALETTE_BY_SLUG = new Map(WOODFISH_PALETTES.map((p) => [p.slug, p]));
 
 export interface CodexSettings {
   palette: { dark: CodexPaletteSlug | null; light: CodexPaletteSlug | null };
+  fontPreset: FontPresetId;
+  performanceMode: PerformanceMode;
   backgroundImage: CodexBackgroundId;
   pauseVideoWhenUnfocused: boolean;
   workshopEnabled: boolean;
@@ -77,6 +83,8 @@ export function normalizeCodexSettings(input: unknown = {}): CodexSettings {
   const image = loose.backgroundImage ?? section(input, 'background').image;
   return {
     palette: { dark: paletteFor('dark', palette.dark), light: paletteFor('light', palette.light) },
+    fontPreset: normalizeFontPreset(loose.fontPreset),
+    performanceMode: normalizePerformanceMode(loose.performanceMode),
     backgroundImage: isCodexBackgroundId(image) ? image : CODEX_DEFAULT_BACKGROUND_ID,
     pauseVideoWhenUnfocused: loose.pauseVideoWhenUnfocused !== false,
     workshopEnabled: loose.workshopEnabled === true,
@@ -156,6 +164,8 @@ export type CodexSquircleView = SquircleView;
 export interface CodexCoreView {
   squircleCorners: CodexSquircleView;
   palette: CodexSettings['palette'];
+  fontPreset: FontPresetId;
+  performanceMode: PerformanceMode;
   codeGradient: { enabled: boolean } & TextGradientParams;
   codeGlow: { enabled: boolean } & GlowParams;
   background: {
@@ -176,16 +186,19 @@ export function composeCodexCoreView(
 ): CodexCoreView {
   const code = core['code-gradient'] ?? null;
   const bg = core.background ?? null;
+  const perf = settings.performanceMode === 'performance';
   return {
     squircleCorners: normalizeSquircleView(core['squircle-corners']),
     palette: settings.palette,
+    fontPreset: settings.fontPreset,
+    performanceMode: settings.performanceMode,
     codeGradient: { enabled: code !== null, ...normalizeTextGradient(code) },
     codeGlow: {
-      enabled: code !== null && code.glow === true,
+      enabled: !perf && code !== null && code.glow === true,
       ...normalizeGlow({ intensity: code?.glowIntensity }),
     },
     background: {
-      enabled: bg !== null,
+      enabled: !perf && bg !== null,
       image:
         !settings.workshopEnabled && isWorkshopBackgroundId(settings.backgroundImage)
           ? CODEX_DEFAULT_BACKGROUND_ID
@@ -199,6 +212,8 @@ export function composeCodexCoreView(
 
 export interface CodexSettingsPatch {
   palette?: { dark?: CodexPaletteSlug | null; light?: CodexPaletteSlug | null };
+  fontPreset?: FontPresetId;
+  performanceMode?: PerformanceMode;
   backgroundImage?: CodexBackgroundId;
   pauseVideoWhenUnfocused?: boolean;
   workshopEnabled?: boolean;
@@ -214,6 +229,12 @@ export function applyCodexSettingsPatch(settings: CodexSettings, patch: unknown)
     if (palette[mode] === null) next.palette[mode] = null;
     else if (palette[mode] !== undefined)
       next.palette[mode] = paletteFor(mode, palette[mode]) ?? next.palette[mode];
+  }
+  const fontPreset = (patch as Loose).fontPreset;
+  if (fontPreset !== undefined) next.fontPreset = normalizeFontPreset(fontPreset);
+  const performanceMode = (patch as Loose).performanceMode;
+  if (performanceMode !== undefined) {
+    next.performanceMode = normalizePerformanceMode(performanceMode);
   }
   const image = (patch as Loose).backgroundImage;
   if (isCodexBackgroundId(image)) next.backgroundImage = image;

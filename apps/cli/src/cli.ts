@@ -77,7 +77,8 @@ export const HELP = `Woodfish 桌面工具
                          不带参数时查看状态
   settings [--set 键=值]… [--reset]
                          查看或修改效果设置，例如：
-                           --set palette.dark=neon --set bodyText.enabled=true
+                           --set palette.dark=gemini-dark --set fontPreset=auto
+                           --set performanceMode=performance --set bodyText.enabled=true
                            --set glass.blur=24 --set caret.enabled=false
 
 效果插件（每个效果一个文件夹：%APPDATA%\\Woodfish\\effects，说明见其中的 AGENTS.md）

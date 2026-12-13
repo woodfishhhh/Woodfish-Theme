@@ -90,7 +90,7 @@ function buildStaticFiles(version, caiyunBytes, caiyunFileName) {
     name: PLUGIN_NAME,
     version,
     description:
-      'Woodfish Theme for DeepSeek Harness (dsh): 15 dark/light palettes, full-window background, parameterized squircle corners, code & diff gradients, streaming effects, and full native settings.',
+      'Woodfish Theme for DeepSeek Harness (dsh): 17 dark/light palettes (including Gemini Dark/Light), local progressive typography, scroll performance mode, full-window background, parameterized squircle corners, code & diff gradients, streaming effects, and full native settings.',
     license: 'MIT',
     type: 'module',
     icon: './icon.svg',
@@ -169,14 +169,14 @@ function buildStaticFiles(version, caiyunBytes, caiyunFileName) {
       meta: {
         title: 'Woodfish 主题与视觉效果',
         description:
-          '15 套深/浅色主题、全屏背景与自定义背景图、可调苹果圆角、代码与 Diff 渐变、吐字光标与粒子，全部效果参数均可在设置中实时调节。',
+          '17 套深/浅色主题（含 Gemini 深浅双色与现代无衬线字体适配）、流畅模式滚动优化、全屏背景与自定义背景图、可调苹果圆角、代码与 Diff 渐变、吐字光标与粒子，全部效果参数均可在设置中实时调节。',
       },
     }),
     'locale/en.json': json({
       meta: {
         title: 'Woodfish Theme & Visual Effects',
         description:
-          '15 dark/light palettes, full-window background with custom uploads, parameterized squircle corners, code & diff gradients, streaming effects, and full native settings.',
+          '17 dark/light palettes (including Gemini Dark/Light with local progressive typography), smooth scroll performance mode, full-window background with custom uploads, parameterized squircle corners, code & diff gradients, streaming effects, and full native settings.',
       },
     }),
     'README.md': [
@@ -193,7 +193,7 @@ function buildStaticFiles(version, caiyunBytes, caiyunFileName) {
       'woodfish dsh install --profile desktop',
       '```',
       '',
-      '安装并启动 dsh 后，打开左下角「设置 → Woodfish」即可实时切换 15 套深/浅色主题、上传自定义背景图、调节全部 12 项视觉与动效参数（含苹果圆角倍率与曲率）以及编辑自定义 CSS。',
+      '安装并启动 dsh 后，打开左下角「设置 → Woodfish」即可实时切换 17 套深/浅色主题、切换字体与流畅模式预设、上传自定义背景图、调节全部 12 项视觉与动效参数（含苹果圆角倍率与曲率）以及编辑自定义 CSS。',
       '',
     ].join('\n'),
     LICENSE: fs.readFileSync(path.join(REPO_ROOT, 'LICENSE'), 'utf8').replace(/\r\n/g, '\n'),

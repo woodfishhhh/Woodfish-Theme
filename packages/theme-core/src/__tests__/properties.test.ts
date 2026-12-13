@@ -416,11 +416,11 @@ describe('Gradient readability, cache safety, and sanitization properties', () =
   });
 
   it('keeps all original palettes valid and Woodfish Dark hand-tuned preset untouched', () => {
-    expect(WOODFISH_PALETTES).toHaveLength(15);
+    expect(WOODFISH_PALETTES).toHaveLength(17);
     for (const palette of ORIGINAL_PALETTES) {
       expect(validatePalette(palette)).toEqual([]);
     }
-    expect(GRADIENT_PRESETS).toHaveLength(5);
+    expect(GRADIENT_PRESETS).toHaveLength(7);
     expect(findGradientPreset('dark')?.tokens['#EACD61']).toEqual({
       angle: 45,
       stops: ['#eacd61', '#ea618e'],

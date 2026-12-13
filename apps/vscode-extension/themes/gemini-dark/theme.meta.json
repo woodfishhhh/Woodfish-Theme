@@ -1,0 +1,27 @@
+{
+  "label": "Woodfish Gemini Dark",
+  "slug": "gemini-dark",
+  "activityBadgeGradient": "linear-gradient(135deg, #4285F4, #9B72CB, #D96570)",
+  "activityBadgeTextColor": "#FFFFFF",
+  "tabBorderGradient": "linear-gradient(to right, #4285F4, #8AB4F8, #9B72CB, #D96570)",
+  "runtime": {
+    "activityBadgeShadow": "0 0 10px rgb(138 180 248 / 28%)",
+    "tabBorderShadow": "none",
+    "tabBorderAnimationDuration": "6s",
+    "cursorDefaults": {
+      "animationDuration": 10,
+      "gradientStops": [
+        "#4285F4",
+        "#8AB4F8",
+        "#A8C7FA",
+        "#9B72CB",
+        "#C58AF9",
+        "#D96570",
+        "#4285F4"
+      ],
+      "borderRadius": 2,
+      "glowBlur": 0,
+      "glowOpacity": 0.45
+    }
+  }
+}

@@ -1,3 +1,9 @@
+import {
+  FONT_PRESETS,
+  FontPresetId,
+  PERFORMANCE_MODE_SPECS,
+  PerformanceMode,
+} from '@woodfish/theme-core';
 import { DOT_ROOT_SELECTOR, selectorOf } from '../selectors';
 import {
   CODEX_PALETTE_SLUGS,
@@ -97,6 +103,42 @@ function galleryRow(look: Look, mode: 'dark' | 'light'): HTMLElement {
   ]);
 }
 
+function segmentedRow(
+  look: Look,
+  label: string,
+  desc: string,
+  attr: string,
+  items: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly description: string;
+  }>
+): HTMLElement {
+  const segments = element(
+    'div',
+    'woodfish-effect-segments',
+    { role: 'radiogroup', 'aria-label': label, [attr]: 'true' },
+    items.map((item) =>
+      element(
+        'button',
+        'woodfish-effect-segment',
+        {
+          type: 'button',
+          role: 'radio',
+          'aria-checked': 'false',
+          title: item.description,
+          'data-value': item.id,
+        },
+        [item.label]
+      )
+    )
+  );
+  return element('div', look.row, {}, [
+    labelBlock(look, label, desc),
+    element('div', look.rowRight, {}, [segments]),
+  ]);
+}
+
 export function startSettingsPanel(options: SettingsPanelOptions): SettingsPanel {
   let root: HTMLElement | null = null;
   let effects: EffectsCard | null = null;
@@ -116,6 +158,16 @@ export function startSettingsPanel(options: SettingsPanelOptions): SettingsPanel
         );
       }
     }
+    for (const btn of root.querySelectorAll<HTMLElement>(
+      '[data-woodfish-font-preset] [data-value]'
+    )) {
+      btn.setAttribute('aria-checked', String(settings.fontPreset === btn.dataset.value));
+    }
+    for (const btn of root.querySelectorAll<HTMLElement>(
+      '[data-woodfish-perf-mode] [data-value]'
+    )) {
+      btn.setAttribute('aria-checked', String(settings.performanceMode === btn.dataset.value));
+    }
     effects?.sync();
     background?.sync();
   };
@@ -133,16 +185,42 @@ export function startSettingsPanel(options: SettingsPanelOptions): SettingsPanel
     const themes = element('div', look.card, cardAttrs, [
       galleryRow(look, 'dark'),
       galleryRow(look, 'light'),
+      segmentedRow(
+        look,
+        '字体方案',
+        '默认跟随主题（选用 Gemini 主题自动切换现代无衬线与等宽代码字体栈，纯本地渐进回退）',
+        'data-woodfish-font-preset',
+        FONT_PRESETS
+      ),
+      segmentedRow(
+        look,
+        '滚动与性能预设',
+        '流畅模式专为 Windows 10 与核显优化：保留主题配色、字体与苹果圆角，关闭高开销重绘与光晕动画',
+        'data-woodfish-perf-mode',
+        PERFORMANCE_MODE_SPECS
+      ),
     ]);
     themes.addEventListener('click', (event) => {
-      const btn = (event.target instanceof Element ? event.target : null)?.closest<HTMLElement>(
-        '[data-woodfish-palette]'
-      );
+      const target = event.target instanceof Element ? event.target : null;
+      const btn = target?.closest<HTMLElement>('[data-woodfish-palette]');
       const group = btn?.closest<HTMLElement>('[data-woodfish-mode]');
-      if (!btn || !group) return;
-      const mode = group.dataset.woodfishMode === 'light' ? 'light' : 'dark';
-      options.change({ palette: { [mode]: btn.dataset.woodfishPalette || null } });
-      sync();
+      if (btn && group) {
+        const mode = group.dataset.woodfishMode === 'light' ? 'light' : 'dark';
+        options.change({ palette: { [mode]: btn.dataset.woodfishPalette || null } });
+        sync();
+        return;
+      }
+      const seg = target?.closest<HTMLElement>('[data-value]');
+      if (!seg) return;
+      if (seg.closest('[data-woodfish-font-preset]')) {
+        options.change({ fontPreset: seg.dataset.value as FontPresetId });
+        sync();
+        return;
+      }
+      if (seg.closest('[data-woodfish-perf-mode]')) {
+        options.change({ performanceMode: seg.dataset.value as PerformanceMode });
+        sync();
+      }
     });
     effects = buildEffectsCard(look, options.effects);
     background = buildBackgroundSection(look, {

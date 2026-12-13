@@ -134,8 +134,8 @@ describe('VS Code theme JSON/JSONC parser property & security invariants', () =>
     expect(buildCustomPalette(lightRes.draft).type).toBe('light');
   });
 
-  it('computes real OKLCH metrics and WCAG contrast for all 15 built-in palettes', () => {
-    expect(WOODFISH_PALETTES).toHaveLength(15);
+  it('computes real OKLCH metrics and WCAG contrast for all 17 built-in palettes', () => {
+    expect(WOODFISH_PALETTES).toHaveLength(17);
     for (const palette of WOODFISH_PALETTES) {
       const summary = computeThemeSummary(
         normalizeLabState({ ...DEFAULT_LAB_STATE, theme: palette.slug })

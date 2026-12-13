@@ -119,6 +119,8 @@ export const BUILTIN_PRESET_SLUGS: ReadonlySet<string> = new Set([
   'light',
   'black',
   'neon',
+  'gemini-dark',
+  'gemini-light',
 ]);
 
 export const DEFAULT_LAB_STATE: Readonly<LabState> = Object.freeze({

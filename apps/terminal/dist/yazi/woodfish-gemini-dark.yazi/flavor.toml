@@ -1,0 +1,28 @@
+[app]
+overall = { fg = "#E3E3E3", bg = "#131314" }
+
+[mgr]
+cwd = { fg = "#8AB4F8" }
+border_style = { fg = "#3C4043" }
+find_keyword = { fg = "#FDD663" }
+marker_copied = { fg = "#81C995", bg = "#81C995" }
+marker_cut = { fg = "#F28B82", bg = "#F28B82" }
+marker_selected = { fg = "#8AB4F8", bg = "#8AB4F8" }
+
+[tabs]
+active = { fg = "#0B1A33", bg = "#8AB4F8" }
+inactive = { fg = "#C4C7C5", bg = "#1E1F20" }
+
+[indicator]
+current = { fg = "#E3E3E3", bg = "#2b3b59" }
+
+[mode]
+normal_main = { fg = "#0B1A33", bg = "#8AB4F8" }
+normal_alt = { fg = "#8AB4F8", bg = "#1E1F20" }
+
+[filetype]
+rules = [
+  { url = "*", is = "orphan", fg = "#F28B82" },
+  { url = "*", is = "exec", fg = "#81C995" },
+  { url = "*/", fg = "#8AB4F8" },
+]

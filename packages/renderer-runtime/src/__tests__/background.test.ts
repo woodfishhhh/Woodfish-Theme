@@ -54,9 +54,17 @@ describe('background CSS', () => {
     expect(flat.join('\n')).not.toContain('transition');
   });
 
-  it('draws static copies pinned to the window for bands and frosted panels', () => {
+  it('draws GPU-composited layers and scroll-attached copies without fixed-attachment repaint traps', () => {
+    const layer = buildBackgroundLayerCss(params, {
+      layerSelector: 'body::before',
+      base: 'var(--base)',
+      lightScope: '.light',
+    });
+    expect(layer).toContain('contain: strict;');
+    expect(layer).toContain('transform: translateZ(0);');
     const band = buildBackgroundCopyDeclarations(params, { base: 'var(--base)' }).join('\n');
-    expect(band).toContain('background-attachment: fixed !important;');
+    expect(band).toContain('background-attachment: scroll !important;');
+    expect(band).not.toContain('background-attachment: fixed');
     expect(band).toContain('var(--woodfish-background-image, none) !important;');
     expect(band).toContain('background-size: auto, cover !important;');
     expect(band).not.toContain('backdrop-filter');

@@ -52,6 +52,8 @@ export function buildBackgroundLayerCss(
       '  inset: 0;',
       '  z-index: -1;',
       '  pointer-events: none;',
+      '  contain: strict;',
+      '  transform: translateZ(0);',
       `  background-color: ${options.base};`,
       `  background-image: ${veil(options.base, params)}, ${image};`,
       `  background-size: auto, ${params.size};`,
@@ -87,7 +89,7 @@ export function buildBackgroundCopyDeclarations(
     `  background-size: ${each(params.size, 'auto')} !important;`,
     `  background-position: ${each(params.position, 'center')} !important;`,
     '  background-repeat: no-repeat !important;',
-    '  background-attachment: fixed !important;',
+    '  background-attachment: scroll !important;',
   ];
   if (params.transition > 0) {
     decls.push(`  transition: background-color ${formatCssNumber(params.transition)}ms ease;`);

@@ -23,7 +23,7 @@ import {
   startTextGradientEngine,
   uninstallController,
 } from '@woodfish/renderer-runtime';
-import { CODEX_STYLE_NAMES, buildCodexCss, buildDiffCss } from '../css';
+import { CODEX_STYLE_NAMES, buildCodexCss, buildDiffCss, buildPerformanceCss } from '../css';
 import { SETTINGS_PANEL_CSS, SMOOTH_SETTINGS_PANEL_CSS } from '../css/settingsPanel';
 import {
   CODEX_ADAPTER_VERSION,
@@ -121,6 +121,8 @@ export function mergePatches(base: unknown, patch: CodexSettingsPatch): CodexSet
   const merged: CodexSettingsPatch =
     base !== null && typeof base === 'object' ? { ...(base as CodexSettingsPatch) } : {};
   if (patch.palette) merged.palette = { ...merged.palette, ...patch.palette };
+  if (patch.fontPreset !== undefined) merged.fontPreset = patch.fontPreset;
+  if (patch.performanceMode !== undefined) merged.performanceMode = patch.performanceMode;
   if (patch.backgroundImage !== undefined) merged.backgroundImage = patch.backgroundImage;
   if (patch.workshopEnabled !== undefined) merged.workshopEnabled = patch.workshopEnabled;
   if (patch.pauseVideoWhenUnfocused !== undefined) {
@@ -256,6 +258,11 @@ export function startCodexOverlay(
   function applyCore(): void {
     backgrounds.setWorkshopEnabled?.(settings.workshopEnabled);
     view = composeCodexCoreView(settings, core);
+    if (view.performanceMode === 'performance') {
+      document.documentElement.dataset.woodfishPerf = 'performance';
+    } else {
+      delete document.documentElement.dataset.woodfishPerf;
+    }
     styles.upsert(
       'settings',
       view.squircleCorners.enabled ? SMOOTH_SETTINGS_PANEL_CSS : SETTINGS_PANEL_CSS
@@ -268,6 +275,7 @@ export function startCodexOverlay(
     }
     const css = buildCodexCss(view);
     for (const name of CODEX_STYLE_NAMES) styles.upsert(name, css[name]);
+    styles.upsert('performance', buildPerformanceCss(view.performanceMode));
     diffs.setCss(buildDiffCss(view));
 
     void backgroundLayer.show(view.background).catch(() => undefined);
@@ -505,6 +513,7 @@ export function startCodexOverlay(
           delete d[CODEX_DATASET.active];
           delete d[CODEX_DATASET.source];
           delete d[CODEX_DATASET.degraded];
+          delete d.woodfishPerf;
         },
       ];
       for (const step of steps) {

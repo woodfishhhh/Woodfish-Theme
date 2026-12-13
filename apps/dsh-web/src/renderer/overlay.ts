@@ -14,7 +14,7 @@ import {
   startTextGradientEngine,
   uninstallController,
 } from '@woodfish/renderer-runtime';
-import { DSH_STYLE_NAMES, buildDshCss } from '../css';
+import { DSH_STYLE_NAMES, buildDshCss, buildPerformanceCss } from '../css';
 import {
   DSH_ADAPTER_VERSION,
   DSH_BUILD_ID,
@@ -169,8 +169,14 @@ export function startDshOverlay(
 
   function applyCore(): void {
     view = composeDshCoreView(settings, core);
+    if (view.performanceMode === 'performance') {
+      document.documentElement.dataset.woodfishPerf = 'performance';
+    } else {
+      delete document.documentElement.dataset.woodfishPerf;
+    }
     const css = buildDshCss(view);
     for (const name of DSH_STYLE_NAMES) styles.upsert(name, css[name]);
+    styles.upsert('performance', buildPerformanceCss(view.performanceMode));
     const wantCorners = view.squircleCorners.enabled && view.squircleCorners.scanHardcoded;
     if (wantCorners && !stopNativeCorners) stopNativeCorners = startNativeCorners();
     else if (!wantCorners && stopNativeCorners) {
@@ -281,6 +287,7 @@ export function startDshOverlay(
         (): void => {
           delete document.documentElement.dataset[DSH_DATASET.active];
           delete document.documentElement.dataset[DSH_DATASET.degraded];
+          delete document.documentElement.dataset.woodfishPerf;
         },
       ];
       for (const step of steps) {

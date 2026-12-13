@@ -59,4 +59,42 @@ export const ORIGINAL_PALETTES: readonly WoodfishPalette[] = [
     },
     [6, '#FF2E97 #B967FF #00E5FF #01FFC3 #FFE66D #FF2E97', 2, 0, 0.8]
   ),
+  definePalette(
+    'gemini-dark',
+    'Woodfish Gemini Dark',
+    'dark',
+    '#131314 #1E1F20 #0E0E0F #282A2C #3C4043 #E3E3E3 #C4C7C5 #9AA0A6 #1E1F20 #2B3B59 #222B3D #4B3E1C #8AB4F8 #0B1A33 #C58AF9 #F28B82 #FDD663 #8AB4F8 #81C995',
+    '#C58AF9 #F48FB1 #8AB4F8 #78D9EC #81C995 #FCAD70 #FDD663 #E3E3E3 #A8C7FA #D982B5 #9AA0A6 #9AA0A6 #8E918F #F28B82 #FDD663 #78D9EC #FCAD70 #A8C7FA #F48FB1 #D982B5 #F28B82',
+    '#1E1F20 #F28B82 #81C995 #FDD663 #8AB4F8 #C58AF9 #78D9EC #E3E3E3 #9AA0A6 #F6AEA9 #A8DAB5 #FDE293 #A8C7FA #D7AEFB #A1E4F2 #FFFFFF',
+    {
+      activityBadgeGradient: 'linear-gradient(135deg, #4285F4, #9B72CB, #D96570)',
+      activityBadgeTextColor: '#FFFFFF',
+      tabBorderGradient: 'linear-gradient(to right, #4285F4, #8AB4F8, #9B72CB, #D96570)',
+      runtime: {
+        activityBadgeShadow: '0 0 10px rgb(138 180 248 / 28%)',
+        tabBorderShadow: 'none',
+        tabBorderAnimationDuration: '6s',
+      },
+    },
+    [10, '#4285F4 #8AB4F8 #A8C7FA #9B72CB #C58AF9 #D96570 #4285F4', 2, 0, 0.45]
+  ),
+  definePalette(
+    'gemini-light',
+    'Woodfish Gemini Light',
+    'light',
+    '#FFFFFF #F0F4F9 #E9EEF6 #FFFFFF #D3DBE5 #1F1F1F #444746 #5F6368 #F0F4F9 #D3E3FD #E8F0FE #FDE293 #0B57D0 #FFFFFF #7B42BC #B3261E #9A5B00 #0B57D0 #146C2E',
+    '#7B42BC #B82E6B #0B57D0 #006A78 #146C2E #B35000 #7A5900 #1F1F1F #1E4F9C #9E2A7F #444746 #5F6368 #6B7280 #B3261E #7A5900 #006A78 #B35000 #4E3FA8 #B82E6B #9E2A7F #B3261E',
+    '#1F1F1F #B3261E #146C2E #9A5B00 #0B57D0 #7B42BC #006A78 #5F6368 #5F6368 #C5221F #137333 #8F5400 #1558D6 #8430CE #007B83 #444746',
+    {
+      activityBadgeGradient: 'linear-gradient(135deg, #0B57D0, #7B42BC, #C54B6C)',
+      activityBadgeTextColor: '#FFFFFF',
+      tabBorderGradient: 'linear-gradient(to right, #0B57D0, #4285F4, #7B42BC, #C54B6C)',
+      runtime: {
+        activityBadgeShadow: 'none',
+        tabBorderShadow: 'none',
+        tabBorderAnimationDuration: '6s',
+      },
+    },
+    [10, '#0B57D0 #4285F4 #7B42BC #C54B6C #006A78 #0B57D0', 2, 0, 0.35]
+  ),
 ];

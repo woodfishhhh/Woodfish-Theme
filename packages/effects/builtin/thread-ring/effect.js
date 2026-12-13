@@ -38,6 +38,10 @@ module.exports = function threadRing(ctx) {
     const running = ctx.selectors.runningThread;
     const { bands, rest, hover } = colors();
     const ring = `conic-gradient(from var(--woodfish-ring-angle), var(--woodfish-thread-ring-stops, ${[...bands, bands[0]].join(', ')}))`;
+    const glowA = bands[0] || '#5b8cff';
+    const glowB = bands[Math.floor(bands.length / 2)] || '#38c6c8';
+    const glowC = bands[bands.length - 1] || '#9b7bff';
+    const haloBg = `radial-gradient(ellipse 65% 95% at 18% 50%, color-mix(in oklab, ${glowA} 52%, transparent), transparent 72%), radial-gradient(ellipse 60% 95% at 52% 50%, color-mix(in oklab, ${glowB} 44%, transparent), transparent 74%), radial-gradient(ellipse 65% 95% at 84% 50%, color-mix(in oklab, ${glowC} 52%, transparent), transparent 72%)`;
     const lit = `${active}, ${running}`;
     const pseudo = (part) => `${active}::${part}, ${running}::${part}`;
     // Continuous ("Apple") corners where the host asks for them (dsh): it sets --squircle-shape
@@ -62,6 +66,7 @@ ${lit} {
   --woodfish-ring: ${ring};
   position: relative;
   isolation: isolate;
+  contain: layout style;
   border: ${p.border}px solid transparent !important;
   background: var(--woodfish-ring) border-box !important;
   animation: woodfish-ring-flow ${p.turnSeconds}s linear infinite;
@@ -83,13 +88,11 @@ ${pseudo('before')} {
   content: "";
   position: absolute;
   z-index: -1;
-  inset: -5px;
+  inset: -6px;
   border-radius: inherit;
   corner-shape: inherit;
-  background: var(--woodfish-ring);
-  filter: blur(14px);
+  background: var(--woodfish-thread-ring-halo-bg, ${haloBg});
   opacity: ${p.halo};
-  animation: inherit;
   transition: opacity 200ms ease;
   pointer-events: none;
 }
@@ -108,6 +111,14 @@ ${active}:hover::before {
 :root[data-woodfish-paused] :is(${lit}),
 :root[data-woodfish-paused] :is(${lit})::before {
   animation-play-state: paused;
+}
+:root[data-woodfish-perf="performance"] :is(${lit}) {
+  animation: none !important;
+  transition: none !important;
+}
+:root[data-woodfish-perf="performance"] :is(${lit})::before {
+  opacity: 0 !important;
+  display: none !important;
 }
 :root[data-reduced-motion="true"] :is(${lit}),
 :root[data-reduced-motion="true"] :is(${lit})::before {

@@ -25,7 +25,9 @@ import {
   buildDshCss,
   buildPaletteCss,
   buildPaletteVariables,
+  buildPerformanceCss,
   buildShikiVariables,
+  buildTypographyCss,
   composeDshCoreView,
   dshPalettes,
   fromPersistedConfig,
@@ -336,7 +338,8 @@ describe('core CSS', () => {
     expect(css).toContain('body::before {');
     expect(css).toContain(`${selectorOf('sidebar')} {`);
     expect(css).toContain(`${selectorOf('composer')} {`);
-    expect(css).toContain('background-attachment: fixed !important;');
+    expect(css).toContain('background-attachment: scroll !important;');
+    expect(css).not.toContain('background-attachment: fixed');
     expect(css).not.toContain('backdrop-filter');
     expect(css.startsWith('@media not (prefers-reduced-transparency: reduce)')).toBe(true);
 
@@ -365,5 +368,32 @@ describe('core CSS', () => {
 
   it('paints reply text while it streams and after', () => {
     expect(BODY_TEXT_SELECTOR).toContain('[data-chat-flow-kind="assistant-step"] p');
+  });
+
+  it('persists fontPreset and performanceMode and preserves squircle corners in performance mode', () => {
+    const configured = normalizeDshSettings({
+      palette: { dark: 'gemini-dark', light: 'gemini-light' },
+      fontPreset: 'auto',
+      performanceMode: 'performance',
+    });
+    const roundTrip = fromPersistedConfig(toPersistedConfig(configured));
+    expect(roundTrip.fontPreset).toBe('auto');
+    expect(roundTrip.performanceMode).toBe('performance');
+
+    const typo = buildTypographyCss('auto', configured.palette);
+    expect(typo).toContain('--ds-font-family:');
+    expect(typo).toContain('Google Sans');
+    expect(typo).not.toMatch(/https?:|@import/i);
+
+    const perfView = composeDshCoreView(configured, {
+      'squircle-corners': { enabled: true, scale: 1.78, shape: 'squircle', scanHardcoded: true },
+      'code-gradient': { enabled: true, angle: 45, glow: true, glowIntensity: 1 },
+      background: { enabled: true, opacity: 0.2 },
+    });
+    expect(perfView.squircleCorners.enabled).toBe(true);
+    expect(perfView.background.enabled).toBe(false);
+    expect(perfView.codeGlow.enabled).toBe(false);
+    expect(buildPerformanceCss('performance')).toContain('contain: layout style;');
+    expect(buildPerformanceCss('standard')).toBe('');
   });
 });

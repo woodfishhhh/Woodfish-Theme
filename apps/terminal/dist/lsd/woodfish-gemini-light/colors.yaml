@@ -1,0 +1,17 @@
+user: [31, 31, 31]
+group: [0, 106, 120]
+permission:
+  read: [20, 108, 46]
+  write: [154, 91, 0]
+  exec: [179, 38, 30]
+  no-access: [95, 99, 104]
+date:
+  hour-old: [20, 108, 46]
+  day-old: [11, 87, 208]
+  older: [68, 71, 70]
+size:
+  none: [95, 99, 104]
+  small: [179, 80, 0]
+  medium: [154, 91, 0]
+  large: [179, 38, 30]
+tree-edge: [95, 99, 104]

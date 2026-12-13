@@ -130,6 +130,10 @@ describe('pre-publish package hygiene', () => {
       'themes/neon/theme.meta.json',
       'themes/light/Woodfish Light.json',
       'themes/light/theme.meta.json',
+      'themes/gemini-dark/Woodfish Gemini Dark.json',
+      'themes/gemini-dark/theme.meta.json',
+      'themes/gemini-light/Woodfish Gemini Light.json',
+      'themes/gemini-light/theme.meta.json',
       'docs/walkthrough/enable.md',
     ].join('\n');
 

@@ -34,6 +34,7 @@ module.exports = function glass(ctx) {
         `--dsw-specific-menu: ${surface};`,
         `--dsw-menu-backdrop-filter: ${filter};`,
       ]),
+      `:root[data-woodfish-perf="performance"] body {\n${opaque.map((line) => `  ${line}`).join('\n')}\n}`,
       `@media (prefers-reduced-transparency: reduce) {\n${rule(scope, opaque)}\n}`,
     ];
     if (p.borderRadius > 0) {
@@ -91,7 +92,7 @@ module.exports = function glass(ctx) {
       `background-color: color-mix(in oklab, ${surface} ${Math.round(p.opacity * 100)}%, transparent) !important;`,
       // A hairline and a soft shadow keep thin glass readable over busy backgrounds.
       'border-color: color-mix(in oklab, var(--app-color-text-foreground, currentColor) 14%, transparent) !important;',
-      'box-shadow: 0 0 0 1px color-mix(in oklab, var(--app-color-text-foreground, currentColor) 8%, transparent), 0 16px 40px -16px rgb(0 0 0 / 55%) !important;',
+      'box-shadow: 0 0 0 1px color-mix(in oklab, var(--app-color-text-foreground, currentColor) 8%, transparent), 0 10px 24px -12px rgb(0 0 0 / 45%) !important;',
       `-webkit-backdrop-filter: ${filter} !important;`,
       `backdrop-filter: ${filter} !important;`,
     ];
@@ -99,6 +100,14 @@ module.exports = function glass(ctx) {
     if (p.borderRadius > 0) glassLines.push(`border-radius: ${p.borderRadius}px !important;`);
     const parts = [
       `@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {\n${rule(targets, glassLines)}\n}`,
+      rule(`:root[data-woodfish-perf="performance"] :is(${targets})`, [
+        `background-color: ${surface} !important;`,
+        'background-image: none !important;',
+        'backdrop-filter: none !important;',
+        '-webkit-backdrop-filter: none !important;',
+        'box-shadow: 0 0 0 1px color-mix(in oklab, var(--app-color-text-foreground, currentColor) 10%, transparent), 0 6px 16px -8px rgb(0 0 0 / 28%) !important;',
+        'animation: none !important;',
+      ]),
       `@media (prefers-reduced-transparency: reduce) {\n${rule(targets, ['backdrop-filter: none !important;', '-webkit-backdrop-filter: none !important;', 'background-image: none !important;'])}\n}`,
       // Section headers in the composer menu are opaque strips; let the glass through.
       rule(ctx.selectors.composerMenuHeader, ['background-color: transparent !important;']),

@@ -23,6 +23,8 @@ export interface WoodfishHostConfig {
   paletteDark: VolatileValue<string>;
   paletteLight: VolatileValue<string>;
   backgroundImage: VolatileValue<string>;
+  fontPreset: VolatileValue<string>;
+  performanceMode: VolatileValue<string>;
   customCss: VolatileValue<string>;
   userCss: VolatileValue<string>;
   effectsJson: VolatileValue<string>;
@@ -33,6 +35,8 @@ export const Config: unknown = z.object({
   paletteDark: z.string().default(DEFAULT_DSH_PERSISTED_CONFIG.paletteDark).volatile(),
   paletteLight: z.string().default(DEFAULT_DSH_PERSISTED_CONFIG.paletteLight).volatile(),
   backgroundImage: z.string().default(DEFAULT_DSH_PERSISTED_CONFIG.backgroundImage).volatile(),
+  fontPreset: z.string().default(DEFAULT_DSH_PERSISTED_CONFIG.fontPreset).volatile(),
+  performanceMode: z.string().default(DEFAULT_DSH_PERSISTED_CONFIG.performanceMode).volatile(),
   customCss: z.string().default(DEFAULT_DSH_PERSISTED_CONFIG.customCss).volatile(),
   userCss: z.string().default(DEFAULT_DSH_PERSISTED_CONFIG.userCss).volatile(),
   effectsJson: z.string().default(DEFAULT_DSH_PERSISTED_CONFIG.effectsJson).volatile(),
@@ -70,6 +74,8 @@ function readSnapshot(config?: WoodfishHostConfig): DshPersistedConfig {
     paletteDark: config?.paletteDark?.get() ?? DEFAULT_DSH_PERSISTED_CONFIG.paletteDark,
     paletteLight: config?.paletteLight?.get() ?? DEFAULT_DSH_PERSISTED_CONFIG.paletteLight,
     backgroundImage: config?.backgroundImage?.get() ?? DEFAULT_DSH_PERSISTED_CONFIG.backgroundImage,
+    fontPreset: config?.fontPreset?.get() ?? DEFAULT_DSH_PERSISTED_CONFIG.fontPreset,
+    performanceMode: config?.performanceMode?.get() ?? DEFAULT_DSH_PERSISTED_CONFIG.performanceMode,
     customCss: config?.customCss?.get() ?? DEFAULT_DSH_PERSISTED_CONFIG.customCss,
     userCss: config?.userCss?.get() ?? DEFAULT_DSH_PERSISTED_CONFIG.userCss,
     effectsJson: config?.effectsJson?.get() ?? DEFAULT_DSH_PERSISTED_CONFIG.effectsJson,

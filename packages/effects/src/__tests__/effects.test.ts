@@ -369,4 +369,105 @@ describe('the shipped effects', () => {
     expect(renderReadme(current)).toBe(current);
     expect(current).toContain('`--woodfish-caret-trail-color`');
   });
+
+  it('avoids expensive filter blur in thread-ring and degrades heavy effects under performance mode', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const threadRing = require('../../builtin/thread-ring/effect.js') as (ctx: unknown) => unknown;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const rainbowText = require('../../builtin/rainbow-text/effect.js') as (
+      ctx: unknown
+    ) => unknown;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const accent = require('../../builtin/accent/effect.js') as (ctx: unknown) => unknown;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const glass = require('../../builtin/glass/effect.js') as (ctx: unknown) => unknown;
+
+    let ringCss = '';
+    threadRing({
+      params: {
+        followTheme: false,
+        turnSeconds: 3.2,
+        border: 1.5,
+        radius: 10,
+        halo: 0.5,
+        hoverHalo: 0.85,
+        runningHalo: 0.2,
+        lift: true,
+      },
+      selectors: { threadRow: '.row', activeThread: '.active', runningThread: '.running' },
+      theme: () => ({
+        mode: 'dark',
+        stops: ['#8ab4f8', '#c58af9'],
+        background: '#131314',
+        foreground: '#e3e3e3',
+      }),
+      onTheme: jest.fn(),
+      style: (value: string) => {
+        ringCss = value;
+      },
+    });
+    expect(ringCss).not.toContain('filter: blur(');
+    expect(ringCss).toContain('contain: layout style;');
+    expect(ringCss).toContain('radial-gradient(');
+    expect(ringCss).toContain(':root[data-woodfish-perf="performance"]');
+
+    let headingsCss = '';
+    rainbowText({
+      params: { colors: 'theme', strength: 42, angle: 135, scope: 'headings' },
+      rainbow: ['#8ab4f8', '#c58af9'],
+      theme: () => ({
+        mode: 'dark',
+        stops: ['#8ab4f8', '#c58af9'],
+        foreground: '#e3e3e3',
+        reply: 'linear-gradient(135deg, #8ab4f8, #c58af9)',
+      }),
+      onTheme: jest.fn(),
+      selectors: { assistantMarkdown: '.asst', bodyText: '.asst p, .asst h1' },
+      style: (value: string) => {
+        headingsCss = value;
+      },
+    });
+    expect(headingsCss).toContain('.asst h1');
+    expect(headingsCss).not.toContain('.asst p');
+    expect(headingsCss).toContain(':root[data-woodfish-perf="performance"]');
+    expect(headingsCss).toContain('-webkit-text-fill-color: currentColor !important;');
+
+    let accentCss = '';
+    accent({
+      params: { composerGlow: true, sendButton: true, tabBar: true, glow: 1 },
+      selectors: { composerSurface: '.comp', composerPrimaryButton: '.send', activeTab: '.tab' },
+      style: (value: string) => {
+        accentCss = value;
+      },
+    });
+    expect(accentCss).toContain(':root[data-woodfish-perf="performance"]');
+    expect(accentCss).not.toContain('34px');
+
+    let glassCss = '';
+    glass({
+      host: 'codex',
+      params: {
+        mode: 'blur',
+        opacity: 0.4,
+        blur: 24,
+        saturate: 150,
+        noise: 0,
+        borderRadius: 0,
+        animations: true,
+        reveal: false,
+      },
+      selectors: { floatingLayer: '.menu', composerMenuHeader: '.hdr', revealTarget: '.item' },
+      lib: {
+        acrylicFilterId: 'wf',
+        noiseDataUri: () => 'none',
+        startReveal: () => () => undefined,
+        mountAcrylicFilter: () => () => undefined,
+      },
+      style: (value: string) => {
+        glassCss = value;
+      },
+    });
+    expect(glassCss).toContain(':root[data-woodfish-perf="performance"]');
+    expect(glassCss).toContain('backdrop-filter: none !important;');
+  });
 });

@@ -43,18 +43,18 @@ Woodfish 不修改 Codex 的安装文件。MSIX 安装目录是只读的，并�
 
 ## 主题
 
-VS Code 扩展里的 15 套主题都能用在 Codex 上（命令行里用括号中的名字）：
+VS Code 扩展里的 17 套主题都能用在 Codex 上（命令行里用括号中的名字）：
 
 | 主题                                                                                                                                                                                                                              | 外观 | 来源                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------------------------- |
 | Woodfish Dark（`dark`）                                                                                                                                                                                                           | 深色 | Bearded Theme Arc（GPL-3.0） |
 | Woodfish Dracula（`dracula`）                                                                                                                                                                                                     | 深色 | Dracula 官方主题（MIT）      |
-| Woodfish Black（`black`）、Neon（`neon`）                                                                                                                                                                                         | 深色 | Woodfish 原创                |
-| Woodfish Light（`light`）                                                                                                                                                                                                         | 浅色 | Woodfish 原创                |
+| Woodfish Black（`black`）、Neon（`neon`）、Gemini Dark（`gemini-dark`）                                                                                                                                                            | 深色 | Woodfish 原创                |
+| Woodfish Light（`light`）、Gemini Light（`gemini-light`）                                                                                                                                                                          | 浅色 | Woodfish 原创                |
 | One Dark Pro（`onedark`）、Tokyo Night（`tokyonight`）、Catppuccin Mocha（`catppuccin-mocha`）、Nord（`nord`）、GitHub Dark（`github-dark`）、Night Owl（`nightowl`）、Ayu Mirage（`ayu-mirage`）、Gruvbox Dark（`gruvbox-dark`） | 深色 | 各自的官方主题（MIT）        |
 | Catppuccin Latte（`catppuccin-latte`）、GitHub Light（`github-light`）                                                                                                                                                            | 浅色 | 各自的官方主题（MIT）        |
 
-除原创的三套外，配色都由 `apps/vscode-extension/scripts/port-palettes.js` 直接从扩展附带的主题文件读出，和 VS Code 里看到的一致。Woodfish 自己的 5 套用特调渐变，其余按同样的规律从各自配色推导；回复正文的彩虹、侧栏会话的流光边框、标签页下划线和光标颜色也都取自当前主题。
+除原创的五套外，配色都由 `apps/vscode-extension/scripts/port-palettes.js` 直接从扩展附带的主题文件读出，和 VS Code 里看到的一致。Woodfish 自己的 7 套用特调渐变，其余按同样的规律从各自配色推导；回复正文的彩虹、侧栏会话的流光边框、标签页下划线和光标颜色也都取自当前主题。
 
 ## 效果插件
 
@@ -81,7 +81,9 @@ Codex 里 Woodfish 画的每个效果都是一个**插件文件夹**，放在 `%
 
 注入效果开启后，打开 Codex 的 **设置 → 外观**，“视觉风格”下面会多出 **Woodfish 外观** 一节：
 
-- **深色主题 / 浅色主题**：点预览卡切换（15 套），“Codex 默认”表示保留 Codex 自己的配色。整个界面立刻换色，所有 Codex 窗口同步。
+- **深色主题 / 浅色主题**：点预览卡切换（17 套，含 Gemini 深浅双色），“Codex 默认”表示保留 Codex 自己的配色。整个界面立刻换色，所有 Codex 窗口同步。
+- **字体方案**：支持「跟随主题」（默认，选用 Gemini 主题自动启用 Google Sans / Inter / HarmonyOS Sans SC / PingFang SC / Microsoft YaHei UI 与清爽等宽代码本地字体栈）、「Gemini 字体」与「宿主默认」，无任何远程字体请求。
+- **滚动与性能预设**：支持「标准模式」与一键「流畅模式」。流畅模式专为 Windows 10 与核显滚动优化，保留主题配色、字体与苹果圆角，同时关闭全屏透明叠加、正文彩虹重绘、侧栏流光动画与大半径阴影，也可通过命令行 `woodfish codex settings --set performanceMode=performance` 切换。
 - **效果插件**：每个效果一行开关，点「参数」展开它的全部参数（滑块、选项、取色），改动立刻生效并写回该效果的 `params.json`；每个效果可单独「恢复默认」，顶部有「刷新效果」和「全部恢复默认」。加载失败的效果标红并写出原因。
 - **背景图片**：《彩云》、彩云渐变和保存过的图片，点一下就换上；点“上传图片…”或把图片拖进 Codex 窗口（设置页打开时）。开关、透明度、模糊、遮罩在上面「窗口背景」效果的参数里。
 
@@ -173,7 +175,7 @@ woodfish codex uninstall                   # 撤销 Woodfish 对 Codex 的全部
 | VS Code 扩展                                           | Codex 桌面端                                                                                                                             |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | 代码文字渐变、发光（特调表 + 自动推导）                | 代码块、diff 视图（Shadow DOM 内）同样的渐变与发光；diff 的 token 颜色换成主题的语法色                                                   |
-| 15 套主题的界面配色                                    | 覆盖 Codex 的整套主题变量（表面阶梯、强调色、选区、气泡、终端 16 色、语法 8 槽 + highlight.js 细分类名）                                 |
+| 17 套主题的界面配色                                    | 覆盖 Codex 的整套主题变量（表面阶梯、强调色、选区、气泡、终端 16 色、语法 8 槽 + highlight.js 细分类名）                                 |
 | 彩色光标（循环变色、圆角、光晕）                       | 输入框光标循环变色，颜色跟随主题；Codex 用的是原生文本光标，没有圆角和光晕可改                                                           |
 | 毛玻璃浮层（blur / acrylic、淡入动画、跟随指针的柔光） | 菜单、弹出框、对话框同样三项都有                                                                                                         |
 | 活动栏徽章渐变                                         | Codex 没有计数徽章；未读圆点自动用主题强调色                                                                                             |
@@ -215,7 +217,7 @@ Codex 外观和 dsh 原生设置面板（设置 → Woodfish）都提供「苹�
 
 ## DeepSeek Harness（dsh）原生插件
 
-Woodfish 为 DeepSeek Harness（`dsh 0.2.2+`，支持 `dsh web` 与 `dsh desktop`）提供符合官方 `dsh.bundle` + `dsh.client` 规范的原生双端插件 `woodfish-dsh-plugin`，不依赖任何浏览器扩展。安装后直接集成在 dsh 原生设置窗口的 **Woodfish** 页签中，包含全部 15 套深/浅色主题、自定义背景图上传、全局侵入式苹果圆角、以及全部 12 项效果的每一个可调参数（滑块、选项、取色器、单项与全部重置、实时 `user.css` 编辑），改动即时生效并通过 dsh 原生配置持久化。
+Woodfish 为 DeepSeek Harness（`dsh 0.2.2+`，支持 `dsh web` 与 `dsh desktop`）提供符合官方 `dsh.bundle` + `dsh.client` 规范的原生双端插件 `woodfish-dsh-plugin`，不依赖任何浏览器扩展。安装后直接集成在 dsh 原生设置窗口的 **Woodfish** 页签中，包含全部 17 套深/浅色主题（含 Gemini 深浅双色与本地字体方案）、一键流畅模式、自定义背景图上传、全局侵入式苹果圆角、以及全部 12 项效果的每一个可调参数（滑块、选项、取色器、单项与全部重置、实时 `user.css` 编辑），改动即时生效并通过 dsh 原生配置持久化。
 
 ```bash
 # 使用 woodfish CLI 一键安装 / 查看状态 / 卸载（默认 profile 为 web）
@@ -231,7 +233,7 @@ dsh plugin --profile web add woodfish-dsh-plugin
 - **共享 DSH_HOME 的升级**：如果 Web 与 Desktop 共用同一 `DSH_HOME`，升级插件前先停止正在运行的 dsh 宿主进程，再安装升级并重启两个宿主。
 - **dsh Desktop（Electron 桌面端）**：`dsh 0.2.2-rc.5` 的命令行将 `desktop` profile 交由桌面应用独占管理。运行 `woodfish dsh install --profile desktop` 会把内置插件暂存到本地并输出路径，在 dsh Desktop 的「插件管理 → 添加插件」中填入该路径或包名即可启用同一个原生插件。
 - **全参数实时调节**：打开 dsh 的 **设置 → Woodfish**（或在插件管理器中点击 Woodfish 的配置按钮）：
-  - **主题配色**：15 套深色 / 浅色主题预览卡，切换即时生效并同步终端配色；
+  - **主题配色**：17 套深色 / 浅色主题预览卡，切换即时生效并同步终端配色；
   - **窗口背景**：内置《彩云》、彩云渐变，支持上传本地 JPG / PNG / WebP 背景图（保存在 `$DSH_HOME/woodfish/backgrounds/`，跨刷新和重启保留）与 7 项透明度/模糊/遮罩滑块；
   - **全部 12 项效果**：输入框光标、光标拖尾、打字粒子、吐字光标、新字淡入、回复正文彩虹、侧栏流光边框、强调色点缀、浮层毛玻璃、窗口背景、代码与 Diff 渐变、苹果圆角，每一项都有独立开关、全部参数控件和恢复默认按钮；
   - **自定义 CSS**：面板底部可直接编辑 `user.css`（支持 `--woodfish-<效果>-<参数>` 变量覆盖），立即生效并持久化。

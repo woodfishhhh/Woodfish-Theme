@@ -9,7 +9,7 @@
 
 ![Woodfish Dark: gradient syntax and glow](https://github.com/woodfishhhh/Woodfish-Theme/raw/v8.6.0/assets/readme/hero.png)
 
-Woodfish Theme adds gradients and glow to code, plus a rainbow cursor and frosted glass. Its five bundled themes each come with hand-tuned gradients; on any other color theme the gradients are derived by the same rules. It works in VS Code, Cursor, Kiro, Windsurf, Trae and VSCodium.
+Woodfish Theme adds gradients and glow to code, plus a rainbow cursor and frosted glass. Its seven bundled themes (including Gemini Dark and Gemini Light) each come with hand-tuned gradients; on any other color theme the gradients are derived by the same rules. It works in VS Code, Cursor, Kiro, Windsurf, Trae and VSCodium.
 
 Every picture on this page is rendered by the extension's own code: the code pictures by [render-readme-images.js](apps/vscode-extension/scripts/render-readme-images.js), the effect gallery and the popular themes by [render-readme-effects.js](apps/vscode-extension/scripts/promo/render-readme-effects.js) (the promo video's frame-by-frame renderer; animations are WebP). Only the Codex settings page is a real screenshot.
 
@@ -36,6 +36,10 @@ Every picture on this page is rendered by the extension's own code: the code pic
 **Woodfish Light**: warm white; gradients go deeper and the glow is a light tint of each hue.
 
 ![Woodfish Light](https://github.com/woodfishhhh/Woodfish-Theme/raw/v8.6.0/assets/readme/theme-light.png)
+
+**Woodfish Gemini Dark**: soft layered dark surfaces (`#131314` / `#1E1F20` / `#282A2C`) paired with restrained blue-violet accents (`#8AB4F8` / `#C58AF9`) and WCAG-verified contrast; automatically links to the local progressive sans & monospace font stack in Codex and dsh.
+
+**Woodfish Gemini Light**: crisp white and misty blue-grey surfaces (`#FFFFFF` / `#F0F4F9` / `#E9EEF6`) with accessible Gemini blue-violet accents (`#0B57D0` / `#7B42BC`), paired with the same local progressive typography stack.
 
 **Any other theme**: VS Code's own Dark Modern as it ships (left) and with Woodfish (right).
 
@@ -100,7 +104,7 @@ One focused picture per effect; moving effects are short animations. In the Code
   </tr>
   <tr>
     <td><img src="https://github.com/woodfishhhh/Woodfish-Theme/raw/v8.6.0/assets/readme/effects/codex-settings.webp" alt="Woodfish 外观 in Codex settings: theme cards and effect plugins"></td>
-    <td><b>Woodfish 外观 in Codex settings</b><br>Settings → Appearance gains a section: pick a dark and a light theme (15 in total, one click recolors the whole window), one switch per effect, 参数 (parameters) for every slider and color picker, and 刷新效果 (reload effects) / 全部恢复默认 (reset all) at the top.<br><sub>This one is a real screenshot (Codex 26.1013, 2026-11-14)</sub></td>
+    <td><b>Woodfish 外观 in Codex settings</b><br>Settings → Appearance gains a section: pick a dark and a light theme (17 in total, one click recolors the whole window), switch font presets and Performance mode, one switch per effect, 参数 (parameters) for every slider and color picker, and 刷新效果 (reload effects) / 全部恢复默认 (reset all) at the top.<br><sub>This one is a real screenshot (Codex 26.1013, 2026-11-14)</sub></td>
   </tr>
   <tr>
     <td><img src="https://github.com/woodfishhhh/Woodfish-Theme/raw/v8.6.0/assets/readme/effects/vscode-effects.webp" alt="Caret trail and typing particles while typing in VS Code"></td>
@@ -158,8 +162,8 @@ Pick any color theme, then click **重新加载窗口** (Reload Window) when pro
 | Windsurf / Devin | 1.126 | Open VSX | Package layout verified |
 | Trae / Trae CN | 1.107 | Open VSX | Package layout verified |
 | Ghostty, Windows Terminal, bat, Yazi, Starship, lsd, zsh-syntax-highlighting | Independent of VS Code | [Terminal colors and setup](./apps/terminal/README.md) | Color schemes only |
-| Neovim 0.12 | Independent of VS Code | [woodfish.nvim](https://github.com/woodfishhhh/woodfish.nvim) ([notes](./apps/neovim/README.md)) | 15 color schemes, loaded headless and compared with VS Code character by character |
-| JetBrains IDEs (IntelliJ IDEA, PyCharm, WebStorm, GoLand, CLion and others, 2024.2+) | Independent of VS Code | [Marketplace](https://plugins.jetbrains.com/plugin/36347-woodfish-theme): Settings → Plugins → Marketplace, search for `Woodfish Theme` and install. Or download `woodfish-theme-jetbrains-8.6.0.zip` from the [GitHub Release](https://github.com/woodfishhhh/Woodfish-Theme/releases/tag/v8.6.0), open Settings → Plugins → the gear icon → Install Plugin from Disk…, pick the zip. Then choose a Woodfish theme under Settings → Appearance & Behavior → Appearance ([notes](./apps/jetbrains/README.md)) | 15 color schemes plus VS Code-aligned syntax gradients, glow, rainbow caret, input effects, editor backgrounds and rounded corners; compared with VS Code token by token in IntelliJ IDEA and PyCharm ([comparison](./docs/hosts/jetbrains-colors.md)) |
+| Neovim 0.12 | Independent of VS Code | [woodfish.nvim](https://github.com/woodfishhhh/woodfish.nvim) ([notes](./apps/neovim/README.md)) | 17 color schemes, loaded headless and compared with VS Code character by character |
+| JetBrains IDEs (IntelliJ IDEA, PyCharm, WebStorm, GoLand, CLion and others, 2024.2+) | Independent of VS Code | [Marketplace](https://plugins.jetbrains.com/plugin/36347-woodfish-theme): Settings → Plugins → Marketplace, search for `Woodfish Theme` and install. Or download `woodfish-theme-jetbrains-8.6.0.zip` from the [GitHub Release](https://github.com/woodfishhhh/Woodfish-Theme/releases/tag/v8.6.0), open Settings → Plugins → the gear icon → Install Plugin from Disk…, pick the zip. Then choose a Woodfish theme under Settings → Appearance & Behavior → Appearance ([notes](./apps/jetbrains/README.md)) | 17 color schemes plus VS Code-aligned syntax gradients, glow, rainbow caret, input effects, editor backgrounds and rounded corners; compared with VS Code token by token in IntelliJ IDEA and PyCharm ([comparison](./docs/hosts/jetbrains-colors.md)) |
 
 "Package layout verified" means the workbench path, CSP, checksums and main-process format in the editor's installer were checked and match the editors that were tested end to end. Remote SSH, WSL and dev containers work too, because Woodfish always runs on the local UI side.
 
@@ -231,7 +235,7 @@ To restore everything, uninstall the extension and fully restart the editor, or 
 
 - The minimap is drawn on a canvas and cannot receive gradients.
 - Web editors and the remote server side cannot be patched.
-- **JetBrains IDEs (including CLion)** have 15 Woodfish color themes along with VS Code-aligned syntax gradients, glow, a rainbow caret, caret trails, typing particles, editor backgrounds and rounded corners, available through the Marketplace and GitHub Releases. [Installation and settings](./apps/jetbrains/README.md)
+- **JetBrains IDEs (including CLion)** have 17 Woodfish color themes along with VS Code-aligned syntax gradients, glow, a rainbow caret, caret trails, typing particles, editor backgrounds and rounded corners, available through the Marketplace and GitHub Releases. [Installation and settings](./apps/jetbrains/README.md)
 - Visual Studio is not based on VS Code and is not supported.
 - Screenshot extensions such as CodeSnap do not capture Woodfish effects.
 
@@ -261,7 +265,7 @@ If the AI cannot open GitHub, use `https://cdn.jsdelivr.net/gh/woodfishhhh/Woodf
 
 <img src="https://github.com/woodfishhhh/Woodfish-Theme/raw/v8.6.0/assets/readme/effects/codex-settings.webp" width="60%" alt="Woodfish 外观 in Codex's settings: dark and light theme cards and the effect plugins">
 
-- **Themes and effect switches**: Codex **Settings → Appearance → Woodfish 外观**. Click any of the 15 themes; every effect has a switch, and 参数 (parameters) holds all its sliders and color pickers.
+- **Themes, typography and performance preset**: Codex **Settings → Appearance → Woodfish 外观**. Click any of the 17 themes (including Gemini Dark and Gemini Light), choose a local progressive font preset (Follow theme / Gemini sans / Host default), or switch to one-click **Performance mode** for smooth scrolling on Windows 10 and integrated GPUs while keeping palettes, typography and squircle corners. Every effect also keeps its own switch and parameters.
 - **Wallpaper Engine Workshop backgrounds**: Windows automatically discovers Steam and scans downloaded Workshop images and videos only after you explicitly enable the feature in the appearance panel (`workshopEnabled: true`). It defaults to `false`: no Steam probing, scanning, or Workshop media reads. Validated JPG, PNG and static WebP images and the existing MP4, WebM, MOV and MKV video formats are supported. Steam originals are referenced read-only, never copied or deleted; missing files temporarily fall back to the default without rewriting the saved selection. Workshop videos stream from disk with no file-size cap (manual imports remain limited to 216 MiB); decoding and performance depend on codecs and resolution. Scenes require a separately built local renderer. Web and Application wallpapers are not supported. See the [desktop tool guide](apps/cli/README.md) (Chinese).
 - **Let an AI change an effect**: tell Codex or Claude "make the typing particles gold; the effects folder is %APPDATA%\Woodfish\effects". It follows the folder's `AGENTS.md`, which is written for AIs, and reloads the effect.
 - **Turn off or uninstall**: in VS Code run **为 Codex 停用 Woodfish** (turn off) or **从 Codex 卸载 Woodfish** (uninstall). With the exe, open a terminal in the folder that holds `woodfish.exe`: `.\woodfish.exe codex autostart off`, then `.\woodfish.exe codex stop-inject` turns it off; `.\woodfish.exe codex uninstall` undoes everything. Restart Codex once afterwards to close the debugging port.
@@ -269,11 +273,11 @@ If the AI cannot open GitHub, use `https://cdn.jsdelivr.net/gh/woodfishhhh/Woodf
 
 The native palette that opens no debugging port, the Codex++ user script, every command and the effect plugins in detail: [apps/cli/README.md](apps/cli/README.md) (Chinese).
 
-DeepSeek Harness (`dsh 0.2.2+`, supporting both `dsh web` and `dsh desktop`) ships as an official native dual-face plugin (`woodfish-dsh-plugin`), with no browser extension required: all 15 dark/light themes, custom background uploads, intrusive squircle corners, and all 12 effects (rainbow caret and trail, typing particles, streaming cursor and fade-in, rainbow reply text, selected-session ring, 《彩云》 window background with frosted panels, frosted menus, code and diff gradients), with every parameter and `user.css` editable live inside dsh's native **Settings → Woodfish** tab and persisted through dsh's native settings. Install with `woodfish dsh install` or `dsh plugin --profile web add woodfish-dsh-plugin`. See [docs/hosts/dsh-web.md](docs/hosts/dsh-web.md) (Chinese).
+DeepSeek Harness (`dsh 0.2.2+`, supporting both `dsh web` and `dsh desktop`) ships as an official native dual-face plugin (`woodfish-dsh-plugin`), with no browser extension required: all 17 dark/light themes (including Gemini Dark/Light with local progressive typography), one-click smooth scroll performance mode, custom background uploads, intrusive squircle corners, and all 12 effects (rainbow caret and trail, typing particles, streaming cursor and fade-in, rainbow reply text, selected-session ring, 《彩云》 window background with frosted panels, frosted menus, code and diff gradients), with every parameter and `user.css` editable live inside dsh's native **Settings → Woodfish** tab and persisted through dsh's native settings. Install with `woodfish dsh install` or `dsh plugin --profile web add woodfish-dsh-plugin`. See [docs/hosts/dsh-web.md](docs/hosts/dsh-web.md) (Chinese).
 
 ## Bundled popular themes
 
-Besides the five Woodfish themes, the extension ships ten popular MIT-licensed themes unmodified, labelled `Woodfish …`: One Dark Pro, Tokyo Night, Catppuccin Mocha and Latte, Nord, GitHub Dark and Light, Night Owl, Ayu Mirage and Gruvbox Dark. Their gradients and glow are derived from each theme's own colors. Sources and licenses are listed in [THIRD_PARTY_NOTICES](apps/vscode-extension/THIRD_PARTY_NOTICES.md).
+Besides the seven Woodfish themes, the extension ships ten popular MIT-licensed themes unmodified, labelled `Woodfish …`: One Dark Pro, Tokyo Night, Catppuccin Mocha and Latte, Nord, GitHub Dark and Light, Night Owl, Ayu Mirage and Gruvbox Dark. Their gradients and glow are derived from each theme's own colors. Sources and licenses are listed in [THIRD_PARTY_NOTICES](apps/vscode-extension/THIRD_PARTY_NOTICES.md).
 
 <table>
   <tr>

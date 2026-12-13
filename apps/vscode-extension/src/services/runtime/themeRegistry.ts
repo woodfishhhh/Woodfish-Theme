@@ -4,6 +4,8 @@ export type WoodfishThemeSlug =
   | 'light'
   | 'black'
   | 'neon'
+  | 'gemini-dark'
+  | 'gemini-light'
   | 'onedark'
   | 'tokyonight'
   | 'catppuccin-mocha'
@@ -32,6 +34,8 @@ const BUILT_IN_WOODFISH_THEMES: WoodfishThemeDefinition[] = (
     ['Woodfish Black', 'black'],
     ['Woodfish Neon', 'neon'],
     ['Woodfish Light', 'light'],
+    ['Woodfish Gemini Dark', 'gemini-dark'],
+    ['Woodfish Gemini Light', 'gemini-light'],
     // Popular MIT themes, bundled unmodified (see THIRD_PARTY_NOTICES.md).
     ['Woodfish One Dark Pro', 'onedark'],
     ['Woodfish Tokyo Night', 'tokyonight'],

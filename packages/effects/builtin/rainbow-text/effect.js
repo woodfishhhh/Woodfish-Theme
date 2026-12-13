@@ -6,6 +6,7 @@
 module.exports = function rainbowText(ctx) {
   const HIGHLIGHT_NAME = 'woodfish-rainbow-emoji';
   const BODY_BLOCK = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th';
+  const HEADING_BLOCK = 'h1, h2, h3, h4, h5, h6';
   const BASE_EXCLUDED = [
     'a',
     'code',
@@ -53,26 +54,48 @@ module.exports = function rainbowText(ctx) {
     return `linear-gradient(${p.angle}deg, ${stops.map((c) => `color-mix(in oklab, ${c} ${p.strength}%, ${theme.foreground})`).join(', ')})`;
   }
 
+  const isPerformanceMode = () =>
+    typeof document !== 'undefined' &&
+    document.documentElement?.getAttribute('data-woodfish-perf') === 'performance';
+  const targetBodyBlock = () => (ctx.params.scope === 'headings' ? HEADING_BLOCK : BODY_BLOCK);
+
+  function targetSelector() {
+    if (ctx.params.scope === 'headings' && assistantSel) {
+      return HEADING_BLOCK.split(', ')
+        .map((tag) => `${assistantSel} ${tag}`)
+        .join(', ');
+    }
+    return sel.bodyText;
+  }
+
   function restyle() {
+    const target = targetSelector();
     const dotCss = dotCode
       ? `\n${dotCode} {\n  background: color-mix(in srgb, var(--color-background-secondary-ghost-hover) 60%, var(--color-text) 6%);\n  color: inherit;\n  -webkit-text-fill-color: inherit;\n}`
       : '';
     const hlCss = canHighlight
       ? `\n::highlight(${HIGHLIGHT_NAME}) {\n  color: var(--woodfish-rainbow-text-emoji-color, currentColor);\n  -webkit-text-fill-color: var(--woodfish-rainbow-text-emoji-color, currentColor);\n}`
       : '';
+    const listCss =
+      ctx.params.scope === 'headings'
+        ? ''
+        : `\n${assistantSel} li {\n  list-style-position: inside;\n}`;
     ctx.style(`
-${sel.bodyText} {
+${target} {
   background-image: var(--woodfish-rainbow-text-gradient, ${gradient()}) !important;
   background-clip: text !important;
   -webkit-background-clip: text !important;
   -webkit-text-fill-color: transparent !important;
 }
-${assistantSel} :is(a, code, pre, .katex, [data-code-block]) {
+:root[data-woodfish-perf="performance"] :is(${target}) {
+  background-image: none !important;
+  background-clip: border-box !important;
+  -webkit-background-clip: border-box !important;
   -webkit-text-fill-color: currentColor !important;
 }
-${assistantSel} li {
-  list-style-position: inside;
-}${dotCss}${hlCss}`);
+${assistantSel} :is(a, code, pre, .katex, [data-code-block]) {
+  -webkit-text-fill-color: currentColor !important;
+}${listCss}${dotCss}${hlCss}`);
   }
 
   ctx.onTheme(restyle);
@@ -281,7 +304,7 @@ ${assistantSel} li {
       return;
     }
     const parent = node.parentElement;
-    const block = parent && closest(parent, BODY_BLOCK);
+    const block = parent && closest(parent, targetBodyBlock());
     if (!block || (root && !root.contains(block))) {
       textCache.delete(node);
       return;
@@ -471,6 +494,13 @@ ${assistantSel} li {
   function runVisibleScan() {
     idleHandle = null;
     if (disposed || scrolling) return;
+    if (isPerformanceMode()) {
+      pendingBlocks.clear();
+      pendingNodes.clear();
+      trackedEmojiNodes.clear();
+      highlight.clear();
+      return;
+    }
     pendingBlocks.clear();
     pendingNodes.clear();
     const rectCache = new Map();
@@ -559,7 +589,7 @@ ${assistantSel} li {
 
   function flushStream() {
     streamTimer = null;
-    if (disposed || scrolling) return;
+    if (disposed || scrolling || isPerformanceMode()) return;
     if (needsDiscovery()) syncObservers();
     const blocks = [...pendingBlocks];
     const nodes = [...pendingNodes];

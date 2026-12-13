@@ -5,7 +5,13 @@ import {
   buildBackgroundFillImage,
   resizeBackgroundImage,
 } from '@woodfish/renderer-runtime';
-import { DEFAULT_BACKGROUND, EffectParamSpec, WoodfishPalette } from '@woodfish/theme-core';
+import {
+  DEFAULT_BACKGROUND,
+  EffectParamSpec,
+  FONT_PRESETS,
+  PERFORMANCE_MODE_SPECS,
+  WoodfishPalette,
+} from '@woodfish/theme-core';
 import { DshBackgroundEntry } from '../protocol';
 import {
   DSH_DEFAULT_BACKGROUND_ID,
@@ -562,7 +568,7 @@ export function createWoodfishSettingsSection(
             { className: 'wf-section', 'data-woodfish-section': 'theme' },
             sectionHead(
               '主题配色',
-              '为深色与浅色外观分别选择 Woodfish 主题（涵盖全部 15 套配色、代码高亮、Diff 与侧栏终端）。',
+              '为深色与浅色外观分别选择 Woodfish 主题（涵盖全部 17 套配色、代码高亮、Diff 与侧栏终端）。',
               h(
                 'div',
                 { className: 'wf-segments', role: 'radiogroup', 'aria-label': 'dsh 外观模式' },
@@ -586,7 +592,85 @@ export function createWoodfishSettingsSection(
             div('wf-group-label', `深色外观主题（${darkPalettes.length} 套）`),
             paletteGrid('dark', darkPalettes),
             div('wf-group-label', `浅色外观主题（${lightPalettes.length} 套）`),
-            paletteGrid('light', lightPalettes)
+            paletteGrid('light', lightPalettes),
+            div(
+              'wf-param-row wf-param-stacked',
+              div(
+                'wf-param-label-wrap',
+                div('wf-param-label', '字体方案'),
+                div(
+                  'wf-param-desc',
+                  '默认跟随主题（选用 Gemini 主题自动启用现代无衬线与等宽代码字体栈，纯本地渐进回退）'
+                )
+              ),
+              div(
+                'wf-param-control',
+                h(
+                  'div',
+                  {
+                    className: 'wf-segments',
+                    role: 'radiogroup',
+                    'aria-label': '字体方案',
+                    'data-woodfish-font-preset': 'true',
+                  },
+                  ...FONT_PRESETS.map((preset) =>
+                    h(
+                      'button',
+                      {
+                        key: preset.id,
+                        type: 'button',
+                        role: 'radio',
+                        className: 'wf-segment',
+                        title: preset.description,
+                        'aria-checked': String(snap.settings.fontPreset === preset.id),
+                        'data-value': preset.id,
+                        onClick: () => runtime.setFontPreset(preset.id),
+                      },
+                      preset.label
+                    )
+                  )
+                )
+              )
+            ),
+            div(
+              'wf-param-row wf-param-stacked',
+              div(
+                'wf-param-label-wrap',
+                div('wf-param-label', '滚动与性能预设'),
+                div(
+                  'wf-param-desc',
+                  '流畅模式保留配色、字体与苹果圆角，关闭全屏透明叠加、正文彩虹重绘与流光动画，显著降低滚动开销'
+                )
+              ),
+              div(
+                'wf-param-control',
+                h(
+                  'div',
+                  {
+                    className: 'wf-segments',
+                    role: 'radiogroup',
+                    'aria-label': '滚动与性能预设',
+                    'data-woodfish-perf-mode': 'true',
+                  },
+                  ...PERFORMANCE_MODE_SPECS.map((spec) =>
+                    h(
+                      'button',
+                      {
+                        key: spec.id,
+                        type: 'button',
+                        role: 'radio',
+                        className: 'wf-segment',
+                        title: spec.description,
+                        'aria-checked': String(snap.settings.performanceMode === spec.id),
+                        'data-value': spec.id,
+                        onClick: () => runtime.setPerformanceMode(spec.id),
+                      },
+                      spec.label
+                    )
+                  )
+                )
+              )
+            )
           )
         : null,
       show('background')

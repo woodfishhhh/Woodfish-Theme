@@ -24,6 +24,8 @@ import {
   buildCodexCss,
   buildDotCss,
   buildPaletteVariables,
+  buildPerformanceCss,
+  buildTypographyCss,
   composeCodexCoreView,
   findCodexPalette,
   legacyEffectValues,
@@ -41,6 +43,8 @@ describe('normalizeCodexSettings', () => {
   it('keeps Codex colors, the default picture and no custom CSS by default', () => {
     expect(DEFAULT_CODEX_SETTINGS).toEqual({
       palette: { dark: null, light: null },
+      fontPreset: 'auto',
+      performanceMode: 'standard',
       backgroundImage: 'caiyun',
       pauseVideoWhenUnfocused: true,
       workshopEnabled: false,
@@ -56,6 +60,8 @@ describe('normalizeCodexSettings', () => {
     });
     expect(settings).toEqual({
       palette: { dark: 'neon', light: null },
+      fontPreset: 'auto',
+      performanceMode: 'standard',
       backgroundImage: 'caiyun',
       pauseVideoWhenUnfocused: true,
       workshopEnabled: false,
@@ -138,6 +144,8 @@ describe('applyCodexSettingsPatch', () => {
     });
     expect(next).toEqual({
       palette: { dark: 'dracula', light: 'light' },
+      fontPreset: 'auto',
+      performanceMode: 'standard',
       backgroundImage: 'gradient',
       pauseVideoWhenUnfocused: false,
       workshopEnabled: false,
@@ -151,6 +159,46 @@ describe('applyCodexSettingsPatch', () => {
     for (const dark of ['light', 'solarized', 42, {}]) {
       expect(applyCodexSettingsPatch(base, { palette: { dark } }).palette.dark).toBe('neon');
     }
+  });
+
+  it('patches fontPreset and performanceMode and links typography & scroll performance invariants', () => {
+    const patched = applyCodexSettingsPatch(base, {
+      palette: { dark: 'gemini-dark', light: 'gemini-light' },
+      fontPreset: 'auto',
+      performanceMode: 'performance',
+    });
+    expect(patched.fontPreset).toBe('auto');
+    expect(patched.performanceMode).toBe('performance');
+
+    // Auto preset links Gemini palettes to local progressive font stacks.
+    const autoCss = buildTypographyCss('auto', patched.palette);
+    expect(autoCss).toContain('[data-theme="dark"]');
+    expect(autoCss).toContain('[data-theme="light"]');
+    expect(autoCss).toContain('--font-ui-family:');
+    expect(autoCss).toContain('Google Sans');
+    expect(autoCss).not.toMatch(/https?:|@import/i);
+    expect(buildTypographyCss('auto', { dark: 'dark', light: 'light' })).toBe('');
+    expect(buildTypographyCss('system', patched.palette)).toBe('');
+    expect(buildTypographyCss('gemini', { dark: null, light: null })).toContain(':root, body');
+
+    // Performance mode disables full-window background transparency and code glow while keeping squircle corners.
+    const perfView = composeCodexCoreView(patched, {
+      'squircle-corners': { enabled: true } as EffectValues,
+      'code-gradient': CODE_ON,
+      background: BACKGROUND_ON,
+    });
+    expect(perfView.squircleCorners.enabled).toBe(true);
+    expect(perfView.background.enabled).toBe(false);
+    expect(perfView.codeGlow.enabled).toBe(false);
+    expect(buildCodexCss(perfView).background).toBe('');
+    expect(buildCodexCss(perfView).corners).toContain('corner-shape: var(--squircle-shape');
+
+    const perfCss = buildPerformanceCss('performance');
+    expect(perfCss).toContain(':root[data-woodfish-perf="performance"]');
+    expect(perfCss).toContain('[data-app-action-timeline-scroll]');
+    expect(perfCss).toContain('contain: layout style;');
+    expect(perfCss).not.toContain('background-attachment: fixed');
+    expect(buildPerformanceCss('standard')).toBe('');
   });
 
   it('ignores garbage', () => {

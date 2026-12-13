@@ -1,0 +1,42 @@
+{
+  "name": "Woodfish Gemini Dark",
+  "dark": true,
+  "editorScheme": "/themes/woodfish-gemini-dark.xml",
+  "ui": {
+    "*": {
+      "background": "#1E1F20",
+      "foreground": "#E3E3E3",
+      "borderColor": "#3C4043",
+      "separatorColor": "#3C4043",
+      "disabledForeground": "#9AA0A6",
+      "infoForeground": "#C4C7C5",
+      "selectionBackground": "#2B3B59",
+      "selectionForeground": "#E3E3E3",
+      "selectionInactiveBackground": "#2B3B59",
+      "hoverBackground": "#1E1F20",
+      "focusColor": "#8AB4F8",
+      "underlineColor": "#8AB4F8"
+    },
+    "Panel": {
+      "background": "#1E1F20"
+    },
+    "Tree": {
+      "background": "#1E1F20"
+    },
+    "EditorTabs": {
+      "underlinedTabBackground": "#131314",
+      "underlineColor": "#8AB4F8"
+    },
+    "ToolWindow": {
+      "Header": {
+        "background": "#0E0E0F"
+      }
+    },
+    "StatusBar": {
+      "background": "#0E0E0F"
+    },
+    "PopupMenu": {
+      "background": "#282A2C"
+    }
+  }
+}

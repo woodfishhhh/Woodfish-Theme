@@ -173,6 +173,7 @@
 | `--woodfish-rainbow-text-colors` | 颜色：主题渐变：Woodfish 主题用特调的正文彩虹，其他主题用光标色向正文色收拢；彩虹：VS Code 光标那套。可选 `theme` 主题渐变、`rainbow` Woodfish 彩虹 | `theme` | `--woodfish-rainbow-text-colors: rainbow;` |
 | `--woodfish-rainbow-text-strength` | 鲜艳程度：Woodfish 彩虹（以及没有特调的主题）里颜色占多少，其余是正文色。范围 10–100% | `42%` | `--woodfish-rainbow-text-strength: 64%;` |
 | `--woodfish-rainbow-text-angle` | 渐变角度：Woodfish 彩虹的方向；主题特调的渐变用它自己的角度。范围 0–360deg | `135deg` | `--woodfish-rainbow-text-angle: 225deg;` |
+| `--woodfish-rainbow-text-scope` | 作用范围：全部正文：段落、标题、列表与表格都上渐变；仅标题：只给标题上渐变，长对话滚动更轻快。可选 `all` 全部正文、`headings` 仅标题 | `all` | `--woodfish-rainbow-text-scope: headings;` |
 
 ### 强调色点缀（`accent`，Codex、dsh）
 

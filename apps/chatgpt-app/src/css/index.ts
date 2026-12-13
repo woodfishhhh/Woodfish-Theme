@@ -4,6 +4,7 @@ import { CodexCoreView } from '../settings';
 import { buildCodeCss } from './effects';
 import { buildBackgroundCss } from './background';
 import { buildPaletteCss } from './palette';
+import { buildTypographyCss } from './typography';
 
 export type CodexStyleName = 'palette' | 'corners' | 'background' | 'code' | 'custom';
 
@@ -43,8 +44,14 @@ export function buildCodexCss(view: CodexCoreView): Record<CodexStyleName, strin
   const key = JSON.stringify(view);
   const cached = cssCache.get(key);
   if (cached) return { ...cached };
+  const paletteCss = [
+    buildPaletteCss(view.palette),
+    buildTypographyCss(view.fontPreset, view.palette),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
   const built: Record<CodexStyleName, string> = {
-    palette: buildPaletteCss(view.palette),
+    palette: paletteCss,
     corners: view.squircleCorners.enabled
       ? buildHostCornerCss(':root', CODEX_RADIUS_TOKENS, ROUND_SELECTORS, {
           scale: view.squircleCorners.scale,
@@ -64,3 +71,5 @@ export function buildCodexCss(view: CodexCoreView): Record<CodexStyleName, strin
 export { buildBackgroundCss } from './background';
 export { buildDotCss, buildHljsRoleCss, buildPaletteCss, buildPaletteVariables } from './palette';
 export { buildCodeCss, buildDiffCss } from './effects';
+export { buildPerformanceCss } from './performance';
+export { buildTypographyCss } from './typography';

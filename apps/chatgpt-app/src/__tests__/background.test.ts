@@ -141,11 +141,14 @@ describe('buildBackgroundCss', () => {
       'var(--woodfish-background-image-soft'
     );
     expect(css).toContain('--composer-layout-surface-backdrop-filter: none !important;');
-    const footer = css.slice(css.indexOf('[data-thread-scroll-footer]'));
-    expect(footer.slice(0, footer.indexOf('}'))).toContain(
-      'background-attachment: fixed !important;'
+    expect(css).not.toContain('background-attachment: fixed');
+    expect(css).toContain('[data-app-action-timeline-scroll] {\n  contain: layout style;\n}');
+    expect(css).toContain(
+      'linear-gradient(to bottom, color-mix(in oklab, var(--woodfish-codex-surface) 92%, transparent), transparent)'
     );
-    expect(css).toContain('mask-image: linear-gradient(to bottom, #000, transparent);');
+    expect(css).toContain(
+      'linear-gradient(to top, color-mix(in oklab, var(--woodfish-codex-surface) 92%, transparent), transparent)'
+    );
     // No live backdrop filter anywhere: it is recomputed every frame while a reply streams.
     expect(css).not.toContain('backdrop-filter: blur');
     expect(css).toContain('var(--woodfish-background-image, none)');
@@ -195,7 +198,8 @@ describe('buildBackgroundCss', () => {
     // new-chat page (its root is square and has no surface). No radius is written here.
     const fill = ruleOf(`${root}:not(${newChat}),`);
     expect(fill).toContain(`${root}${newChat} [data-composer-body],`);
-    expect(fill).toContain('background-attachment: fixed !important;');
+    expect(fill).toContain('background-attachment: scroll !important;');
+    expect(fill).not.toContain('background-attachment: fixed');
     expect(fill).not.toContain('border-radius');
   });
 

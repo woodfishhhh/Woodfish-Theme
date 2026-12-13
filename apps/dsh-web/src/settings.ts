@@ -2,15 +2,19 @@ import {
   BackgroundParams,
   EffectManifest,
   EffectValues,
+  FontPresetId,
   GlowParams,
   PaletteTone,
+  PerformanceMode,
   TextGradientParams,
   WOODFISH_PALETTES,
   WoodfishPalette,
   defaultEffectValues,
   isEffectId,
   normalizeBackground,
+  normalizeFontPreset,
   normalizeGlow,
+  normalizePerformanceMode,
   normalizeTextGradient,
   patchEffectValues,
   sanitizeCustomCssRules,
@@ -30,6 +34,8 @@ const PALETTE_BY_SLUG = new Map(WOODFISH_PALETTES.map((p) => [p.slug, p]));
 
 export interface DshSettings {
   palette: { dark: string | null; light: string | null };
+  fontPreset: FontPresetId;
+  performanceMode: PerformanceMode;
   backgroundImage: DshBackgroundId;
   customCss: string[];
   userCss: string;
@@ -106,6 +112,8 @@ export function normalizeDshSettings(input: unknown = {}): DshSettings {
       dark: paletteFor('dark', palette.dark, defaultDshPalette('dark')),
       light: paletteFor('light', palette.light, defaultDshPalette('light')),
     },
+    fontPreset: normalizeFontPreset(isObject(input) ? input.fontPreset : undefined),
+    performanceMode: normalizePerformanceMode(isObject(input) ? input.performanceMode : undefined),
     backgroundImage: normalizeBackgroundId(isObject(input) ? input.backgroundImage : undefined),
     customCss: sanitizeCustomCssRules(customList),
     userCss: typeof rawUserCss === 'string' ? rawUserCss.slice(0, 64 * 1024) : '',
@@ -133,6 +141,8 @@ export function fromPersistedConfig(raw: unknown): DshSettings {
       dark: raw.paletteDark === '' ? null : raw.paletteDark,
       light: raw.paletteLight === '' ? null : raw.paletteLight,
     },
+    fontPreset: raw.fontPreset,
+    performanceMode: raw.performanceMode,
     backgroundImage: raw.backgroundImage,
     customCss: typeof raw.customCss === 'string' ? raw.customCss : '',
     userCss: typeof raw.userCss === 'string' ? raw.userCss : '',
@@ -146,6 +156,8 @@ export function toPersistedConfig(settings: DshSettings): DshPersistedConfig {
     paletteDark: clean.palette.dark ?? '',
     paletteLight: clean.palette.light ?? '',
     backgroundImage: clean.backgroundImage,
+    fontPreset: clean.fontPreset,
+    performanceMode: clean.performanceMode,
     customCss: clean.customCss.join('\n'),
     userCss: clean.userCss,
     effectsJson: JSON.stringify(clean.effects),
@@ -165,6 +177,8 @@ export function applyDshEffectOverrides<
 export interface DshCoreView {
   squircleCorners: DshSquircleView;
   palette: DshSettings['palette'];
+  fontPreset: FontPresetId;
+  performanceMode: PerformanceMode;
   backgroundImage: DshBackgroundId;
   codeGradient: { enabled: boolean } & TextGradientParams;
   codeGlow: { enabled: boolean } & GlowParams;
@@ -182,16 +196,19 @@ export function composeDshCoreView(
 ): DshCoreView {
   const code = core['code-gradient'] ?? null;
   const bg = core.background ?? null;
+  const perf = settings.performanceMode === 'performance';
   return {
     squircleCorners: normalizeSquircleView(core['squircle-corners']),
     palette: settings.palette,
+    fontPreset: settings.fontPreset,
+    performanceMode: settings.performanceMode,
     backgroundImage: settings.backgroundImage,
     codeGradient: { enabled: code !== null, ...normalizeTextGradient(code) },
     codeGlow: {
-      enabled: code !== null && code.glow === true,
+      enabled: !perf && code !== null && code.glow === true,
       ...normalizeGlow({ intensity: code?.glowIntensity }),
     },
-    background: { enabled: bg !== null, ...normalizeBackground(bg) },
+    background: { enabled: !perf && bg !== null, ...normalizeBackground(bg) },
     customCss: settings.customCss,
   };
 }

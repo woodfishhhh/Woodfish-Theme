@@ -126,8 +126,8 @@ describe('VS Code workbenchPatcher & multi-platform export properties', () => {
     }
     expect(bootstrap).not.toContain('@woodfish/');
 
-    // Woodfish Dark preset and all 15 palettes stay complete
-    expect(WOODFISH_PALETTES).toHaveLength(15);
+    // Woodfish Dark preset and all 17 palettes stay complete
+    expect(WOODFISH_PALETTES).toHaveLength(17);
     const darkPreset = findGradientPreset('dark');
     expect(darkPreset?.tokens['#D0D7E4'].stops).toHaveLength(9);
   });

@@ -1,0 +1,23 @@
+{
+  "name": "Woodfish Gemini Light",
+  "background": "#f0f4f9",
+  "foreground": "#1f1f1f",
+  "cursorColor": "#7b42bc",
+  "selectionBackground": "#d3e3fd",
+  "black": "#1F1F1F",
+  "red": "#B3261E",
+  "green": "#146C2E",
+  "yellow": "#9A5B00",
+  "blue": "#0B57D0",
+  "purple": "#7B42BC",
+  "cyan": "#006A78",
+  "white": "#5F6368",
+  "brightBlack": "#5F6368",
+  "brightRed": "#C5221F",
+  "brightGreen": "#137333",
+  "brightYellow": "#8F5400",
+  "brightBlue": "#1558D6",
+  "brightPurple": "#8430CE",
+  "brightCyan": "#007B83",
+  "brightWhite": "#444746"
+}

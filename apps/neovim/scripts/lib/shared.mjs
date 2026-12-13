@@ -45,6 +45,8 @@ export const THEME_FILES = {
   light: ['light', 'Woodfish Light.json'],
   black: ['black', 'Woodfish Black.json'],
   neon: ['neon', 'Woodfish Neon.json'],
+  'gemini-dark': ['gemini-dark', 'Woodfish Gemini Dark.json'],
+  'gemini-light': ['gemini-light', 'Woodfish Gemini Light.json'],
   onedark: ['onedark', 'Woodfish One Dark Pro.json'],
   tokyonight: ['tokyonight', 'Woodfish Tokyo Night.json'],
   'catppuccin-mocha': ['catppuccin-mocha', 'Woodfish Catppuccin Mocha.json'],

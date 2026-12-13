@@ -1,7 +1,7 @@
 {
   "name": "回复正文彩虹",
   "description": "助手回复的段落、标题、列表和表格文字用渐变色，同时保留彩色 emoji 原色；链接、代码和公式保留原色。",
-  "version": 5,
+  "version": 6,
   "hosts": ["codex", "dsh"],
   "enabled": true,
   "order": 70,
@@ -35,6 +35,16 @@
       "unit": "deg",
       "label": "渐变角度",
       "description": "Woodfish 彩虹的方向；主题特调的渐变用它自己的角度"
+    },
+    "scope": {
+      "type": "select",
+      "default": "all",
+      "options": [
+        { "value": "all", "label": "全部正文" },
+        { "value": "headings", "label": "仅标题" }
+      ],
+      "label": "作用范围",
+      "description": "全部正文：段落、标题、列表与表格都上渐变；仅标题：只给标题上渐变，长对话滚动更轻快"
     }
   }
 }
