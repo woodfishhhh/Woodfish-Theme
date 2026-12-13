@@ -272,6 +272,8 @@ export type NativePart = {
   selectors: string[];
   colorVariable: string;
   kind: 'main' | 'panel' | 'strip';
+  frostedPseudo?: '::before' | '::after' | ':not(.drop-target-right)::before';
+  relativeContainer?: boolean;
 };
 
 export const NATIVE_PARTS: NativePart[] = [
@@ -299,11 +301,15 @@ export const NATIVE_PARTS: NativePart[] = [
     kind: 'strip',
     colorVariable: '--vscode-tab-inactiveBackground',
     selectors: ['.monaco-workbench .tabs-container > .tab:not(.active)'],
+    frostedPseudo: ':not(.drop-target-right)::before',
+    relativeContainer: false,
   },
   {
     kind: 'strip',
     colorVariable: '--vscode-tab-activeBackground',
     selectors: ['.monaco-workbench .tabs-container > .tab.active'],
+    frostedPseudo: ':not(.drop-target-right)::before',
+    relativeContainer: false,
   },
   {
     kind: 'panel',
@@ -314,6 +320,8 @@ export const NATIVE_PARTS: NativePart[] = [
     kind: 'strip',
     colorVariable: '--vscode-activityBar-background',
     selectors: ['.monaco-workbench .part.activitybar'],
+    // Preserve VS Code's `.activitybar.bordered:before` border rule.
+    frostedPseudo: '::after',
   },
   {
     kind: 'panel',

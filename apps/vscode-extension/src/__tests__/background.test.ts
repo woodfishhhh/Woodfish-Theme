@@ -8,12 +8,22 @@ import {
   resolveBackgroundFile,
   toWorkbenchFileUrl,
 } from '../services/runtime/background';
+import { NATIVE_PARTS } from '../services/runtime/glass';
 import { buildRuntimeCss } from '../services/runtime/payloadBuilder';
 import {
   DEFAULT_RUNTIME_SETTINGS,
   normalizeRuntimeSettings,
   sanitizeBackgroundImage,
 } from '../types/features';
+
+function extractLeafRules(css: string): Array<{ selector: string; body: string }> {
+  const rules: Array<{ selector: string; body: string }> = [];
+  const pattern = /([^{}@]+)\{([^{}]*)\}/g;
+  for (let match = pattern.exec(css); match; match = pattern.exec(css)) {
+    rules.push({ selector: match[1].trim(), body: match[2] });
+  }
+  return rules;
+}
 
 function png(width: number, height: number): Buffer {
   const header = Buffer.alloc(32);
@@ -94,6 +104,52 @@ describe('background CSS', () => {
       'url("vscode-file://vscode-app/c:/bg.webp")'
     );
     expect(buildRuntimeCss(normalizeRuntimeSettings(), assets)).not.toContain('vscode-file');
+  });
+
+  it('paints frosted panels on pseudo-elements without creating stacking contexts on parts (#54)', () => {
+    const css = buildBackgroundCss(enabled, 'vscode-file://vscode-app/c:/x/caiyun.webp');
+    const rules = extractLeafRules(css);
+    const containerForbidden =
+      /(?:^|[;\s])(?:-webkit-)?backdrop-filter:|(?:^|[;\s])filter:|(?:^|[;\s])transform:|(?:^|[;\s])isolation:|(?:^|[;\s])contain:|(?:^|[;\s])will-change:|(?:^|[;\s])opacity:/i;
+
+    for (const part of NATIVE_PARTS) {
+      if (part.kind === 'main') continue;
+      for (const baseSelector of part.selectors) {
+        const containerRule = rules.find((r) =>
+          r.selector
+            .split(',')
+            .map((s) => s.trim())
+            .some((s) => s.endsWith(baseSelector))
+        );
+        expect(containerRule).toBeDefined();
+        expect(containerRule!.body).toContain('background-color: transparent !important;');
+        expect(containerRule!.body).not.toMatch(containerForbidden);
+
+        const pseudo = part.frostedPseudo ?? '::before';
+        const pseudoRule = rules.find((r) =>
+          r.selector
+            .split(',')
+            .map((s) => s.trim())
+            .some((s) => s.endsWith(`${baseSelector}${pseudo}`))
+        );
+        expect(pseudoRule).toBeDefined();
+        expect(pseudoRule!.body).toContain('pointer-events: none !important;');
+        expect(pseudoRule!.body).toContain('z-index: -1 !important;');
+        expect(pseudoRule!.body).toContain('backdrop-filter:');
+      }
+    }
+
+    // Activity bar uses ::after so VS Code's `.activitybar.bordered:before` border stays intact.
+    expect(css).toContain(':root body .monaco-workbench .part.activitybar::after {');
+    expect(css).not.toContain(':root body .monaco-workbench .part.activitybar::before');
+
+    // Tab container keeps VS Code's `position: sticky` on sticky tabs.
+    const tabContainerRule = rules.find(
+      (r) =>
+        r.selector.includes('.tabs-container > .tab.active') && !r.selector.includes('::before')
+    );
+    expect(tabContainerRule).toBeDefined();
+    expect(tabContainerRule!.body).not.toContain('position:');
   });
 });
 

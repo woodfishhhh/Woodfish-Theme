@@ -14,7 +14,7 @@ import {
   readBackgroundImageInfo,
 } from '@woodfish/theme-core';
 import { BACKGROUND_GRADIENT_IMAGE, BackgroundSettings } from '../../types/features';
-import { NATIVE_PARTS } from './glass';
+import { NATIVE_PARTS, NativePart } from './glass';
 
 /** Where the packaged extension keeps 《彩云》 (staged in while packaging, see scripts/paths.js). */
 export const DEFAULT_BACKGROUND_RELATIVE = path.join(
@@ -89,6 +89,36 @@ const SIDE_PANES = [
 ];
 
 /**
+ * Frosted parts paint their backdrop on a negative-z pseudo-element without `isolation: isolate`
+ * on the part itself. Putting `backdrop-filter` directly on `.part.titlebar` (or `.part.*`) makes
+ * it a fixed-position containing block and stacking context, so `overflow: hidden` on `.part` /
+ * `.titlebar-container` clips `position: fixed` popups like `.menubar-menu-items-holder` (#54).
+ */
+function buildFrostedPartRules(part: NativePart, settings: BackgroundSettings): string {
+  const blur = part.kind === 'panel' ? settings.blur : settings.secondaryBlur;
+  const containerDecls =
+    part.relativeContainer === false
+      ? ['  background-color: transparent !important;']
+      : ['  position: relative;', '  background-color: transparent !important;'];
+  const pseudo = part.frostedPseudo ?? '::before';
+  const pseudoSelectors = part.selectors
+    .map((selector) => `:root body ${selector}${pseudo}`)
+    .join(',\n');
+  return [
+    rule(scoped(part.selectors), containerDecls),
+    rule(pseudoSelectors, [
+      '  content: "" !important;',
+      '  position: absolute !important;',
+      '  inset: 0 !important;',
+      '  z-index: -1 !important;',
+      '  pointer-events: none !important;',
+      '  border-radius: inherit !important;',
+      ...buildFrostedPanelDeclarations(`var(${part.colorVariable})`, settings, blur),
+    ]),
+  ].join('\n\n');
+}
+
+/**
  * The window background in VS Code: the layer under the workbench (the editor color with
  * the picture showing through), the editor cleared, side bars and the panel frosted and
  * the thin strips (tabs, title, status, activity bar) lightly blurred. The workbench
@@ -116,16 +146,9 @@ export function buildBackgroundCss(settings: BackgroundSettings, imageUrl: strin
       '  background-color: transparent !important;',
     ]),
     ...NATIVE_PARTS.map((part) =>
-      rule(
-        scoped(part.selectors),
-        part.kind === 'main'
-          ? ['  background-color: transparent !important;']
-          : buildFrostedPanelDeclarations(
-              `var(${part.colorVariable})`,
-              settings,
-              part.kind === 'panel' ? settings.blur : settings.secondaryBlur
-            )
-      )
+      part.kind === 'main'
+        ? rule(scoped(part.selectors), ['  background-color: transparent !important;'])
+        : buildFrostedPartRules(part, settings)
     ),
     // The minimap paints the editor color into its canvas; let the picture through.
     rule('.monaco-editor .minimap canvas:not(.minimap-decorations-layer)', [

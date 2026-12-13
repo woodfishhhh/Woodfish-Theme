@@ -131,4 +131,49 @@ describe('VS Code workbenchPatcher & multi-platform export properties', () => {
     const darkPreset = findGradientPreset('dark');
     expect(darkPreset?.tokens['#D0D7E4'].stops).toHaveLength(9);
   });
+
+  it('never introduces stacking contexts or fixed containing blocks on workbench part containers', () => {
+    const rng = makeRng(0x54f1);
+    const partSelectorPattern =
+      /(?:^|\s)(?:html|body|\.monaco-workbench|\.part\.(?:titlebar|activitybar|sidebar|auxiliarybar|panel|statusbar|editor))$/;
+    const containerBlockingProps =
+      /(?:^|[;\s])(?:-webkit-)?backdrop-filter:|(?:^|[;\s])filter:|(?:^|[;\s])transform:|(?:^|[;\s])isolation:|(?:^|[;\s])contain:|(?:^|[;\s])will-change:|(?:^|[;\s])opacity:/i;
+    const rulePattern = /([^{}@]+)\{([^{}]*)\}/g;
+
+    for (let i = 0; i < 40; i += 1) {
+      const settings = normalizeRuntimeSettings({
+        overlay: { enabled: true },
+        squircleCorners: { enabled: rng() > 0.3 },
+        background: {
+          enabled: true,
+          image: rng() > 0.5 ? 'gradient' : '',
+          blur: Math.floor(rng() * 61),
+          opacity: rng(),
+          mask: rng(),
+        },
+        glass: {
+          enabled: rng() > 0.4,
+          mode: rng() > 0.5 ? 'acrylic' : 'blur',
+          animations: rng() > 0.5,
+          reveal: rng() > 0.5,
+          nativeWindow: { enabled: rng() > 0.5 },
+        },
+      });
+      const css = buildRuntimeCss(settings, {
+        ...SAMPLE_ASSETS,
+        backgroundImage: 'vscode-file://vscode-app/c:/bg.webp',
+      });
+      rulePattern.lastIndex = 0;
+      for (let m = rulePattern.exec(css); m; m = rulePattern.exec(css)) {
+        const selectors = m[1].split(',').map((s) => s.trim());
+        const body = m[2];
+        for (const sel of selectors) {
+          if (sel.includes('::')) continue;
+          if (partSelectorPattern.test(sel)) {
+            expect(body).not.toMatch(containerBlockingProps);
+          }
+        }
+      }
+    }
+  });
 });
