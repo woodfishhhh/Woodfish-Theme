@@ -25,6 +25,7 @@ module.exports = function glass(ctx) {
     const surface =
       p.noise > 0 ? `${lib.noiseDataUri(p.noise)}, linear-gradient(${tint}, ${tint})` : tint;
     const opaque = [
+      '--dsw-menu-surface-fill: var(--dsw-alias-bg-layer-2);',
       '--dsw-menu-backdrop-filter: none;',
       '--dsw-specific-menu: var(--dsw-alias-bg-layer-2);',
     ];
@@ -34,7 +35,7 @@ module.exports = function glass(ctx) {
         `--dsw-specific-menu: ${surface};`,
         `--dsw-menu-backdrop-filter: ${filter};`,
       ]),
-      `:root[data-woodfish-perf="performance"] body {\n${opaque.map((line) => `  ${line}`).join('\n')}\n}`,
+      rule(':root:root[data-woodfish-perf="performance"] body', opaque),
       `@media (prefers-reduced-transparency: reduce) {\n${rule(scope, opaque)}\n}`,
     ];
     if (p.borderRadius > 0) {
@@ -53,7 +54,7 @@ module.exports = function glass(ctx) {
           `:where(${targets}):is([data-menu-material], [role="menu"], [role="listbox"], [role="dialog"])`,
           [`animation: woodfish-dsh-glass-pop 180ms ${curve} backwards;`]
         ),
-        `:root[data-reduced-motion="true"] :where(${targets}) { animation: none !important; }`,
+        `:root[data-woodfish-perf="performance"] :where(${targets}),\n:root[data-reduced-motion="true"] :where(${targets}) { animation: none !important; }`,
         `@media (prefers-reduced-motion: reduce) { :where(${targets}) { animation: none !important; } }`
       );
     } else {
@@ -74,7 +75,7 @@ module.exports = function glass(ctx) {
       rule(revealed, [
         'background-image: radial-gradient(circle var(--woodfish-reveal-size) at var(--woodfish-reveal-x, 50%) var(--woodfish-reveal-y, 50%), var(--woodfish-reveal-color), transparent 100%) !important;',
       ]),
-      `:root[data-reduced-motion="true"] ${revealed} { background-image: none !important; }`,
+      `:root[data-woodfish-perf="performance"] ${revealed},\n:root[data-reduced-motion="true"] ${revealed} { background-image: none !important; }`,
       `@media (prefers-reduced-motion: reduce) { ${revealed} { background-image: none !important; } }`,
     ];
   }

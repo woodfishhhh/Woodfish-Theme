@@ -7,9 +7,6 @@ export function buildPerformanceCss(mode: PerformanceMode): string {
   const root = ':root[data-woodfish-perf="performance"]';
   const composer = selectorOf('composer');
   return [
-    `${root} [data-conversation-scroll] {`,
-    '  contain: layout style;',
-    '}',
     `${root} ${composer} {`,
     '  box-shadow: none !important;',
     '  transition: none !important;',

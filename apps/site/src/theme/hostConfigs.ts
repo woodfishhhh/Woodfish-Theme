@@ -92,8 +92,8 @@ export function getHostSetupConfigs(
       name: 'JetBrains',
       badge: 'Plugin',
       summary: zh
-        ? '支持 IntelliJ IDEA / PyCharm / WebStorm / GoLand / CLion（2024.2+），内置 15 套配色、语法渐变、发光与苹果圆角。'
-        : 'Supports IntelliJ IDEA, PyCharm, WebStorm, GoLand and CLion (2024.2+) with all 15 palettes and overlays.',
+        ? '支持 IntelliJ IDEA / PyCharm / WebStorm / GoLand / CLion（2024.2+），内置 17 套配色、语法渐变、发光与苹果圆角。'
+        : 'Supports IntelliJ IDEA, PyCharm, WebStorm, GoLand and CLion (2024.2+) with all 17 palettes and overlays.',
       commandLabel: zh ? '插件市场与主题路径' : 'Marketplace & theme path',
       snippet: zh
         ? `设置 → 插件 → 市场 → 搜索 "Woodfish Theme" 安装\n设置 → 外观与行为 → 外观 → 主题选择 "${themeLabel}"\n\n# 插件市场页面\nhttps://plugins.jetbrains.com/plugin/36347-woodfish-theme`
@@ -135,8 +135,8 @@ export function getHostSetupConfigs(
       name: 'dsh',
       badge: 'Native Plugin',
       summary: zh
-        ? 'DeepSeek Harness（dsh 0.2.2+）官方双端原生插件，内置全部 15 套主题、73 项实时滑块与全局苹果圆角。'
-        : 'Official dual-face Cordis native plugin for DeepSeek Harness (dsh 0.2.2+) with 15 palettes and live controls.',
+        ? 'DeepSeek Harness（dsh 0.2.2+）官方双端原生插件，内置全部 17 套主题、73 项实时滑块与全局苹果圆角。'
+        : 'Official dual-face Cordis native plugin for DeepSeek Harness (dsh 0.2.2+) with 17 palettes and live controls.',
       commandLabel: zh ? 'dsh 插件安装命令' : 'dsh plugin install',
       snippet: `# Via Woodfish CLI\nnpx woodfish dsh install\n\n# Or via dsh CLI (web profile)\ndsh plugin --profile web add woodfish-dsh-plugin`,
       docsUrl: 'https://github.com/woodfishhhh/Woodfish-Theme/blob/main/docs/hosts/dsh-web.md',

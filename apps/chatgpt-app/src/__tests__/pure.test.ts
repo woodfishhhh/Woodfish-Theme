@@ -195,10 +195,31 @@ describe('applyCodexSettingsPatch', () => {
 
     const perfCss = buildPerformanceCss('performance');
     expect(perfCss).toContain(':root[data-woodfish-perf="performance"]');
-    expect(perfCss).toContain('[data-app-action-timeline-scroll]');
-    expect(perfCss).toContain('contain: layout style;');
+    expect(perfCss).toContain('box-shadow:');
     expect(perfCss).not.toContain('background-attachment: fixed');
     expect(buildPerformanceCss('standard')).toBe('');
+
+    // CSS containment invariant: scroll containers and rows must never become fixed containing blocks.
+    const combinedCss = [...Object.values(buildCodexCss(perfView)), perfCss].join('\n');
+    expect(combinedCss).not.toMatch(/\bcontain\s*:[^;{}]*\b(?:layout|paint|strict|content)\b/i);
+  });
+
+  it('ignores invalid fontPreset and performanceMode values without resetting valid settings', () => {
+    const configured = applyCodexSettingsPatch(base, {
+      fontPreset: 'gemini',
+      performanceMode: 'performance',
+    });
+    expect(configured.fontPreset).toBe('gemini');
+    expect(configured.performanceMode).toBe('performance');
+
+    for (const invalid of ['invalid', '', null, 42, {}]) {
+      const next = applyCodexSettingsPatch(configured, {
+        fontPreset: invalid,
+        performanceMode: invalid,
+      });
+      expect(next.fontPreset).toBe('gemini');
+      expect(next.performanceMode).toBe('performance');
+    }
   });
 
   it('ignores garbage', () => {

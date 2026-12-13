@@ -1,4 +1,4 @@
-# JetBrains：15 套配色，加渐变与发光
+# JetBrains：17 套配色，加渐变与发光
 
 [插件工程](../../apps/jetbrains) · [生成器](../../apps/jetbrains/scripts/generate.js) · [映射表](../../apps/jetbrains/scripts/scopeMap.js) · [属性名核实表](./jetbrains-keys.md) · [色值对照表](./jetbrains-colors.md)
 
@@ -26,7 +26,7 @@
 | VS Code 效果与设置 | JetBrains 行为与验收点 |
 |---|---|
 | `overlay.enabled`、`syntaxGradient.enabled`、`glow.enabled`，默认开 | 总开关、渐变和发光可独立调整。编辑器语法配色、选区和系统光标仍由 IDE 管理。 |
-| `overlay.style`、`hueShift / lightnessDelta / neutralChroma / angle`，默认 modern、32°、0.12、0.075、45° | 五套原创配色使用共享手调色标，未列出的颜色用同一个 OKLCH 函数推导。正文彩虹保留九色与专属角度。Classic 加粗，使用宽光晕。JetBrains 另有中日韩文字开关。 |
+| `overlay.style`、`hueShift / lightnessDelta / neutralChroma / angle`，默认 modern、32°、0.12、0.075、45° | 七套内置配色使用共享手调色标，未列出的颜色用同一个 OKLCH 函数推导。正文彩虹保留九色与专属角度。Classic 加粗，使用宽光晕。JetBrains 另有中日韩文字开关。 |
 | `glow.intensity`，默认 1 | 现代光晕分层绘制，标点减弱，浅色底使用亮色光晕。Java2D 按编辑器字形和坐标栅格化。 |
 | `cursor.enabled / gradientStops / animationDuration / borderRadius / glow / glowOpacity / glowBlur` | 彩虹光标默认开。基础值为九色、8 秒、2 px，光晕开、0.7、0 px。选择 Dracula、Light 等配色时读取各自的色标与周期，用户覆盖优先。支持多光标，宽度跟随原生编辑器。 |
 | `effects.enabled` 默认开；`caretTrail.enabled` 默认关 | 启用后运行与 VS Code 同源的拖尾模块。`length / style / width / color / followTheme / opacity / sources` 默认 12、实心、6 px、白色、关、1、all。光标移动后丝带收拢，失焦停止绘制。 |

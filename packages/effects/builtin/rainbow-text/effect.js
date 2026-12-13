@@ -98,14 +98,20 @@ ${assistantSel} :is(a, code, pre, .katex, [data-code-block]) {
 }${listCss}${dotCss}${hlCss}`);
   }
 
-  ctx.onTheme(restyle);
+  let onModeOrParamChange = null;
+  function applyStyleAndState() {
+    restyle();
+    if (onModeOrParamChange) onModeOrParamChange();
+  }
+
+  ctx.onTheme(applyStyleAndState);
   restyle();
   if (!canHighlight) return { update: restyle };
 
   const highlight = new Highlight();
   CSS.highlights.set(HIGHLIGHT_NAME, highlight);
 
-  const textCache = new WeakMap();
+  let textCache = new WeakMap();
   const trackedEmojiNodes = new Set();
   const observedContainers = new Set();
   const pendingBlocks = new Set();
@@ -115,6 +121,8 @@ ${assistantSel} :is(a, code, pre, .katex, [data-code-block]) {
   const cleanups = [];
 
   let disposed = false;
+  let lastPerf = isPerformanceMode();
+  let lastScope = ctx.params.scope;
   let scrolling = false;
   let userScrollSession = false;
   let pointerDragging = false;
@@ -273,6 +281,14 @@ ${assistantSel} :is(a, code, pre, .katex, [data-code-block]) {
     return r;
   }
 
+  function clearAllHighlights() {
+    pendingBlocks.clear();
+    pendingNodes.clear();
+    trackedEmojiNodes.clear();
+    highlight.clear();
+    textCache = new WeakMap();
+  }
+
   function clearNodeRanges(node, cached) {
     if (!cached || !cached.ranges.length) return;
     for (const r of cached.ranges) highlight.delete(r);
@@ -282,6 +298,7 @@ ${assistantSel} :is(a, code, pre, .katex, [data-code-block]) {
   function syncTextNode(node, root) {
     const data = node.data;
     const cached = textCache.get(node);
+    const hasHighlight = typeof highlight.has === 'function';
     if (
       cached &&
       cached.text === data &&
@@ -292,7 +309,8 @@ ${assistantSel} :is(a, code, pre, .katex, [data-code-block]) {
           r.endContainer === node &&
           r.startOffset >= 0 &&
           r.endOffset > r.startOffset &&
-          r.endOffset <= data.length
+          r.endOffset <= data.length &&
+          (!hasHighlight || highlight.has(r))
       )
     ) {
       if (root && cached.root !== root) cached.root = root;
@@ -495,10 +513,7 @@ ${assistantSel} :is(a, code, pre, .katex, [data-code-block]) {
     idleHandle = null;
     if (disposed || scrolling) return;
     if (isPerformanceMode()) {
-      pendingBlocks.clear();
-      pendingNodes.clear();
-      trackedEmojiNodes.clear();
-      highlight.clear();
+      clearAllHighlights();
       return;
     }
     pendingBlocks.clear();
@@ -748,13 +763,48 @@ ${assistantSel} :is(a, code, pre, .katex, [data-code-block]) {
     });
   }
 
+  function syncModeAndScope() {
+    if (disposed) return;
+    const perf = isPerformanceMode();
+    const scope = ctx.params.scope;
+    const perfChanged = perf !== lastPerf;
+    const scopeChanged = scope !== lastScope;
+    lastPerf = perf;
+    lastScope = scope;
+    if (perf) {
+      cancelPendingWork(true);
+      clearAllHighlights();
+      return;
+    }
+    if (perfChanged || scopeChanged) {
+      clearAllHighlights();
+      if (scrolling) pendingResync = true;
+      else scheduleIdleScan();
+    }
+  }
+  onModeOrParamChange = syncModeAndScope;
+
+  const perfObserver =
+    typeof MutationObserver === 'function' && document.documentElement
+      ? new MutationObserver(() => {
+          if (!disposed) syncModeAndScope();
+        })
+      : null;
+  if (perfObserver) {
+    perfObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-woodfish-perf'],
+    });
+  }
+
   scheduleIdleScan();
   return {
-    update: restyle,
+    update: applyStyleAndState,
     dispose() {
       if (disposed) return;
       disposed = true;
       cancelAllTimers();
+      if (perfObserver) perfObserver.disconnect();
       if (containerObserver) containerObserver.disconnect();
       if (resizeObserver) resizeObserver.disconnect();
       observedContainers.clear();
@@ -765,10 +815,7 @@ ${assistantSel} :is(a, code, pre, .katex, [data-code-block]) {
           // Keep disposing.
         }
       }
-      pendingBlocks.clear();
-      pendingNodes.clear();
-      trackedEmojiNodes.clear();
-      highlight.clear();
+      clearAllHighlights();
       if (
         typeof CSS.highlights.get === 'function' &&
         typeof CSS.highlights.delete === 'function' &&

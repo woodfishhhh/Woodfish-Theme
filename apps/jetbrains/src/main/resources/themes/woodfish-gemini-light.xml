@@ -1,6 +1,6 @@
 <scheme name="Woodfish Gemini Light" version="142" parent_scheme="Default">
   <colors>
-    <option name="CARET_ROW_COLOR" value="F0F4F9"/>
+    <option name="CARET_ROW_COLOR" value="E4ECF7"/>
     <option name="SELECTION_BACKGROUND" value="D3E3FD"/>
     <option name="CARET_COLOR" value="7B42BC"/>
     <option name="LINE_NUMBERS_COLOR" value="5F6368"/>

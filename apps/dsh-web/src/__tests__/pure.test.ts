@@ -332,7 +332,7 @@ describe('core CSS', () => {
     expect(glowOnly).not.toContain('background-clip');
   });
 
-  it('lays the background under the window, supports gradient mode, and avoids live backdrop-filter', () => {
+  it('lays the background under the window, supports gradient mode, avoids live backdrop-filter and mask-image seams', () => {
     const css = buildBackgroundCss(view);
     expect(css).toContain('--woodfish-dsh-surface: var(--dsw-alias-bg-base);');
     expect(css).toContain('body::before {');
@@ -341,6 +341,22 @@ describe('core CSS', () => {
     expect(css).toContain('background-attachment: scroll !important;');
     expect(css).not.toContain('background-attachment: fixed');
     expect(css).not.toContain('backdrop-filter');
+    expect(css).not.toContain('mask-image');
+    expect(css).toContain(
+      'background: color-mix(in oklab, var(--woodfish-dsh-surface) 92%, transparent) !important;'
+    );
+    expect(css).toContain(
+      'background: linear-gradient(to bottom, transparent, color-mix(in oklab, var(--woodfish-dsh-surface) 92%, transparent) 36px) !important;'
+    );
+    // Sticky bands and composerSeat::before must not draw unblurred full-image scroll copies.
+    const seatBefore = css.slice(css.indexOf(`${selectorOf('composerSeat')}::before {`));
+    expect(seatBefore.slice(0, seatBefore.indexOf('}'))).not.toContain(
+      '--woodfish-background-image'
+    );
+    const stickyStart = css.indexOf(':has(> [data-code-block-banner])');
+    expect(css.slice(stickyStart, css.indexOf('}', stickyStart))).not.toContain(
+      '--woodfish-background-image'
+    );
     expect(css.startsWith('@media not (prefers-reduced-transparency: reduce)')).toBe(true);
 
     const gradientView = composeDshCoreView(
@@ -393,7 +409,13 @@ describe('core CSS', () => {
     expect(perfView.squircleCorners.enabled).toBe(true);
     expect(perfView.background.enabled).toBe(false);
     expect(perfView.codeGlow.enabled).toBe(false);
-    expect(buildPerformanceCss('performance')).toContain('contain: layout style;');
+    const perfCss = buildPerformanceCss('performance');
+    expect(perfCss).toContain(':root[data-woodfish-perf="performance"]');
+    expect(perfCss).toContain('box-shadow: none !important;');
     expect(buildPerformanceCss('standard')).toBe('');
+
+    // CSS containment invariant: scroll containers and session rows must never become fixed containing blocks.
+    const combinedDshCss = [...Object.values(buildDshCss(perfView)), perfCss].join('\n');
+    expect(combinedDshCss).not.toMatch(/\bcontain\s*:[^;{}]*\b(?:layout|paint|strict|content)\b/i);
   });
 });

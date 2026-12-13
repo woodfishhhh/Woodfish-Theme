@@ -1,6 +1,6 @@
 <scheme name="Woodfish Gemini Dark" version="142" parent_scheme="Darcula">
   <colors>
-    <option name="CARET_ROW_COLOR" value="1E1F20"/>
+    <option name="CARET_ROW_COLOR" value="25272A"/>
     <option name="SELECTION_BACKGROUND" value="2B3B59"/>
     <option name="CARET_COLOR" value="C58AF9"/>
     <option name="LINE_NUMBERS_COLOR" value="9AA0A6"/>

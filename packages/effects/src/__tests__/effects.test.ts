@@ -407,7 +407,7 @@ describe('the shipped effects', () => {
       },
     });
     expect(ringCss).not.toContain('filter: blur(');
-    expect(ringCss).toContain('contain: layout style;');
+    expect(ringCss).not.toMatch(/\bcontain\s*:[^;{}]*\b(?:layout|paint|strict|content)\b/i);
     expect(ringCss).toContain('radial-gradient(');
     expect(ringCss).toContain(':root[data-woodfish-perf="performance"]');
 
@@ -432,15 +432,27 @@ describe('the shipped effects', () => {
     expect(headingsCss).toContain(':root[data-woodfish-perf="performance"]');
     expect(headingsCss).toContain('-webkit-text-fill-color: currentColor !important;');
 
+    const dshActiveTab =
+      '[data-conversation-tabs] [role="tab"][aria-selected="true"], [data-dockkit-strip] [role="tab"][aria-selected="true"]';
     let accentCss = '';
     accent({
+      host: 'dsh',
       params: { composerGlow: true, sendButton: true, tabBar: true, glow: 1 },
-      selectors: { composerSurface: '.comp', composerPrimaryButton: '.send', activeTab: '.tab' },
+      selectors: {
+        composerSurface: '.comp',
+        composerPrimaryButton: '.send-a, .send-b',
+        activeTab: dshActiveTab,
+      },
       style: (value: string) => {
         accentCss = value;
       },
     });
-    expect(accentCss).toContain(':root[data-woodfish-perf="performance"]');
+    expect(accentCss).toContain(`:is(${dshActiveTab})::after {`);
+    expect(accentCss).toContain(`:root[data-woodfish-paused] :is(${dshActiveTab})::after {`);
+    expect(accentCss).toContain(
+      `:root[data-woodfish-perf="performance"] :is(${dshActiveTab})::after,`
+    );
+    expect(accentCss).toContain(`:root[data-woodfish-perf="performance"] :is(.send-a, .send-b) {`);
     expect(accentCss).not.toContain('34px');
 
     let glassCss = '';
@@ -454,7 +466,7 @@ describe('the shipped effects', () => {
         noise: 0,
         borderRadius: 0,
         animations: true,
-        reveal: false,
+        reveal: true,
       },
       selectors: { floatingLayer: '.menu', composerMenuHeader: '.hdr', revealTarget: '.item' },
       lib: {
@@ -469,5 +481,47 @@ describe('the shipped effects', () => {
     });
     expect(glassCss).toContain(':root[data-woodfish-perf="performance"]');
     expect(glassCss).toContain('backdrop-filter: none !important;');
+    expect(glassCss).toContain(
+      ':root[data-woodfish-perf="performance"] [data-woodfish-reveal="true"],'
+    );
+
+    let dshGlassCss = '';
+    glass({
+      host: 'dsh',
+      params: {
+        mode: 'blur',
+        opacity: 0.4,
+        blur: 24,
+        saturate: 150,
+        noise: 0,
+        borderRadius: 12,
+        animations: true,
+        reveal: true,
+      },
+      selectors: {
+        floatingLayer: '[data-menu-material], [role="menu"]',
+        composerMenuHeader: '.hdr',
+        revealTarget: '.item',
+      },
+      lib: {
+        acrylicFilterId: 'wf',
+        noiseDataUri: () => 'none',
+        startReveal: () => () => undefined,
+        mountAcrylicFilter: () => () => undefined,
+      },
+      style: (value: string) => {
+        dshGlassCss = value;
+      },
+    });
+    expect(dshGlassCss).toContain(':root:root[data-woodfish-perf="performance"] body {');
+    expect(dshGlassCss).toContain('--dsw-menu-surface-fill: var(--dsw-alias-bg-layer-2);');
+    expect(dshGlassCss).toContain('--dsw-menu-backdrop-filter: none;');
+    expect(dshGlassCss).toContain(
+      ':root[data-woodfish-perf="performance"] :where([data-menu-material], [role="menu"]),'
+    );
+    expect(dshGlassCss).toContain(
+      ':root[data-woodfish-perf="performance"] [data-woodfish-reveal="true"],'
+    );
+    expect(dshGlassCss).toContain('corner-shape: var(--squircle-shape, round) !important;');
   });
 });

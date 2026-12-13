@@ -553,7 +553,7 @@ function renderTerminalStage(root: HTMLElement, summary: ActiveThemeSummary): Re
       <span style="color:${a[4]}">drwxr-xr-x</span>
       <span style="color:${a[3]}">4.0 KB</span>
       <span style="color:${a[6]}">theme-core/</span>
-      <span style="color:${palette.ui.fgMuted}">OKLCH math &amp; 15 palettes</span>
+      <span style="color:${palette.ui.fgMuted}">OKLCH math &amp; 17 palettes</span>
       <span style="color:${a[4]}">drwxr-xr-x</span>
       <span style="color:${a[3]}">4.0 KB</span>
       <span style="color:${a[6]}">renderer-runtime/</span>

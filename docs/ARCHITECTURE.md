@@ -51,8 +51,8 @@ theme-core  ←  renderer-runtime  ←  chatgpt-app  ←  cli
 | `color/` | CSS 颜色解析与校验、sRGB ↔ OKLCH、色域映射、WCAG 对比度 |
 | `gradient/` | 文字渐变：先查当前主题的特调表（`presets.ts`），查不到再按特调的规律推导（`tokenGradient.ts`），并保证每个色标在背景上不比原色难读；发光色（浅色背景上用同色相的亮色）；按调色板或强调色选取锚定色相 |
 | `effects/` | 渐变、发光、光标、毛玻璃、系统窗口材质、窗口背景的可调参数：默认值、取值范围、归一化；用户 CSS 与色标的安全过滤；背景图片按文件头校验（JPG / PNG / WebP 与尺寸，`backgroundImage.ts`）；效果插件的 `effect.json` 校验与参数值归一化（`plugins.ts`：数字夹到范围、颜色和选项校验、不认识的键丢弃、参数转成 `--woodfish-<效果>-<参数>` CSS 变量） |
-| `palettes/gradientPresets.ts` | 5 套内置主题的特调渐变表，按 token 颜色查。Woodfish Dark 是 5.x 手写的 Bearded 特调原样保留，其余四套按同一手法调出 |
-| `palettes/` | Woodfish 原创调色板（Light / Black / Neon）及可读性校验；从 VS Code 主题移植的调色板（`ported.ts`，由 `apps/vscode-extension/scripts/port-palettes.js` 生成）：Woodfish Dark、Dracula，以及原样收录的 10 套热门 MIT 主题 |
+| `palettes/gradientPresets.ts` | 7 套内置主题的特调渐变表，按 token 颜色查。Woodfish Dark 是 5.x 手写的 Bearded 特调原样保留，其余六套按同一手法调出 |
+| `palettes/` | Woodfish 原创调色板（Light / Black / Neon / Gemini Dark / Gemini Light）及可读性校验；从 VS Code 主题移植的调色板（`ported.ts`，由 `apps/vscode-extension/scripts/port-palettes.js` 生成）：Woodfish Dark、Dracula，以及原样收录的 10 套热门 MIT 主题 |
 
 ### `@woodfish/renderer-runtime`
 
@@ -91,7 +91,7 @@ VS Code 的渲染端脚本改为调用这个包后，与冻结的 7.0.0 构建�
 | `settings` | 设置、效果覆写与持久化配置的类型及归一化。主题按 `WOODFISH_PALETTES` 通用遍历，theme-core 新增主题无需改动 |
 | `css/` | `--dsw-alias-*` / `--dsw-specific-*` 全量配色覆盖与表面侵入式样式、`--shiki-token-*` 语法色、代码与 Diff 渐变/发光、参数化苹果圆角、窗口背景与静态模糊副本 |
 | `host/` | Cordis 宿主插件：扁平 `.volatile()` 配置 schema、`webserver/index-inject` 首屏注入、`/api/woodfish-backgrounds` 自定义背景图校验与 `$DSH_HOME/woodfish/backgrounds/` 持久化 |
-| `client/` | React 客户端插件：注册原生 `settings.section`（「Woodfish」专属设置页签）与 `plugins.bundle.config` 入口，动态渲染全部 12 项效果的 73 个可调参数控件、15 套主题预览卡、背景图上传与 `user.css` 编辑器，并同步 `ctx.theme` |
+| `client/` | React 客户端插件：注册原生 `settings.section`（「Woodfish」专属设置页签）与 `plugins.bundle.config` 入口，动态渲染全部 12 项效果的 73 个可调参数控件、17 套主题预览卡、背景图上传与 `user.css` 编辑器，并同步 `ctx.theme` |
 | `renderer/` | `startDshOverlay`：接入 `renderer-runtime` 效果宿主与 `startNativeCorners()`（动态镜像 dsh 与内置插件样式表的硬编码圆角），支持实时参数预览与无残留释放 |
 
 ### `@woodfish/effects` 与效果插件

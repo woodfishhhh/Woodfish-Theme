@@ -355,7 +355,7 @@
             "minimum": 0,
             "maximum": 180,
             "scope": "application",
-            "markdownDescription": "渐变从文字原色出发，沿色环转多少度到终点，数值越大首尾颜色差别越大。Woodfish 自带的 5 套主题用特调渐变，这一项只影响其他主题和特调表里没有的颜色。默认 `32`，范围 `0`–`180`。",
+            "markdownDescription": "渐变从文字原色出发，沿色环转多少度到终点，数值越大首尾颜色差别越大。Woodfish 自带的 7 套主题用特调渐变，这一项只影响其他主题和特调表里没有的颜色。默认 `32`，范围 `0`–`180`。",
             "order": 0
           },
           "woodfishTheme.overlay.lightnessDelta": {

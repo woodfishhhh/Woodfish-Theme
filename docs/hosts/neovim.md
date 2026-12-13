@@ -1,4 +1,4 @@
-# Neovim：15 套配色
+# Neovim：17 套配色
 
 [安装说明](../../apps/neovim/README.md) · [生成器](../../apps/neovim/scripts/generate.mjs) · 分发仓库 [woodfishhhh/woodfish.nvim](https://github.com/woodfishhhh/woodfish.nvim)
 
@@ -20,7 +20,7 @@
 | 命令 | 作用 |
 |---|---|
 | `pnpm nvim:generate` / `nvim:check` | 生成 / 检查生成物。只需 Node；检查也会发现样例改了但捕获没重录 |
-| `pnpm nvim:smoke` | 15 套逐一在无头 Neovim 里加载，检查高亮组、终端色、lualine 主题和 `transparent` |
+| `pnpm nvim:smoke` | 17 套逐一在无头 Neovim 里加载，检查高亮组、终端色、lualine 主题和 `transparent` |
 | `pnpm nvim:capture` | 重录捕获。需要 Neovim 0.11+、git 和 C 编译器；解析器与 queries 按 `scripts/treesitter-sources.json` 的版本固定，构建到 `%TEMP%/wf-neovim/ts`，重建结果逐字相同 |
 | `pnpm nvim:compare` | 对比 Neovim（`:TOhtml`）和 Shiki，写出每套主题的并排图与 `report.md`（默认 `%TEMP%/wf-neovim`）。报告记录它跑在哪个提交、工作树是否干净 |
 | `pnpm nvim:sync -- <woodfish.nvim 检出>` | 把 `colors/` 和 `lua/` 整个替换进分发仓库 |

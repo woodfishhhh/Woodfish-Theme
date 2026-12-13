@@ -207,9 +207,10 @@ describe('settings panel', () => {
     expect(overlay.settings().fontPreset).toBe('gemini');
     expect(overlay.settings().performanceMode).toBe('performance');
     expect(document.documentElement.dataset.woodfishPerf).toBe('performance');
-    expect(document.getElementById('woodfish-codex-performance')?.textContent).toContain(
-      'contain: layout style;'
-    );
+    const perfSheet = document.getElementById('woodfish-codex-performance')?.textContent ?? '';
+    expect(perfSheet).toContain(':root[data-woodfish-perf="performance"]');
+    expect(perfSheet).toContain('box-shadow: none !important;');
+    expect(perfSheet).not.toMatch(/\bcontain\s*:[^;{}]*\b(?:layout|paint|strict|content)\b/i);
     settle();
     expect(saves).toEqual([{ fontPreset: 'gemini', performanceMode: 'performance' }]);
     overlay.dispose();

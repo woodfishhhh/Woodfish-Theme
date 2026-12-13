@@ -111,7 +111,6 @@ export function buildBackgroundCss(settings: CodexCoreView): string {
       ].join(',\n'),
       ['  background-color: transparent !important;']
     ),
-    rule(selectorOf('timeline'), ['  contain: layout style;']),
     rule(
       selectorOf('sidebar'),
       buildBackgroundCopyDeclarations(background, {
@@ -131,9 +130,6 @@ export function buildBackgroundCss(settings: CodexCoreView): string {
       `  background: linear-gradient(to top, color-mix(in oklab, ${surface} 92%, transparent), transparent) !important;`,
     ]),
     rule(footer, [`  background: color-mix(in oklab, ${surface} 90%, transparent) !important;`]),
-    rule(`${dynamicBody} :is(${topFade}, ${footerFade})`, [
-      `  background: color-mix(in oklab, ${surface} 90%, transparent) !important;`,
-    ]),
     rule(`${dynamicBody} :is(${footer})`, ['  background: transparent !important;']),
     // Codex 26.1120+ paints a gradient (::before) and solid strip (::after) on the wrapper
     // around [data-thread-scroll-footer]; clear both so the window background shows through

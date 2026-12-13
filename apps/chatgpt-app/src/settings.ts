@@ -3,8 +3,10 @@ import {
   BackgroundParams,
   DEFAULT_CURSOR,
   EffectValues,
+  FONT_PRESET_IDS,
   FontPresetId,
   GlowParams,
+  PERFORMANCE_MODES,
   PerformanceMode,
   TextGradientParams,
   WOODFISH_PALETTES,
@@ -231,10 +233,18 @@ export function applyCodexSettingsPatch(settings: CodexSettings, patch: unknown)
       next.palette[mode] = paletteFor(mode, palette[mode]) ?? next.palette[mode];
   }
   const fontPreset = (patch as Loose).fontPreset;
-  if (fontPreset !== undefined) next.fontPreset = normalizeFontPreset(fontPreset);
+  if (
+    typeof fontPreset === 'string' &&
+    (FONT_PRESET_IDS as readonly string[]).includes(fontPreset)
+  ) {
+    next.fontPreset = fontPreset as FontPresetId;
+  }
   const performanceMode = (patch as Loose).performanceMode;
-  if (performanceMode !== undefined) {
-    next.performanceMode = normalizePerformanceMode(performanceMode);
+  if (
+    typeof performanceMode === 'string' &&
+    (PERFORMANCE_MODES as readonly string[]).includes(performanceMode)
+  ) {
+    next.performanceMode = performanceMode as PerformanceMode;
   }
   const image = (patch as Loose).backgroundImage;
   if (isCodexBackgroundId(image)) next.backgroundImage = image;

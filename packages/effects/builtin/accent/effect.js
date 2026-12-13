@@ -44,7 +44,8 @@ module.exports = function accent(ctx) {
 }`);
     }
     if (p.sendButton) {
-      parts.push(`${ctx.selectors.composerPrimaryButton} {
+      const btn = `:is(${ctx.selectors.composerPrimaryButton})`;
+      parts.push(`${btn} {
   background-image: linear-gradient(
     135deg,
     var(--woodfish-accent),
@@ -52,16 +53,17 @@ module.exports = function accent(ctx) {
   ) !important;
   box-shadow: 0 0 ${Math.round(10 * p.glow)}px -3px color-mix(in oklab, var(--woodfish-accent) 65%, transparent) !important;
 }
-:root[data-woodfish-perf="performance"] ${ctx.selectors.composerPrimaryButton} {
+:root[data-woodfish-perf="performance"] ${btn} {
   box-shadow: none !important;
 }`);
     }
     if (p.tabBar) {
+      const tab = `:is(${ctx.selectors.activeTab})::after`;
       parts.push(`@keyframes woodfish-accent-tab-drift {
   from { background-position: 0% 50%; }
   to { background-position: 100% 50%; }
 }
-${ctx.selectors.activeTab}::after {
+${tab} {
   content: "";
   position: absolute;
   left: 22%;
@@ -77,16 +79,16 @@ ${ctx.selectors.activeTab}::after {
   animation: woodfish-accent-tab-drift 6s ease-in-out infinite alternate;
   pointer-events: none;
 }
-:root[data-woodfish-paused] ${ctx.selectors.activeTab}::after {
+:root[data-woodfish-paused] ${tab} {
   animation-play-state: paused;
 }
-:root[data-woodfish-perf="performance"] ${ctx.selectors.activeTab}::after,
-:root[data-reduced-motion="true"] ${ctx.selectors.activeTab}::after {
+:root[data-woodfish-perf="performance"] ${tab},
+:root[data-reduced-motion="true"] ${tab} {
   animation: none;
   background-size: 100% 100%;
 }
 @media (prefers-reduced-motion: reduce) {
-  ${ctx.selectors.activeTab}::after { animation: none; background-size: 100% 100%; }
+  ${tab} { animation: none; background-size: 100% 100%; }
 }`);
     }
     ctx.style(parts.join('\n\n'));

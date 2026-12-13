@@ -37,7 +37,7 @@
    - 你不在 Codex 里（Claude Code、终端里的 Codex CLI、Cursor 等）：运行 woodfish codex launch; "退出码 $LASTEXITCODE"。Codex 没在运行时，它会直接带效果启动 Codex。退出码 4 表示要重启正在运行的 Codex：先问我现在能不能重启（会结束 Codex 的全部进程，正在运行的任务可能被中断），我同意后运行 woodfish codex launch --yes。
 6. 验证：运行 woodfish codex status，应该看到“自动恢复：已开启”和“注入：监视进程 … 运行中”。自动恢复没开就回到第 4 步；注入没在运行就回到第 5 步。
 7. 最后告诉我：
-   - 换主题、开关效果：Codex 的 设置 → 外观 → Woodfish 外观。15 套主题点一下就换，每个效果一个开关，「参数」里有它的全部滑块和取色。
+   - 换主题、开关效果：Codex 的 设置 → 外观 → Woodfish 外观。17 套主题点一下就换，每个效果一个开关，「参数」里有它的全部滑块和取色。
    - 改效果的样子：直接对 AI 说，例如“把打字粒子改成金色，效果文件夹在 %APPDATA%\Woodfish\effects”。文件夹里的 AGENTS.md 是写给 AI 的说明。
    - 停用：woodfish codex autostart off，再 woodfish codex stop-inject。全部撤销：woodfish codex uninstall（加 --keep-settings 保留主题和效果文件夹）。之后重启一次 Codex，调试端口就关了。走 VS Code 装的，也可以在 VS Code 命令面板运行「为 Codex 停用 Woodfish」「从 Codex 卸载 Woodfish」。
    - 我原来的 Codex 快捷方式没有被改动。用它打开 Codex 时，Woodfish 会在窗口出现之前带效果重启它一次，所以窗口晚几秒出现。想省掉这几秒，可以运行 woodfish codex shortcut，在开始菜单另加一个直接带效果启动的“Woodfish Codex”。
@@ -86,7 +86,7 @@ Run every command in PowerShell and start each one with if ($ExecutionContext.Se
    - You do not run inside Codex (Claude Code, the Codex CLI in a terminal, Cursor and so on): run woodfish codex launch; "exit code $LASTEXITCODE". If Codex is not running, it starts Codex with the effects. Exit code 4 means the running Codex has to be restarted: first ask me whether that is fine now (it ends every Codex process, and running tasks may be interrupted); after I agree, run woodfish codex launch --yes.
 6. Verify: run woodfish codex status; it should show 自动恢复：已开启 (autostart on) and 注入：监视进程 … 运行中 (injection running). If autostart is off, go back to step 4; if the injection is not running, go back to step 5.
 7. Finally tell me:
-   - Themes and effect switches: Codex Settings → Appearance → Woodfish 外观. Click any of the 15 themes; every effect has a switch, and 参数 (parameters) holds all its sliders and color pickers.
+   - Themes and effect switches: Codex Settings → Appearance → Woodfish 外观. Click any of the 17 themes; every effect has a switch, and 参数 (parameters) holds all its sliders and color pickers.
    - Changing how an effect looks: just tell an AI, such as "make the typing particles gold; the effects folder is %APPDATA%\Woodfish\effects". The folder's AGENTS.md is written for AIs.
    - To turn it off: woodfish codex autostart off, then woodfish codex stop-inject. To undo everything: woodfish codex uninstall (add --keep-settings to keep themes and the effects folder). Restart Codex once afterwards to close the debugging port. With the VS Code route, the command palette has 「为 Codex 停用 Woodfish」 (turn off) and 「从 Codex 卸载 Woodfish」 (uninstall) as well.
    - My own Codex shortcuts are unchanged. When I open Codex from them, Woodfish restarts it with the effects before its window appears, so the window shows up a few seconds later. To skip that, woodfish codex shortcut adds a separate Start menu entry "Woodfish Codex" that starts it with the effects directly.

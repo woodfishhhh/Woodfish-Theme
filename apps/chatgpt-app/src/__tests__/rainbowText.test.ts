@@ -927,4 +927,70 @@ describe('rainbow-text emoji highlight preservation', () => {
     expect(docRemove.mock.calls.length).toBe(docAdd.mock.calls.length);
     expect(winRemove.mock.calls.length).toBe(winAdd.mock.calls.length);
   });
+
+  it('cleanly clears and restores emoji highlights across performance mode on -> off roundtrips and scope switches', async () => {
+    document.body.innerHTML = `
+      <main id="timeline" data-app-action-timeline-scroll>
+        <div id="reply" data-markdown-text-style="assistant-message">
+          <h2>🚀 标题</h2>
+          <p>😂 正文段落 🎉</p>
+        </div>
+      </main>
+    `;
+    setElementRect(document.getElementById('reply')!, makeRect(100, 120));
+
+    const harness = makeContext({
+      params: { colors: 'theme', strength: 42, angle: 135, scope: 'all' },
+    });
+    const instance = rainbowText(harness.ctx);
+    jest.advanceTimersByTime(50);
+
+    const hl = highlightsMap.get('woodfish-rainbow-emoji')!;
+    expect(rangeTexts(hl)).toEqual(['🚀', '😂', '🎉']);
+
+    // 1) Enter performance mode via data-woodfish-perf + theme change (Codex/dsh path).
+    document.documentElement.setAttribute('data-woodfish-perf', 'performance');
+    harness.emitTheme();
+    await Promise.resolve();
+    jest.advanceTimersByTime(50);
+    expect(hl.size).toBe(0);
+
+    // Additional scan while in performance mode stays empty.
+    harness.emitStreamEnd();
+    jest.advanceTimersByTime(50);
+    expect(hl.size).toBe(0);
+
+    // 2) Exit performance mode -> cached text nodes must NOT block restoring emoji highlights.
+    document.documentElement.removeAttribute('data-woodfish-perf');
+    harness.emitTheme();
+    await Promise.resolve();
+    jest.advanceTimersByTime(50);
+    expect(rangeTexts(hl)).toEqual(['🚀', '😂', '🎉']);
+
+    // 3) Direct attribute toggle without calling emitTheme (MutationObserver path).
+    document.documentElement.setAttribute('data-woodfish-perf', 'performance');
+    await Promise.resolve();
+    jest.advanceTimersByTime(50);
+    expect(hl.size).toBe(0);
+
+    document.documentElement.removeAttribute('data-woodfish-perf');
+    await Promise.resolve();
+    jest.advanceTimersByTime(50);
+    expect(rangeTexts(hl)).toEqual(['🚀', '😂', '🎉']);
+
+    // 4) Scope switch all -> headings -> all via update() evicts paragraph emojis and restores cleanly.
+    (harness.ctx.params as Record<string, unknown>).scope = 'headings';
+    instance.update?.();
+    jest.advanceTimersByTime(50);
+    expect(rangeTexts(hl)).toEqual(['🚀']);
+
+    (harness.ctx.params as Record<string, unknown>).scope = 'all';
+    instance.update?.();
+    jest.advanceTimersByTime(50);
+    expect(rangeTexts(hl)).toEqual(['🚀', '😂', '🎉']);
+
+    instance.dispose?.();
+    harness.cleanupListeners();
+    document.documentElement.removeAttribute('data-woodfish-perf');
+  });
 });

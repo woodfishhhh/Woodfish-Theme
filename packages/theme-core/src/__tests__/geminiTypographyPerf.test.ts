@@ -31,6 +31,7 @@ describe('Gemini palettes', () => {
       bg: '#131314',
       bgAlt: '#1E1F20',
       bgWidget: '#282A2C',
+      lineHighlight: '#25272A',
       accent: '#8AB4F8',
       accent2: '#C58AF9',
     });
@@ -38,9 +39,12 @@ describe('Gemini palettes', () => {
       bg: '#FFFFFF',
       bgAlt: '#F0F4F9',
       bgDeep: '#E9EEF6',
+      lineHighlight: '#E4ECF7',
       accent: '#0B57D0',
       accent2: '#7B42BC',
     });
+    expect(dark!.ui.lineHighlight).not.toBe(dark!.ui.bgAlt);
+    expect(light!.ui.lineHighlight).not.toBe(light!.ui.bgAlt);
 
     expect(validatePalette(dark!)).toEqual([]);
     expect(validatePalette(light!)).toEqual([]);

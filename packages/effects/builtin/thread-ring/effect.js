@@ -66,7 +66,6 @@ ${lit} {
   --woodfish-ring: ${ring};
   position: relative;
   isolation: isolate;
-  contain: layout style;
   border: ${p.border}px solid transparent !important;
   background: var(--woodfish-ring) border-box !important;
   animation: woodfish-ring-flow ${p.turnSeconds}s linear infinite;

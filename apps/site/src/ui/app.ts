@@ -1060,7 +1060,7 @@ export class WoodfishLabApp {
       shell.appendChild(hero);
     }
 
-    // Theme Palette Rail (15 built-in + Custom)
+    // Theme Palette Rail (17 built-in + Custom)
     const rail = document.createElement('section');
     rail.className = 'theme-rail';
     this.themeChipsRootEl = rail;

@@ -142,12 +142,21 @@ describe('buildBackgroundCss', () => {
     );
     expect(css).toContain('--composer-layout-surface-backdrop-filter: none !important;');
     expect(css).not.toContain('background-attachment: fixed');
-    expect(css).toContain('[data-app-action-timeline-scroll] {\n  contain: layout style;\n}');
+    expect(css).not.toMatch(
+      /\[data-app-action-timeline-scroll\][^{]*\{[^}]*\bcontain\s*:[^;}]*\b(?:layout|paint|strict|content)\b/i
+    );
     expect(css).toContain(
       'linear-gradient(to bottom, color-mix(in oklab, var(--woodfish-codex-surface) 92%, transparent), transparent)'
     );
     expect(css).toContain(
       'linear-gradient(to top, color-mix(in oklab, var(--woodfish-codex-surface) 92%, transparent), transparent)'
+    );
+    // Video / scene wallpapers must keep the smooth topFade & footerFade gradients instead of solid bars.
+    expect(css).not.toMatch(
+      /woodfish-codex-background-video[^{]*\[data-app-shell-main-surface\][^{]*\{/
+    );
+    expect(css).not.toMatch(
+      /woodfish-codex-workshop-scene[^{]*\.from-surface\.pointer-events-none/
     );
     // No live backdrop filter anywhere: it is recomputed every frame while a reply streams.
     expect(css).not.toContain('backdrop-filter: blur');

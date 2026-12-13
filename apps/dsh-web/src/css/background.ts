@@ -42,7 +42,9 @@ const STICKY_BANDS = [
  * Full-window background in dsh: one fixed layer under the whole page (`body::before`),
  * main frames and panels punched transparent so it shows through, sidebar and composer
  * frosted with a static pre-blurred copy (never a live `backdrop-filter` over streaming
- * areas), and sticky strips painted with aligned copies so scrolling content hides cleanly.
+ * areas), and sticky strips / composer seat fade painted with lightweight translucent theme
+ * veils so scrolling content hides cleanly without `background-attachment: scroll` image seams
+ * or `mask-image` compositing overhead.
  */
 export function buildBackgroundCss(view: DshCoreView): string {
   const background = view.background;
@@ -79,11 +81,11 @@ export function buildBackgroundCss(view: DshCoreView): string {
         tint: `var(${SIDEBAR})`,
       })
     ),
-    rule(
-      STICKY_BANDS,
-      buildBackgroundCopyDeclarations(background, { base: surface, ...(image ? { image } : {}) })
-    ),
-    // dsh fades the bar under the composer in over 36px; the copy fades in the same way.
+    rule(STICKY_BANDS, [
+      `  background: color-mix(in oklab, ${surface} 92%, transparent) !important;`,
+    ]),
+    // dsh fades the bar under the composer in over 36px; paint a translucent theme gradient
+    // directly instead of an unblurred wallpaper copy + mask-image.
     rule(selectorOf('composerSeat'), ['  background: none !important;']),
     rule(`${selectorOf('composerSeat')}::before`, [
       '  content: "";',
@@ -91,11 +93,7 @@ export function buildBackgroundCss(view: DshCoreView): string {
       '  inset: 0;',
       '  z-index: -1;',
       '  pointer-events: none;',
-      ...buildBackgroundCopyDeclarations(background, {
-        base: surface,
-        ...(image ? { image } : {}),
-      }),
-      '  mask-image: linear-gradient(to bottom, transparent, #000 36px);',
+      `  background: linear-gradient(to bottom, transparent, color-mix(in oklab, ${surface} 92%, transparent) 36px) !important;`,
     ]),
     rule(
       selectorOf('composer'),
