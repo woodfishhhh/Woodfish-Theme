@@ -124,4 +124,22 @@ class InputMotionTest {
         assertFalse(motion.active());
         assertFalse(painted(motion));
     }
+
+    @Test void neovideTrailSuppressesSharedRibbonTrailWhileKeepingParticles() {
+        var config = new WoodfishState();
+        config.options.put("caretTrail.enabled", "true");
+        config.options.put("typingParticles.enabled", "true");
+        config.neovideCursor.enabled = true;
+        var motion = new InputMotion(EffectSettings.from(config, 1), Color.CYAN, true);
+        motion.event("caret", 1, 12, 24, 18, 6, 1000);
+        motion.tick(1000, 16);
+        motion.event("caret", 1, 55, 24, 18, 6, 1016);
+        motion.tick(1016, 16);
+        assertFalse(motion.active(), "开启 Neovide 拖尾时应自动暂停旧丝带拖尾");
+        assertFalse(painted(motion));
+
+        motion.event("insert", 1, 30, 30, 18, 2, 1032);
+        motion.tick(1048, 16);
+        assertTrue(painted(motion), "打字粒子应继续正常工作");
+    }
 }

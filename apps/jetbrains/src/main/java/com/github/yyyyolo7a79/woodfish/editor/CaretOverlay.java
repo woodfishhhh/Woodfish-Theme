@@ -79,8 +79,10 @@ final class CaretOverlay extends AbstractPainter {
 
     private boolean cursor() { return settings.overlayEnabled() && settings.on("cursor.enabled"); }
 
+    private boolean ribbonTrail() { return settings.on("caretTrail.enabled") && !settings.neovideTrailActive(); }
+
     private boolean inputEffects() {
-        return settings.on("effects.enabled") && (settings.on("caretTrail.enabled") || settings.on("typingParticles.enabled"));
+        return settings.on("effects.enabled") && (ribbonTrail() || settings.on("typingParticles.enabled"));
     }
 
     void inserted() {

@@ -36,6 +36,7 @@ public final class WoodfishState {
     public double glowIntensity = DEFAULT_GLOW_INTENSITY;
     public Map<String, String> options = new LinkedHashMap<>();
     public List<CustomPreset> customPresets = new ArrayList<>();
+    public NeovideCursorState neovideCursor = new NeovideCursorState();
     public boolean welcomeShown = false;
 
     public static final class CustomPreset {
@@ -131,6 +132,7 @@ public final class WoodfishState {
         s.glowEnabled = glowEnabled;
         s.glowIntensity = glowIntensity;
         s.options = NativeOptions.normalize(options);
+        s.neovideCursor = neovideCursor == null ? new NeovideCursorState() : neovideCursor.copy();
         s.welcomeShown = welcomeShown;
         if (customPresets != null) {
             for (CustomPreset p : customPresets) {
@@ -147,6 +149,7 @@ public final class WoodfishState {
 
     public WoodfishState normalize() {
         options = NativeOptions.normalize(options);
+        neovideCursor = (neovideCursor == null ? new NeovideCursorState() : neovideCursor).normalize();
         hueShift = clamp(hueShift, HUE_SHIFT_MIN, HUE_SHIFT_MAX, DEFAULT_HUE_SHIFT);
         lightnessDelta = clamp(lightnessDelta, LIGHTNESS_DELTA_MIN, LIGHTNESS_DELTA_MAX, DEFAULT_LIGHTNESS_DELTA);
         neutralChroma = clamp(neutralChroma, NEUTRAL_CHROMA_MIN, NEUTRAL_CHROMA_MAX, DEFAULT_NEUTRAL_CHROMA);
@@ -185,6 +188,7 @@ public final class WoodfishState {
         glowEnabled = d.glowEnabled;
         glowIntensity = d.glowIntensity;
         options.clear();
+        neovideCursor = new NeovideCursorState();
     }
 
     private static double clamp(double v, double min, double max, double fallback) {
@@ -198,11 +202,13 @@ public final class WoodfishState {
                 && Double.compare(angle, s.angle) == 0 && syntaxGradientEnabled == s.syntaxGradientEnabled
                 && cjkGradientEnabled == s.cjkGradientEnabled && migrationVersion == s.migrationVersion
                 && glowEnabled == s.glowEnabled && Double.compare(glowIntensity, s.glowIntensity) == 0
-                && welcomeShown == s.welcomeShown && Objects.equals(customPresets, s.customPresets);
+                && welcomeShown == s.welcomeShown && Objects.equals(customPresets, s.customPresets)
+                && Objects.equals(neovideCursor, s.neovideCursor);
     }
 
     @Override public int hashCode() {
         return Objects.hash(options, overlayEnabled, hueShift, lightnessDelta, neutralChroma, angle,
-                syntaxGradientEnabled, cjkGradientEnabled, migrationVersion, glowEnabled, glowIntensity, welcomeShown, customPresets);
+                syntaxGradientEnabled, cjkGradientEnabled, migrationVersion, glowEnabled, glowIntensity,
+                welcomeShown, customPresets, neovideCursor);
     }
 }

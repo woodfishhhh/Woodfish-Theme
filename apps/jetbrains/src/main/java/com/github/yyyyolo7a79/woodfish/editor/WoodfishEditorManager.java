@@ -1,6 +1,7 @@
 package com.github.yyyyolo7a79.woodfish.editor;
 
 import com.github.yyyyolo7a79.woodfish.WoodfishPluginDisposable;
+import com.github.yyyyolo7a79.woodfish.cursor.NeovideCaretManager;
 import com.github.yyyyolo7a79.woodfish.settings.*;
 import com.github.yyyyolo7a79.woodfish.ui.ThemeAppearance;
 import com.intellij.ide.ui.*;
@@ -142,6 +143,7 @@ public final class WoodfishEditorManager implements EditorFactoryListener {
     public void editorReleased(@NotNull EditorFactoryEvent event) {
         SyntaxEffects effects = INSTALLED.remove(event.getEditor());
         if (effects != null) disposeQuietly(effects);
+        NeovideCaretManager.editorReleased(event.getEditor());
     }
 
     public static int installedCount() { return INSTALLED.size(); }
@@ -152,12 +154,14 @@ public final class WoodfishEditorManager implements EditorFactoryListener {
         initialScanDone = false;
         INSTALLED.values().forEach(WoodfishEditorManager::disposeQuietly);
         INSTALLED.clear();
+        NeovideCaretManager.disposeAll();
         EditorBackdrop.clearCache();
         if (APPEARANCE.restore()) LafManager.getInstance().repaintUI();
     }
 
     private static void install(Editor editor, EffectSettings settings) {
         if (!(editor instanceof EditorEx ex) || INSTALLED.containsKey(editor) || !isEligible(ex)) return;
+        NeovideCaretManager.editorCreated(ex, settings.neovideCursor());
         try { INSTALLED.put(editor, SyntaxEffects.install(ex, settings)); }
         catch (Throwable t) { LOG.warn("woodfish: 挂载编辑器失败", t); }
     }
@@ -197,10 +201,12 @@ public final class WoodfishEditorManager implements EditorFactoryListener {
     private static void applySettingsSnapshot(EffectSettings settings) {
         syncAppearance(settings);
         forEachLiveEditor(effects -> effects.settingsChanged(settings));
+        NeovideCaretManager.applySettings(settings.neovideCursor());
     }
 
     private static void applySchemeChange() {
         forEachLiveEditor(SyntaxEffects::schemeChanged);
+        NeovideCaretManager.schemeChanged();
     }
 
     private static void forEachLiveEditor(Consumer<SyntaxEffects> action) {

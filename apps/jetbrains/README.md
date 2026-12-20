@@ -10,6 +10,7 @@ Choose one of 17 coordinated editor and UI themes in **Settings → Appearance &
 | Text glow | Modern mode layers halos underneath glyphs. Light backgrounds use a bright tint. Classic (5.x) uses bold text and a wider halo. |
 | Caret | Set the rainbow stops, animation period, radius, glow opacity and blur. The overlay follows the native caret. |
 | Caret trail and typing particles | Enable either effect independently. The same built-in modules drive Java2D paths in the editor and canvas paths in VS Code. Both are off by default. |
+| Neovide caret trail | Off by default; configured in **Settings → Tools → Woodfish Theme → Neovide Caret Trail** with live preview. Supports spring-stretch and afterimage models, theme accent color sync, layered glow and per-editor native caret hiding. Enabling it automatically pauses the ribbon trail above while keeping typing particles. |
 | Background | Enable Clouds or choose a local JPEG, PNG or WebP. The image covers the editor viewport. Adjust opacity, blur and theme tint. |
 | Rounded controls and popups | Apple-style corners are on by default. The switch restores the current look and feel's arc values when turned off. Popup tint and its opacity are separate controls. |
 | Presets | Apply Woodfish default, Soft, Neon, Classic (5.x), Frosted glass, Focus or Performance, or save up to 32 custom looks. |

@@ -110,6 +110,7 @@ public final class WoodfishSettings implements PersistentStateComponent<Woodfish
         dst.welcomeShown = src.welcomeShown;
         dst.customPresets = src.customPresets;
         dst.options = src.options;
+        dst.neovideCursor = src.neovideCursor == null ? new NeovideCursorState() : src.neovideCursor.copy();
     }
 
     private EffectSettings advance() { return effective = EffectSettings.from(state, ++version); }

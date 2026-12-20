@@ -52,6 +52,13 @@
                                  displayName="Woodfish Theme"
                                  instance="com.github.yyyyolo7a79.woodfish.ui.WoodfishConfigurable"/>
 
+        <!-- 子设置页：Settings | Tools | Woodfish Theme | Neovide Caret Trail -->
+        <applicationConfigurable parentId="com.github.yyyyolo7a79.woodfish.settings"
+                                 id="com.github.yyyyolo7a79.woodfish.cursorTrail"
+                                 key="configurable.neovideCursor.name"
+                                 bundle="messages.WoodfishBundle"
+                                 instance="com.github.yyyyolo7a79.woodfish.ui.NeovideCursorConfigurable"/>
+
         <!-- 状态栏：显示 on / off 与正在生效的效果层，点击打开功能菜单 -->
         <statusBarWidgetFactory id="com.github.yyyyolo7a79.woodfish.status"
                                 implementation="com.github.yyyyolo7a79.woodfish.ui.WoodfishStatusWidgetFactory"
@@ -72,6 +79,8 @@
                     class="com.github.yyyyolo7a79.woodfish.ui.actions.ToggleSyntaxGradientAction"/>
             <action id="Woodfish.ToggleGlow"
                     class="com.github.yyyyolo7a79.woodfish.ui.actions.ToggleGlowAction"/>
+            <action id="Woodfish.ToggleNeovideCursor"
+                    class="com.github.yyyyolo7a79.woodfish.ui.actions.ToggleNeovideCursorAction"/>
             <separator/>
             <action id="Woodfish.ApplyPreset"
                     class="com.github.yyyyolo7a79.woodfish.ui.actions.ApplyPresetAction"/>
@@ -80,6 +89,8 @@
             <separator/>
             <action id="Woodfish.OpenSettings"
                     class="com.github.yyyyolo7a79.woodfish.ui.actions.OpenSettingsAction"/>
+            <action id="Woodfish.OpenNeovideCursorSettings"
+                    class="com.github.yyyyolo7a79.woodfish.ui.actions.OpenNeovideCursorSettingsAction"/>
             <action id="Woodfish.CopyDiagnostics"
                     class="com.github.yyyyolo7a79.woodfish.ui.actions.CopyDiagnosticsAction"/>
         </group>
@@ -87,5 +98,9 @@
         <!-- 不进菜单：状态栏点击时弹出，也可用 Find Action（Ctrl+Shift+A）搜到 -->
         <action id="Woodfish.ShowFeatureMenu"
                 class="com.github.yyyyolo7a79.woodfish.ui.actions.ShowFeatureMenuAction"/>
+        <action id="Woodfish.ToggleNeovideTrailMode"
+                class="com.github.yyyyolo7a79.woodfish.ui.actions.ToggleNeovideTrailModeAction"/>
+        <action id="Woodfish.ToggleNeovideHideNativeCaret"
+                class="com.github.yyyyolo7a79.woodfish.ui.actions.ToggleNeovideHideNativeCaretAction"/>
     </actions>
 </idea-plugin>
