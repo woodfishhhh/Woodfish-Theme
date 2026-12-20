@@ -94,6 +94,7 @@ final class EffectPreview implements Disposable {
     private SyntaxEffects effects;
     private long version = VERSION_BASE;
     private boolean effectsFailed;
+    private volatile boolean disposed;
 
     EffectPreview() {
         Sample sample = pickSample();
@@ -147,18 +148,18 @@ final class EffectPreview implements Disposable {
     }
 
     private void schemeChanged() {
-        if (effects == null || effectsFailed || editor.isDisposed()) return;
-        Runnable task = () -> {
-            if (effects != null && !effectsFailed && !editor.isDisposed()) {
+        if (disposed || effects == null || effectsFailed || editor.isDisposed()) return;
+        var app = ApplicationManager.getApplication();
+        if (app == null || app.isDisposed()) return;
+        app.invokeLater(() -> {
+            if (!disposed && effects != null && !effectsFailed && !editor.isDisposed()) {
                 effects.schemeChanged();
             }
-        };
-        var app = ApplicationManager.getApplication();
-        if (app.isDispatchThread()) task.run();
-        else app.invokeLater(task, ModalityState.stateForComponent(component));
+        }, ModalityState.stateForComponent(component));
     }
 
     @Override public void dispose() {
+        disposed = true;
         try { if (effects != null) effects.dispose(); }
         catch (RuntimeException | LinkageError e) { LOG.warn("woodfish: 卸载预览效果失败", e); }
         finally {
