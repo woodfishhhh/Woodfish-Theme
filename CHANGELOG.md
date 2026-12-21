@@ -8,6 +8,15 @@
 > 从 4.x 开始，Woodfish Theme 进入 integrated runtime 时代，主路径是内置 workbench 注入。
 > 旧版本 (3.x 及更早) 的记录保留历史事实，其中出现的 Custom CSS / 外部 Loader 相关描述仅代表当时实现。
 
+## [8.7.1] - 2026-12-21
+
+### 修复 / Fixes
+
+- **修复 JetBrains IDE 冷启动 EDT 服务初始化重入死锁并补齐刷新卸载守卫（[#57](https://github.com/woodfishhhh/Woodfish-Theme/pull/57)，Refs [#55](https://github.com/woodfishhhh/Woodfish-Theme/issues/55)）**：
+  - **影响范围**：`v8.6.0` 与 `v8.7.0` 均受影响（两者 JetBrains Java 代码完全一致）。在 CLion、Rider、PyCharm 等 IDE 已保存 `woodfish-theme.xml` 且启动时恢复编辑器标签页的场景下，冷启动可能卡死在 `BlockingCoroutine` 自等待且窗口无响应；通过禁用插件或删除 `woodfish-theme.xml` 可临时绕开，无需重装 IDE。
+  - **根因与修复**：此前 `WoodfishEditorManager.editorCreated()` 先订阅 `WoodfishSettingsListener.TOPIC`，随后在 EDT 上同步触发 `syncAppearance()` → `WoodfishSettings.getInstance()`；`WoodfishSettings.loadState()` 在服务初始化协程完成前同步广播 `settingsChanged`，监听方在同一个 EDT 上再次重入 `WoodfishSettings.getInstance()` 形成自死锁。现已在 `WoodfishSettings` 中区分首次冷启动 `loadState()`（不再广播，配合 `noStateLoaded()` / `initializeComponent()`）与运行时重载（合并延迟至 `invokeLater`），并将 `WoodfishEditorManager` 改为无锁 `Startup` 与带代际号卸载守卫的 `RefreshScheduler`；同时为 `WoodfishSettings`、`WoodfishStatusWidget` 与 `EffectPreview` 补齐缓存快照与 `Disposable` 卸载守卫，并新增 8 条防重入与卸载守卫回归测试。
+- **English Summary**: Fixed a JetBrains IDE (CLion, Rider, PyCharm, etc.) cold-start EDT service-initialization reentrant deadlock and added generation-based refresh/unload guards ([#57](https://github.com/woodfishhhh/Woodfish-Theme/pull/57), Refs [#55](https://github.com/woodfishhhh/Woodfish-Theme/issues/55)). Both `v8.6.0` and `v8.7.0` are affected (identical JetBrains Java code). When `woodfish-theme.xml` existed and the IDE restored editor tabs on startup, `WoodfishEditorManager.editorCreated()` subscribed to `WoodfishSettingsListener.TOPIC` and synchronously called `syncAppearance()` → `WoodfishSettings.getInstance()`, whose `loadState()` synchronously broadcast back into the same listener and re-entered `getInstance()` on the same EDT. `WoodfishSettings` now skips broadcasting during initial cold-start `loadState()` (using `noStateLoaded()` / `initializeComponent()`), coalesces runtime reloads onto `invokeLater`, and implements `Disposable`; `WoodfishEditorManager` switches to lock-free `Startup` plus a generation-guarded `RefreshScheduler`; `WoodfishStatusWidget` and `EffectPreview` use cached snapshots and disposed-guarded `invokeLater` updates, backed by 8 new regression tests.
+
 ## [8.7.0] - 2026-12-13
 
 ### 新增 / Added
