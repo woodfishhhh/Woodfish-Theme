@@ -45,7 +45,9 @@ public final class WoodfishConfigurable implements SearchableConfigurable, Confi
 
     private WoodfishState pending() {
         WoodfishState state = panel.editedState();
-        state.welcomeShown = WoodfishSettings.getInstance().snapshotState().welcomeShown;
+        WoodfishState current = WoodfishSettings.getInstance().snapshotState();
+        state.welcomeShown = current.welcomeShown;
+        state.neovideCursor = current.neovideCursor;
         return state.normalize();
     }
 }

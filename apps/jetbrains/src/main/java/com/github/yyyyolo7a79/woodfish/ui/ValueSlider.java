@@ -31,8 +31,23 @@ final class ValueSlider {
         component.add(label, BorderLayout.EAST);
     }
 
+    static ValueSlider percent(int minPercent, int maxPercent) {
+        return new ValueSlider(minPercent / 100.0, maxPercent / 100.0, 100.0, v -> v + "%");
+    }
+
+    static ValueSlider millis(int minMs, int maxMs) {
+        return new ValueSlider(minMs / 1000.0, maxMs / 1000.0, 1000.0, v -> v + " ms");
+    }
+
     void set(double value) {
         slider.setValue(toTick(value));
+        label.setText(text.apply(slider.getValue()));
+    }
+
+    int tick() { return slider.getValue(); }
+
+    void setTick(int tick) {
+        slider.setValue(tick);
         label.setText(text.apply(slider.getValue()));
     }
 

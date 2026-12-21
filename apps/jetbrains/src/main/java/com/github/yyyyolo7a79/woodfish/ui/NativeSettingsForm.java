@@ -2,7 +2,10 @@ package com.github.yyyyolo7a79.woodfish.ui;
 
 import com.github.yyyyolo7a79.woodfish.settings.NativeOptions;
 import com.github.yyyyolo7a79.woodfish.settings.WoodfishState;
+import com.intellij.ide.DataManager;
 import com.intellij.openapi.options.ConfigurationException;
+import com.intellij.openapi.options.ShowSettingsUtil;
+import com.intellij.openapi.options.ex.Settings;
 import com.intellij.ui.DocumentAdapter;
 import com.intellij.ui.TitledSeparator;
 import com.intellij.ui.components.JBCheckBox;
@@ -34,13 +37,34 @@ final class NativeSettingsForm {
         String previous = "";
         for (String key : NativeOptions.KEYS) {
             String group = key.substring(0, key.indexOf('.'));
-            if (!group.equals(previous)) form.addComponent(new TitledSeparator(text("section." + group)));
+            if (!group.equals(previous)) {
+                form.addComponent(new TitledSeparator(text("section." + group)));
+                if (group.equals("caretTrail")) addNeovideLink(form);
+            }
             previous = group;
             JComponent field = addField(key);
             field.getAccessibleContext().setAccessibleName(text(key));
             if (field instanceof JCheckBox) form.addComponent(field);
             else form.addLabeledComponent(text(key), key.equals("background.image") ? imageField((JTextField) field) : field);
         }
+    }
+
+    private static void addNeovideLink(FormBuilder form) {
+        var button = new JButton(text("neovide.openSubpage"));
+        button.addActionListener(e -> openNeovideSubpage(button));
+        form.addComponent(button).addTooltip(text("neovide.coexist.hint"));
+    }
+
+    private static void openNeovideSubpage(JComponent source) {
+        Settings settings = Settings.KEY.getData(DataManager.getInstance().getDataContext(source));
+        if (settings != null) {
+            var target = settings.find(NeovideCursorConfigurable.class);
+            if (target != null) {
+                settings.select(target);
+                return;
+            }
+        }
+        ShowSettingsUtil.getInstance().showSettingsDialog(null, NeovideCursorConfigurable.class);
     }
 
     void addPlatformSettings(FormBuilder form) {

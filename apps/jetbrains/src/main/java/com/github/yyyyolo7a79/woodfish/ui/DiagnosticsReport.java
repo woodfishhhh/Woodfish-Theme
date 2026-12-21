@@ -30,6 +30,8 @@ final class DiagnosticsReport {
                 "  \"neutralChroma\": " + WoodfishPresets.number(s.neutralChroma) + ",",
                 "  \"angle\": " + WoodfishPresets.number(s.angle) + ",",
                 "  \"glowIntensity\": " + WoodfishPresets.number(s.glowIntensity) + ",",
+                "  \"neovideCursorEnabled\": " + s.neovideCursor.enabled + ",",
+                "  \"neovideTrailMode\": \"" + s.neovideCursor.trailMode + "\",",
                 "  \"customPresets\": " + presetNames(s) + ",",
                 "  \"welcomeShown\": " + s.welcomeShown,
                 "}", "```")) + "\n";

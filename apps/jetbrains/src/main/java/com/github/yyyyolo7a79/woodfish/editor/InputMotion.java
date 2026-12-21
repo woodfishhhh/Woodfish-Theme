@@ -30,7 +30,10 @@ final class InputMotion {
                 if (!key.startsWith(group + ".")) continue;
                 String name = key.substring(group.length() + 1);
                 switch (NativeOptions.schema(key + ".type")) {
-                    case "boolean" -> params.addProperty(name, settings.on(key));
+                    case "boolean" -> params.addProperty(name,
+                            key.equals("caretTrail.enabled")
+                                    ? settings.on(key) && !settings.neovideTrailActive()
+                                    : settings.on(key));
                     case "number" -> params.addProperty(name, settings.number(key));
                     default -> params.addProperty(name, settings.value(key));
                 }
