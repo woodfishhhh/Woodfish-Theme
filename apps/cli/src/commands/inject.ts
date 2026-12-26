@@ -54,6 +54,7 @@ import {
   pickFreePort,
   selfCommand,
   selfEnv,
+  sleep,
   terminateProcess,
   waitFor,
 } from './context';
@@ -112,9 +113,17 @@ export async function waitForExit(
   platform: CodexPlatform,
   installation: CodexInstallation
 ): Promise<void> {
-  if (!(await waitFor(() => platform.inspect(installation).main === null, 15000))) {
-    throw new CommandError('Codex 没有在 15 秒内退出，请手动从托盘退出后重试');
+  if (
+    !(await waitFor(() => {
+      const state = platform.inspect(installation);
+      return state.main === null && state.processCount === 0;
+    }, 15000))
+  ) {
+    throw new CommandError(
+      'Codex 没有在 15 秒内退出，请手动从托盘或任务管理器结束所有 ChatGPT.exe 后重试'
+    );
   }
+  await sleep(300);
 }
 
 async function stopCodex(
@@ -125,7 +134,7 @@ async function stopCodex(
   assumeYes: boolean,
   reason: string
 ): Promise<boolean> {
-  if (!state.main) return true;
+  if (!state.main && state.processCount === 0) return true;
   if (
     !(await confirm(
       context.io,
@@ -202,18 +211,61 @@ export async function startCodexWithPort(
   context.io.out(`正在以本机调试端口 ${port} 启动 Codex……`);
   const settings = loadSettings(context.paths).codex;
   platform.launchWithPort(installation, port, !settings.pauseVideoWhenUnfocused);
+  const lastProbe: {
+    value:
+      | { kind: 'none' }
+      | { kind: 'error'; message: string }
+      | { kind: 'targets'; summary: string[] };
+  } = { value: { kind: 'none' } };
   const ready = await waitFor(async () => {
     try {
       const targets = await fetchTargets(port, context.fetchImpl);
-      return looksLikeCodexTargets(targets) && targets.some(isMainWindowTarget);
-    } catch {
+      if (looksLikeCodexTargets(targets) && targets.some(isMainWindowTarget)) return true;
+      lastProbe.value = {
+        kind: 'targets',
+        summary: targets.slice(0, 5).map((t) => `${t.type}:${t.url}`),
+      };
+      return false;
+    } catch (error) {
+      lastProbe.value = {
+        kind: 'error',
+        message: error instanceof Error ? error.message : String(error),
+      };
       return false;
     }
   }, 45000);
   if (!ready) {
-    throw new CommandError(
-      'Codex 启动后没有打开调试端口，可能是 Codex 更新后不再支持。可改用 `woodfish codex theme apply`。'
-    );
+    let runtime: CodexRuntimeState | null = null;
+    try {
+      runtime = platform.inspect(installation);
+    } catch {
+      runtime = null;
+    }
+    let relayError: string | null = null;
+    try {
+      relayError = platform.lastLaunchError?.() ?? null;
+    } catch {
+      relayError = null;
+    }
+    const probe = lastProbe.value;
+    let reason: string;
+    if (runtime && !runtime.main && runtime.processCount === 0) {
+      reason =
+        'Codex 启动后没有检测到运行中的 ChatGPT.exe 进程（可能被安全软件拦截或提权启动失败）。';
+    } else if (probe.kind === 'targets') {
+      const observed = probe.summary.length ? probe.summary.join('、') : '空列表';
+      reason = `Codex 调试端口 ${port} 已响应，但 45 秒内未匹配到主窗口（最后观察到的目标：${observed}）。`;
+    } else if (runtime && runtime.debugPort !== port) {
+      const current = runtime.debugPort !== null ? `（当前端口 ${runtime.debugPort}）` : '';
+      reason = `Codex 已启动，但主进程未带上调试端口 ${port}${current}（疑似残留或管理员实例拦截了单实例锁，请在任务管理器中结束所有 ChatGPT.exe 后重试）。`;
+    } else if (runtime?.debugPort === port && probe.kind === 'error') {
+      reason = `Codex 主进程已带上调试端口 ${port}，但端口未响应（${probe.message}），可能是启动过慢或 Codex 更新后不再支持。`;
+    } else {
+      const detail = probe.kind === 'error' ? `（${probe.message}）` : '';
+      reason = `Codex 启动后没有打开调试端口 ${port}${detail}，可能是 Codex 更新后不再支持。`;
+    }
+    const relayNote = relayError ? `提权启动错误：${relayError}。` : '';
+    throw new CommandError(`${reason}${relayNote}可改用 \`woodfish codex theme apply\`。`);
   }
   if (platform.inspect(installation).debugPort !== port) {
     throw new CommandError(`端口 ${port} 上响应的不是刚启动的 Codex，已停止`);

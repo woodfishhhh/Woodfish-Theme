@@ -15,7 +15,7 @@ import {
   decideDaemonAction,
 } from '../commands/autostart';
 import { codexEffectsScript } from '../codex/effects';
-import { runWatcher, startCodexWithPort } from '../commands/inject';
+import { runWatcher, startCodexWithPort, waitForExit } from '../commands/inject';
 import * as watcherModule from '../inject/watcher';
 import {
   USERSCRIPT_KEY,
@@ -1051,4 +1051,128 @@ describe('codexStartNaps', () => {
     expect(elapsed).toBeGreaterThanOrEqual(30);
     expect(elapsed).toBeLessThan(500);
   });
+});
+
+describe('waitForExit and startCodexWithPort diagnostics', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('waits until both main and processCount reach zero before returning', async () => {
+    const states: CodexRuntimeState[] = [
+      {
+        main: { pid: 1, commandLine: '', ageSeconds: 1 },
+        pids: [1, 2],
+        processCount: 2,
+        debugPort: null,
+      },
+      { main: null, pids: [2], processCount: 1, debugPort: null },
+      { main: null, pids: [], processCount: 0, debugPort: null },
+    ];
+    let index = 0;
+    const platform = fakePlatform({
+      inspect: () => states[Math.min(index++, states.length - 1)],
+    });
+    const installation = platform.discover().installation!;
+    jest.useFakeTimers();
+    const pending = waitForExit(platform, installation);
+    await jest.advanceTimersByTimeAsync(2000);
+    await pending;
+    expect(index).toBe(3);
+  });
+
+  it.each([
+    {
+      name: 'process did not start',
+      runtime: { main: null, pids: [], processCount: 0, debugPort: null },
+      relayError: 'Invoke-CommandInDesktopPackage failed',
+      fetchImpl: async () => {
+        throw new Error('fetch failed');
+      },
+      expected: [
+        '没有检测到运行中的 ChatGPT.exe',
+        '提权启动错误：Invoke-CommandInDesktopPackage failed',
+        'woodfish codex theme apply',
+      ],
+    },
+    {
+      name: 'process started without debug port',
+      runtime: {
+        main: { pid: 9, commandLine: 'ChatGPT.exe', ageSeconds: 1 },
+        pids: [9],
+        processCount: 1,
+        debugPort: null,
+      },
+      relayError: null,
+      fetchImpl: async () => {
+        throw new Error('fetch failed');
+      },
+      expected: ['未带上调试端口', '单实例锁', 'ChatGPT.exe', 'woodfish codex theme apply'],
+    },
+    {
+      name: 'port responded without matching main window',
+      runtime: {
+        main: { pid: 9, commandLine: 'ChatGPT.exe', ageSeconds: 1 },
+        pids: [9],
+        processCount: 1,
+        debugPort: null,
+      },
+      relayError: null,
+      fetchImpl: async () =>
+        new Response(JSON.stringify([{ id: '1', type: 'page', url: 'app://-/other.html' }]), {
+          status: 200,
+        }),
+      expected: ['已响应', 'app://-/other.html', 'woodfish codex theme apply'],
+    },
+    {
+      name: 'process has port but port did not respond',
+      runtime: null,
+      relayError: null,
+      fetchImpl: async () => {
+        throw new Error('connect ECONNREFUSED');
+      },
+      expected: ['已带上调试端口', 'connect ECONNREFUSED', 'woodfish codex theme apply'],
+    },
+  ])(
+    'reports clear diagnostic when $name',
+    async ({ runtime, relayError, fetchImpl, expected }) => {
+      let launchedPort = 0;
+      const platform = fakePlatform({
+        launchWithPort: (_inst, port) => {
+          launchedPort = port;
+        },
+        inspect: () =>
+          runtime ?? {
+            main: {
+              pid: 9,
+              commandLine: `ChatGPT.exe --remote-debugging-port=${launchedPort}`,
+              ageSeconds: 1,
+            },
+            pids: [9],
+            processCount: 1,
+            debugPort: launchedPort,
+          },
+        lastLaunchError: () => relayError,
+      });
+      const installation = platform.discover().installation!;
+      const context = {
+        paths,
+        platform: () => platform,
+        io: memoryIo(),
+        cliPath: '',
+        nodePath: '',
+        fetchImpl: fetchImpl as typeof fetch,
+      };
+      jest.useFakeTimers();
+      const promise = startCodexWithPort(context, platform, installation);
+      const assertion = expect(promise).rejects.toThrow();
+      await jest.advanceTimersByTimeAsync(46_000);
+      await assertion;
+      const message = await promise.catch((error: Error) => error.message);
+      for (const part of expected) {
+        expect(message).toContain(part);
+      }
+    }
+  );
 });

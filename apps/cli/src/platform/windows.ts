@@ -120,6 +120,7 @@ export function summarizeProcesses(
   const port = match ? Number(match[1]) : null;
   return {
     main,
+    pids: own.map((r) => r.ProcessId),
     processCount: own.length,
     debugPort: port !== null && port > 0 && port < 65536 ? port : null,
   };
@@ -139,7 +140,7 @@ export function buildLaunchWrapper(
   const background = keepBackgroundRendering
     ? ' --disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion'
     : '';
-  return `@echo off\r\nstart "" /b "${executable}" --remote-debugging-port=${port} --remote-allow-origins=http://127.0.0.1:${port}${background}\r\n`;
+  return `@echo off\r\nstart "" /b "${executable}" --remote-debugging-port=${port} --remote-debugging-address=127.0.0.1 --remote-allow-origins=http://127.0.0.1:${port}${background}\r\n`;
 }
 
 export function buildLaunchScript(installation: CodexInstallation, wrapperPath: string): string {
@@ -423,6 +424,15 @@ export function buildAutostartScript(
   ].join('\n');
 }
 
+export function collectStopPids(state: CodexRuntimeState): number[] {
+  const targets: number[] = [];
+  if (state.main) targets.push(state.main.pid);
+  for (const pid of state.pids ?? []) {
+    if (!targets.includes(pid)) targets.push(pid);
+  }
+  return targets;
+}
+
 export interface WindowsPlatformOptions {
   runner?: PowerShellRunner;
   runtimeDir: string;
@@ -432,6 +442,7 @@ export interface WindowsPlatformOptions {
 export function createWindowsPlatform(options: WindowsPlatformOptions): CodexPlatform {
   const runner = options.runner ?? runPowerShell;
   let elevated: boolean | undefined;
+  let lastRelayErrorPath: string | null = null;
 
   return {
     name: 'windows',
@@ -482,11 +493,24 @@ export function createWindowsPlatform(options: WindowsPlatformOptions): CodexPla
     launchWithPort(installation, port, keepBackgroundRendering): void {
       const runDir = path.join(options.runtimeDir, 'run');
       fs.mkdirSync(runDir, { recursive: true });
+      const staleBefore = Date.now() - 5 * 60_000;
+      for (const name of fs.readdirSync(runDir)) {
+        if (!/^(?:launch|relay)-/.test(name)) continue;
+        const staleFile = path.join(runDir, name);
+        try {
+          if (fs.statSync(staleFile).mtimeMs < staleBefore) fs.rmSync(staleFile, { force: true });
+        } catch {
+          // Ignore transient locks while sweeping old temp files.
+        }
+      }
       const id = randomBytes(8).toString('hex');
       const wrapperPath = path.join(runDir, `launch-${id}.cmd`);
       const relayPath = path.join(runDir, `relay-${id}.cmd`);
       const relayScriptPath = path.join(runDir, `relay-${id}.ps1`);
+      const relayErrorPath = path.join(runDir, `relay-${id}.err`);
       const script = buildLaunchScript(installation, wrapperPath);
+      const cleanupFiles = [wrapperPath, relayPath, relayScriptPath, relayErrorPath];
+      lastRelayErrorPath = null;
       try {
         fs.writeFileSync(
           wrapperPath,
@@ -494,7 +518,17 @@ export function createWindowsPlatform(options: WindowsPlatformOptions): CodexPla
           'ascii'
         );
         if (this.isElevated()) {
-          writePowerShellScript(relayScriptPath, script);
+          lastRelayErrorPath = relayErrorPath;
+          const relayScript = [
+            'try {',
+            script,
+            '} catch {',
+            '  $msg = ($_ | Out-String).Trim()',
+            `  Set-Content -LiteralPath ${psQuote(relayErrorPath)} -Value $msg -Encoding UTF8`,
+            '  exit 1',
+            '}',
+          ].join('\n');
+          writePowerShellScript(relayScriptPath, relayScript);
           fs.writeFileSync(relayPath, buildDeelevatedRelay(), 'ascii');
           runner(
             `Start-Process -FilePath 'explorer.exe' -ArgumentList ${psQuote(`"${relayPath}"`)}`
@@ -504,8 +538,21 @@ export function createWindowsPlatform(options: WindowsPlatformOptions): CodexPla
         }
       } finally {
         setTimeout(() => {
-          for (const f of [wrapperPath, relayPath, relayScriptPath]) fs.rmSync(f, { force: true });
-        }, 20000).unref();
+          for (const f of cleanupFiles) fs.rmSync(f, { force: true });
+        }, 60000).unref();
+      }
+    },
+
+    lastLaunchError(): string | null {
+      if (!lastRelayErrorPath) return null;
+      try {
+        const text = fs
+          .readFileSync(lastRelayErrorPath, 'utf8')
+          .replace(/^\uFEFF/, '')
+          .trim();
+        return text || null;
+      } catch {
+        return null;
       }
     },
 
@@ -516,12 +563,13 @@ export function createWindowsPlatform(options: WindowsPlatformOptions): CodexPla
     },
 
     stop(_installation: CodexInstallation, state: CodexRuntimeState): void {
-      if (!state.main) return;
-      spawnSync('taskkill.exe', ['/PID', String(state.main.pid), '/T', '/F'], {
-        stdio: 'ignore',
-        windowsHide: true,
-        timeout: 15000,
-      });
+      for (const pid of collectStopPids(state)) {
+        spawnSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], {
+          stdio: 'ignore',
+          windowsHide: true,
+          timeout: 15000,
+        });
+      }
     },
 
     isElevated(): boolean {

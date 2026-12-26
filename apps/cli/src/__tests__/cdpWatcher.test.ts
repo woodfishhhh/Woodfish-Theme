@@ -283,10 +283,33 @@ describe('targets', () => {
 
   it('recognises the main window and Codex targets', () => {
     expect(isMainWindowTarget({ type: 'page', url: 'app://-/index.html' })).toBe(true);
+    expect(isMainWindowTarget({ type: 'page', url: 'app://-/index.html?restoreLastRoute=1' })).toBe(
+      true
+    );
+    expect(isMainWindowTarget({ type: 'page', url: 'app://-/index.html#thread-1' })).toBe(true);
+    expect(
+      isMainWindowTarget({ type: 'page', url: 'app://-/index.html?restoreLastRoute=1#home' })
+    ).toBe(true);
     expect(isMainWindowTarget({ type: 'page', url: 'app://-/index.html?initialRoute=x' })).toBe(
       false
     );
+    expect(
+      isMainWindowTarget({ type: 'page', url: 'app://-/index.html?initialRoute=%2Favatar-overlay' })
+    ).toBe(false);
+    expect(isMainWindowTarget({ type: 'page', url: 'app://-/detached-window.html' })).toBe(false);
+    expect(isMainWindowTarget({ type: 'page', url: 'app://other/index.html' })).toBe(false);
+    expect(isMainWindowTarget({ type: 'page', url: 'https://-/index.html' })).toBe(false);
+    expect(isMainWindowTarget({ type: 'page', url: 'app://-:9222/index.html' })).toBe(false);
+    expect(isMainWindowTarget({ type: 'page', url: 'not a url' })).toBe(false);
+    expect(
+      isMainWindowTarget({ type: 'webview', url: 'app://-/index.html?restoreLastRoute=1' })
+    ).toBe(false);
     expect(isMainWindowTarget({ type: 'webview', url: 'app://-/index.html' })).toBe(false);
+    expect(
+      looksLikeCodexTargets([
+        { id: '1', type: 'page', url: 'app://-/index.html?restoreLastRoute=1' },
+      ])
+    ).toBe(true);
     expect(looksLikeCodexTargets([{ id: '1', type: 'page', url: 'https://example.com' }])).toBe(
       false
     );

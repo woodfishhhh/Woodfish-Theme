@@ -194,7 +194,7 @@ woodfish codex uninstall                   # 撤销 Woodfish 对 Codex 的全部
 
 ## 注入是怎么做的
 
-1. 商店安装和官网离线安装使用同一个 Codex 包身份。Woodfish 从当前用户的 MSIX 注册信息和清单读取安装路径与启动入口，在包环境内用 `Invoke-CommandInDesktopPackage` 运行临时脚本，以 `--remote-debugging-port=<随机端口> --remote-allow-origins=http://127.0.0.1:<端口>` 启动 Codex。这一步不需要开发者模式。
+1. 商店安装和官网离线安装使用同一个 Codex 包身份。Woodfish 从当前用户的 MSIX 注册信息和清单读取安装路径与启动入口，在包环境内用 `Invoke-CommandInDesktopPackage` 运行临时脚本，以 `--remote-debugging-port=<随机端口> --remote-debugging-address=127.0.0.1 --remote-allow-origins=http://127.0.0.1:<端口>` 启动 Codex。这一步不需要开发者模式。
 2. 后台监视进程（`woodfish codex watch`）连接调试端口，把样式注入主窗口，并在页面刷新、新开窗口、设置变化时重新注入。这类注入只在调试连接保持期间有效，所以监视进程必须一直运行。
 3. Codex 的主题变量都定义在 CSS 的 `@layer theme` 中。Woodfish 注入的样式不带 layer，优先级天然更高，不需要 `!important`。
 

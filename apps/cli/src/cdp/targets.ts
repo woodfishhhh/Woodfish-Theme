@@ -1,5 +1,3 @@
-import { CODEX_MAIN_WINDOW_URL } from '@woodfish/chatgpt-app';
-
 /** Entry of `GET /json` (DevTools HTTP protocol). */
 export interface CdpTarget {
   id: string;
@@ -46,7 +44,21 @@ export function validateDebuggerUrl(url: string, port: number): string {
 
 /** True for the Codex main window only (not overlays, quick chat, webviews or workers). */
 export function isMainWindowTarget(target: Pick<CdpTarget, 'type' | 'url'>): boolean {
-  return target.type === 'page' && target.url === CODEX_MAIN_WINDOW_URL;
+  if (target.type !== 'page') {
+    return false;
+  }
+  try {
+    const parsed = new URL(target.url);
+    return (
+      parsed.protocol === 'app:' &&
+      parsed.hostname === '-' &&
+      parsed.port === '' &&
+      parsed.pathname === '/index.html' &&
+      !parsed.searchParams.has('initialRoute')
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** True when the browser behind the port is Codex (owl / Chromium). */

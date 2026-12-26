@@ -403,7 +403,15 @@ describe('boot entries', () => {
     expect(controller()?.build).toBe('dev');
   });
 
-  it('ignores windows other than the main window', () => {
+  it('boots on the main window with route query/hash and ignores initialRoute overlays', () => {
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: new URL('app://-/index.html?restoreLastRoute=1#thread'),
+    });
+    bootCodexOverlay({}, 'cdp');
+    expect(controller()?.source).toBe('cdp');
+    controller()?.dispose();
+
     Object.defineProperty(window, 'location', {
       configurable: true,
       value: new URL('app://-/index.html?initialRoute=%2Favatar-overlay'),

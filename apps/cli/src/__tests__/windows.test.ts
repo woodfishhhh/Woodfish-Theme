@@ -11,6 +11,7 @@ import {
   buildLaunchScript,
   buildLaunchWrapper,
   buildWindowsShortcutBytes,
+  collectStopPids,
   createWindowsPlatform,
   pickInstallation,
   summarizeProcesses,
@@ -140,6 +141,7 @@ describe('process inspection', () => {
       },
     ]);
     expect(state.main?.pid).toBe(10);
+    expect(state.pids).toEqual([10, 11]);
     expect(state.processCount).toBe(2);
     expect(state.debugPort).toBe(24680);
   });
@@ -182,6 +184,12 @@ describe('launching from an elevated shell', () => {
     const script = fs.readFileSync(path.join(run, batch.replace(/\.cmd$/, '.ps1')), 'utf8');
     expect(script.startsWith('\uFEFF')).toBe(true);
     expect(script).toContain('Invoke-CommandInDesktopPackage');
+    expect(script).toContain('try {');
+    expect(script).toContain('catch {');
+    const errMatch = /Set-Content -LiteralPath '([^']+)'/.exec(script);
+    expect(errMatch).not.toBeNull();
+    fs.writeFileSync(errMatch![1], '\uFEFFrelay boom\r\n', 'utf8');
+    expect(platform.lastLaunchError?.()).toBe('relay boom');
   });
 });
 
@@ -236,6 +244,25 @@ describe('stopping', () => {
     platform.isElevated();
     expect(scripts).toHaveLength(1);
   });
+
+  it('orders the main PID first and deduplicates remaining matching PIDs for stop', () => {
+    expect(
+      collectStopPids({
+        main: { pid: 100, commandLine: '', ageSeconds: null },
+        pids: [101, 100, 102, 101],
+        processCount: 3,
+        debugPort: null,
+      })
+    ).toEqual([100, 101, 102]);
+    expect(
+      collectStopPids({
+        main: null,
+        pids: [201, 202, 201],
+        processCount: 2,
+        debugPort: null,
+      })
+    ).toEqual([201, 202]);
+  });
 });
 
 describe('launching', () => {
@@ -249,7 +276,7 @@ describe('launching', () => {
     expect(script).toContain(`-PackageFamilyName '${record.PackageFamilyName}'`);
     expect(script).toContain("-AppId 'App'");
     expect(buildLaunchWrapper(installed.executable, 24680)).toContain(
-      `"${installed.executable}" --remote-debugging-port=24680 --remote-allow-origins=http://127.0.0.1:24680`
+      `"${installed.executable}" --remote-debugging-port=24680 --remote-debugging-address=127.0.0.1 --remote-allow-origins=http://127.0.0.1:24680`
     );
     const runner = jest.fn(() => '');
     const platform = createWindowsPlatform({
@@ -268,7 +295,7 @@ describe('launching', () => {
 
   it('writes a wrapper that binds the port to loopback origins only', () => {
     expect(buildLaunchWrapper(installation.executable, 24680)).toBe(
-      `@echo off\r\nstart "" /b "${installation.executable}" --remote-debugging-port=24680 --remote-allow-origins=http://127.0.0.1:24680\r\n`
+      `@echo off\r\nstart "" /b "${installation.executable}" --remote-debugging-port=24680 --remote-debugging-address=127.0.0.1 --remote-allow-origins=http://127.0.0.1:24680\r\n`
     );
     expect(buildLaunchWrapper(installation.executable, 24680, true)).toContain(
       ' --disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion\r\n'

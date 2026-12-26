@@ -29,6 +29,8 @@ export interface AutostartCommand {
 export interface CodexRuntimeState {
   /** Main (browser) process of the running app, if any. */
   main: CodexProcess | null;
+  /** All matching Codex process IDs (main and helper/orphan instances). */
+  pids?: readonly number[];
   processCount: number;
   /** Debugging port the main process was started with, if any. */
   debugPort: number | null;
@@ -50,6 +52,8 @@ export interface CodexPlatform {
     port: number,
     keepBackgroundRendering?: boolean
   ): void;
+  /** Error text written by the most recent elevated launch relay, if any. */
+  lastLaunchError?(): string | null;
   /** Starts Codex the normal way (no debugging port). */
   launchNormal(installation: CodexInstallation): void;
   /** Ends every Codex process (closing the window only hides it to the tray). */

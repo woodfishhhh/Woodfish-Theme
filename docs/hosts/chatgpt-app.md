@@ -154,10 +154,10 @@ VS Code 一侧在 1.144 的测试版里实测：工作台的 CSP 带 `require-tr
 | --- | --- |
 | 关闭窗口 | `CloseMainWindow` 只会把窗口缩到托盘，全部进程继续运行。要重启只能结束进程树（`taskkill /T /F`），需先征得用户同意 |
 | 后台任务 | `~/.codex/packages/app-server-daemon/.../codex.exe` 是独立进程，界面进程重启时它不受影响 |
-| 带端口启动 | `Invoke-CommandInDesktopPackage -PackageFamilyName <family> -AppId App -Command conhost.exe -Args '--headless cmd.exe /d /c "<wrapper.cmd>"' -PreventBreakaway` 让包内批处理不弹控制台；wrapper 内用 `start "" /b "<ChatGPT.exe>" --remote-debugging-port=P --remote-allow-origins=http://127.0.0.1:P`。**不需要开发者模式** |
+| 带端口启动 | `Invoke-CommandInDesktopPackage -PackageFamilyName <family> -AppId App -Command conhost.exe -Args '--headless cmd.exe /d /c "<wrapper.cmd>"' -PreventBreakaway` 让包内批处理不弹控制台；wrapper 内用 `start "" /b "<ChatGPT.exe>" --remote-debugging-port=P --remote-debugging-address=127.0.0.1 --remote-allow-origins=http://127.0.0.1:P`。**不需要开发者模式** |
 | 端口绑定 | 只监听 `127.0.0.1:P`，属于主进程 |
 | `DevToolsActivePort` | **Codex 不写这个文件**，包目录里那份是旧文件，不能用来判断端口。改为按主进程查监听端口，再用 `/json/version` 确认 |
-| CDP 目标 | 主窗口为 `type=page`、`url=app://-/index.html`。另有 `?initialRoute=/avatar-overlay`、`detached-window.html`、webview（`chatgpt.com`、`codex-sandbox://...`）和 iframe，全部跳过 |
+| CDP 目标 | 主窗口为 `type=page`、`app://-/index.html`（允许如 `?restoreLastRoute=1` 等查询参数或 `#hash`，排除 `?initialRoute=`）。实测 26.1218.6710.0（Chromium 159.0.8154.113，Electron Fuses `010011001` 未变）启动早期 `/json/list` 短暂为空，随后以 `app://-/index.html?restoreLastRoute=1` 停留约 5.3–5.6s 再收敛到裸 `app://-/index.html`，仅监听 IPv4 `127.0.0.1`。另有 `?initialRoute=/avatar-overlay`、`detached-window.html`、webview（`chatgpt.com`、`codex-sandbox://...`）和 iframe，全部跳过 |
 | Origin | Node 22 自带的 WebSocket 能在 `--remote-allow-origins` 限制下正常连接 |
 | 注入脚本的生命周期 | `Page.addScriptToEvaluateOnNewDocument` **随注册它的 CDP 会话结束而失效**：会话还连着时刷新页面能看到标记，会话关闭后再刷新就没有了。所以需要常驻的监视进程 |
 | 刷新页面 | `Page.reload` / `location.reload()` 安全，界面几秒内恢复 |

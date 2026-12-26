@@ -72,7 +72,10 @@ export type CodexOverlaySource = 'cdp' | 'userscript';
  * Codex Store package versions the selectors were verified against. `doctor` warns on
  * other versions; the overlay still runs and degrades per feature.
  */
-export const TESTED_CODEX_VERSIONS: readonly string[] = Object.freeze(['26.1013.3656.0']);
+export const TESTED_CODEX_VERSIONS: readonly string[] = Object.freeze([
+  '26.1013.3656.0',
+  '26.1218.6710.0',
+]);
 
 /** Root dataset keys (on `<html>`) the overlay writes; tooling reads them over CDP. */
 export const CODEX_DATASET = {

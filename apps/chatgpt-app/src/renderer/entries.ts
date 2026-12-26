@@ -5,7 +5,6 @@ import {
   CODEX_CONTROLLER_KEY,
   CODEX_EFFECTS_KEY,
   CODEX_EFFECTS_RELOAD_KEY,
-  CODEX_MAIN_WINDOW_URL,
   CODEX_USER_CSS_KEY,
   CodexOverlaySource,
 } from '../protocol';
@@ -23,13 +22,17 @@ export function isCodexMainWindow(): boolean {
     if (window.top !== window) {
       return false;
     }
+    const url = new URL(location.href);
+    return (
+      url.protocol === 'app:' &&
+      url.hostname === '-' &&
+      url.port === '' &&
+      url.pathname === '/index.html' &&
+      !url.searchParams.has('initialRoute')
+    );
   } catch {
     return false;
   }
-  const url = new URL(location.href);
-  return (
-    `${url.protocol}//${url.host}${url.pathname}` === CODEX_MAIN_WINDOW_URL && url.search === ''
-  );
 }
 
 function whenBodyReady(callback: () => void): void {
