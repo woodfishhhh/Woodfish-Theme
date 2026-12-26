@@ -8,6 +8,22 @@
 > 从 4.x 开始，Woodfish Theme 进入 integrated runtime 时代，主路径是内置 workbench 注入。
 > 旧版本 (3.x 及更早) 的记录保留历史事实，其中出现的 Custom CSS / 外部 Loader 相关描述仅代表当时实现。
 
+## [8.7.2] - 2026-12-26
+
+### 新增 / Added
+
+- **JetBrains 插件集成 Neovide 风格光标拖尾特效（[#56](https://github.com/woodfishhhh/Woodfish-Theme/pull/56)，感谢 [@yyyyolo7a79-sketch](https://github.com/yyyyolo7a79-sketch)）**：
+  - 新增默认关闭的 **Neovide 光标拖尾**子设置页（**设置 → 工具 → Woodfish Theme → Neovide 光标拖尾**，带实时预览）及配套切换/打开动作。
+  - 支持弹簧拉伸（Spring）与残影（Afterimage）双模型、跟随主题强调色、多层贴合辉光、标签页可见性联动，以及单编辑器内存级 `DelegateColorScheme` 原生光标隐藏守卫；开启时自动暂停原有丝带拖尾，保留打字粒子。
+
+### 修复 / Fixes
+
+- **修复 Windows Codex 桌面端 `26.1218.6710.0` 调试端口兼容与启动诊断**：
+  - **主窗口路由查询参数兼容**：将 CLI `isMainWindowTarget()` 与渲染端 `isCodexMainWindow()` 统一改为标准 `URL` 解析，放行 `app://-/index.html` 的查询参数与 `#hash`（解决 `26.1218.6710.0` 启动早期停留于 `?restoreLastRoute=1` 约 5.3–5.6 秒导致严格全等匹配超时失败的问题），同时继续排除 `?initialRoute=` 悬浮副窗；`TESTED_CODEX_VERSIONS` 补录 `26.1218.6710.0`。
+  - **单实例全进程清零**：Windows `inspect()` 记录全部匹配的 `ChatGPT.exe` PID，`stop()` 优先结束主进程树并去重清理残余匹配 PID，`waitForExit()` 等待 `processCount === 0` 并留 300ms 释放单实例锁，`stopCodex()` 同步清理孤儿实例。
+  - **显式回环绑定、提权中转留痕与超时诊断**：`buildLaunchWrapper()` 显式补加 `--remote-debugging-address=127.0.0.1`；提权 `relay-*.ps1` 捕获异常写入 `.err` 文件，清理前扫除超过 5 分钟的残留临时脚本并将本次清理延时由 20s 延至 60s；`startCodexWithPort()` 超时不再吞错，区分「进程未启动」「端口已响应但未匹配主窗口（附目标摘要）」「已启动未带端口」「已带端口未响应」并附提权错误提示，仍保留 `woodfish codex theme apply` 备选说明。
+- **English Summary**: Integrated an opt-in Neovide-style caret trail for JetBrains IDEs with spring-stretch and afterimage models, accent color sync, layered glow, live preview settings, and per-editor native caret hiding ([#56](https://github.com/woodfishhhh/Woodfish-Theme/pull/56)). Fixed Windows Codex `26.1218.6710.0` CDP launch compatibility by parsing `app://-/index.html` via `URL` in both CLI and renderer (allowing query/hash such as `?restoreLastRoute=1` while still excluding `?initialRoute=` overlays), terminating all matching `ChatGPT.exe` PIDs and waiting for `processCount === 0` plus a 300ms lock-release grace, adding explicit `--remote-debugging-address=127.0.0.1`, logging elevated relay failures, and reporting actionable timeout diagnostics.
+
 ## [8.7.1] - 2026-12-21
 
 ### 修复 / Fixes
