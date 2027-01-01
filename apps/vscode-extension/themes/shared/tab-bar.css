@@ -20,7 +20,7 @@
   left: 0 !important;
   width: 100% !important;
   height: 2px !important;
-  z-index: 1000 !important;
+  z-index: 6 !important;
   background-image: var(
     --woodfish-tab-border-gradient,
     linear-gradient(to right, #eacd61, #ea618e, #3cec85, #61afea)

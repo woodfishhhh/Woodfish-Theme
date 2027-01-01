@@ -500,4 +500,20 @@ describe('runtime payload builder', () => {
     expect(css).toContain('height: 100% !important;');
     expect(css).toContain('background-size: 100% 100% !important;');
   });
+
+  it('keeps the active tab top gradient bar below editor suggest and hover popups', () => {
+    const tabBar = fs.readFileSync(
+      path.resolve(__dirname, '../../themes/shared/tab-bar.css'),
+      'utf-8'
+    );
+    const match = tabBar.match(
+      /\.tabs-container > \.tab\.active::after\s*\{[\s\S]*?z-index:\s*(\d+)\s*!important;/
+    );
+
+    expect(match).not.toBeNull();
+    const zIndex = Number(match![1]);
+    // VS Code native .tab-border-top-container is z-index 6; Sash is 35, SuggestWidget is 40, Hover is 50.
+    expect(zIndex).toBeGreaterThanOrEqual(1);
+    expect(zIndex).toBeLessThan(35);
+  });
 });
